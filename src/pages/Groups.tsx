@@ -17,7 +17,6 @@ import {
   serverTimestamp
 } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import {
   Plus,
@@ -245,7 +244,7 @@ export default function Groups() {
   }, [rosterGroup, allGroups]);
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-8 max-w-5xl mx-auto">
+    <div className="space-y-5 sm:space-y-6 pb-8 max-w-7xl mx-auto">
       {/* Cabecera Simplificada */}
       <div className="agy-card p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-start gap-3">
@@ -314,226 +313,203 @@ export default function Groups() {
         )}
       </div>
 
-      <div className="agy-card overflow-hidden">
-        {/* Buscador */}
-        <div className="p-4 border-b border-slate-200/70 dark:border-zinc-800 flex items-center justify-between gap-3">
-          <div className="relative flex-1 sm:max-w-sm">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-            <input
-              placeholder="Buscar por grupo, deportista, entrenador o sede..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className={`${inputFieldClass} pl-9`}
-            />
+      {/* Barra de Búsqueda */}
+      <div className="agy-card p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 sm:max-w-md">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+          <input
+            placeholder="Buscar por grupo, deportista, entrenador o sede..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className={`${inputFieldClass} pl-9`}
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"
+              aria-label="Limpiar búsqueda"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2 shrink-0">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <span>
+            {filteredGroups.length}{" "}
+            {filteredGroups.length === 1 ? "grupo visible" : "grupos visibles"} • Sincronizado
+          </span>
+        </div>
+      </div>
+
+      {/* Cuadrícula de Tarjetas de Grupos (100% responsiva en móvil, tablet y escritorio) */}
+      {loading ? (
+        <div className="agy-card p-12 text-center text-slate-500 dark:text-zinc-400 text-sm">
+          <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-2.5 text-indigo-500" />
+          Cargando grupos y deportistas...
+        </div>
+      ) : filteredGroups.length === 0 ? (
+        <div className="agy-card p-12 text-center space-y-3">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-400 dark:text-zinc-500">
+            <Users className="w-6 h-6" />
           </div>
-          <div className="text-xs text-slate-500 dark:text-zinc-400 hidden sm:block">
-            Sincronizado con la base de datos
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+              No se encontraron grupos
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+              {searchTerm
+                ? "Prueba con otro término de búsqueda o limpia el filtro."
+                : "Aún no hay grupos creados en este apartado."}
+            </p>
           </div>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {filteredGroups.map((group) => {
+            const isAssignedToMe = assignedGroupNames.some(
+              (gName) => gName.trim().toLowerCase() === group.name.trim().toLowerCase()
+            );
+            const previewStudents = group.studentsList.slice(0, 3);
+            const extraStudentsCount = Math.max(0, group.studentsList.length - previewStudents.length);
 
-        {/* Vista Desktop: Tabla optimizada sin desbordes */}
-        <div className="hidden xl:block">
-          <Table>
-            <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
-              <TableRow className="border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-                <TableHead>Grupo</TableHead>
-                <TableHead>Entrenador</TableHead>
-                <TableHead>Sede & Horario</TableHead>
-                <TableHead>Deportistas</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-slate-500">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
-                    Cargando grupos y deportistas...
-                  </TableCell>
-                </TableRow>
-              ) : filteredGroups.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-slate-500">
-                    No se encontraron grupos.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredGroups.map((group) => {
-                  const isAssignedToMe = assignedGroupNames.some(
-                    (gName) => gName.trim().toLowerCase() === group.name.trim().toLowerCase()
-                  );
-                  return (
-                    <TableRow
-                      key={group.id}
-                      className="border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors"
-                    >
-                      <TableCell className="min-w-[145px] max-w-[200px]">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-bold text-slate-900 dark:text-zinc-100 leading-snug break-words">{group.name}</p>
-                          {isCoach && isAssignedToMe && (
-                            <Badge variant="success" className="text-[10px] whitespace-nowrap">
-                              Mi Grupo
-                            </Badge>
-                          )}
-                        </div>
+            return (
+              <div
+                key={group.id}
+                className="agy-card agy-card-interactive p-5 flex flex-col justify-between gap-4 min-w-0"
+              >
+                {/* Parte superior: Título, categoría, contador y borrar */}
+                <div className="space-y-4 min-w-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-zinc-100 leading-snug break-words">
+                          {group.name}
+                        </h3>
+                        {isCoach && isAssignedToMe && (
+                          <Badge variant="success" className="text-[10px] whitespace-nowrap">
+                            Mi Grupo
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Badge
                           variant="outline"
-                          className="text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/20 bg-indigo-50 dark:bg-indigo-500/10 mt-1 text-[11px] whitespace-nowrap"
+                          className="text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/20 bg-indigo-50 dark:bg-indigo-500/10 text-[11px] font-semibold whitespace-nowrap"
                         >
                           {group.category}
                         </Badge>
-                      </TableCell>
-                      <TableCell className="text-indigo-600 dark:text-indigo-400 font-semibold whitespace-nowrap">
-                        {group.coach}
-                      </TableCell>
-                      <TableCell className="text-slate-700 dark:text-zinc-300 max-w-[190px]">
-                        <div className="space-y-1 text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span className="truncate">{group.location}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
-                            <CalendarDays className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <span className="truncate">{group.schedule}</span>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-[185px]">
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1.5 text-slate-800 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums whitespace-nowrap">
-                            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            {group.studentsList.length}{" "}
-                            {group.studentsList.length === 1 ? "deportista" : "deportistas"}
-                          </span>
-                          {group.studentsList.length > 0 && (
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-w-[170px] truncate" title={group.studentsList.map((s) => s.name).join(", ")}>
-                              {group.studentsList.map((s) => s.name).join(", ")}
-                            </p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleOpenRoster(group)}
-                            className="text-xs h-7 px-2 gap-1 rounded-lg"
-                            title="Ver lista completa de deportistas"
-                          >
-                            <Eye className="w-3.5 h-3.5 shrink-0" />
-                            <span>Alumnos ({group.studentsList.length})</span>
-                          </Button>
-                          <Link to={`/attendance?group=${encodeURIComponent(group.name)}`}>
-                            <Button
-                              size="sm"
-                              className="text-xs h-7 px-2.5 gap-1 rounded-lg"
-                              title="Tomar asistencia a este grupo"
-                            >
-                              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>Asistencia</span>
-                            </Button>
-                          </Link>
-                          {!isCoach && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleteTarget({ id: group.id, name: group.name })}
-                              className="text-slate-400 hover:text-rose-500 h-7 w-7"
-                              title="Eliminar grupo"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+                          <Users className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          {group.studentsList.length}{" "}
+                          {group.studentsList.length === 1 ? "deportista" : "deportistas"}
+                        </span>
+                      </div>
+                    </div>
 
-        {/* Vista Mobile y Tablet: Tarjetas cómodas */}
-        <div className="xl:hidden flex flex-col divide-y divide-slate-200/70 dark:divide-zinc-800">
-          {loading ? (
-            <div className="p-8 text-center text-slate-500 text-sm">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
-              Cargando grupos...
-            </div>
-          ) : filteredGroups.length === 0 ? (
-            <div className="p-8 text-center text-slate-500 text-sm">
-              No hay grupos registrados.
-            </div>
-          ) : (
-            filteredGroups.map((group) => (
-              <div key={group.id} className="p-4 space-y-3">
-                <div className="flex justify-between items-start gap-2">
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-base text-slate-900 dark:text-zinc-100 leading-tight truncate">
-                      {group.name}
-                    </h3>
-                    <span className="inline-block text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">
-                      {group.category}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleOpenRoster(group)}
-                      className="text-xs h-8 px-2.5 gap-1.5 rounded-lg"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{group.studentsList.length} alumnos</span>
-                    </Button>
-                    <Link to={`/attendance?group=${encodeURIComponent(group.name)}`}>
-                      <Button size="sm" className="text-xs h-8 px-2.5 rounded-lg">
-                        <ClipboardCheck className="w-3.5 h-3.5" />
-                      </Button>
-                    </Link>
                     {!isCoach && (
                       <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => setDeleteTarget({ id: group.id, name: group.name })}
-                        className="text-slate-400 hover:text-rose-500 h-8 w-8"
+                        className="text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-8 w-8 shrink-0 -mr-1 -mt-1"
+                        title="Eliminar grupo"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     )}
                   </div>
-                </div>
-                <div className="agy-surface-subtle p-3 space-y-1.5 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Entrenador:</span>
-                    <span className="text-indigo-600 dark:text-indigo-400 font-semibold truncate">
-                      {group.coach}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Sede:</span>
-                    <span className="text-slate-700 dark:text-zinc-300 font-medium">{group.location}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Horario:</span>
-                    <span className="text-slate-700 dark:text-zinc-300 font-medium">{group.schedule}</span>
-                  </div>
-                  {group.studentsList.length > 0 && (
-                    <div className="pt-1.5 border-t border-slate-200/70 dark:border-zinc-800">
-                      <span className="text-slate-500 block mb-1">Deportistas:</span>
-                      <p className="text-slate-800 dark:text-zinc-200 font-medium leading-relaxed">
-                        {group.studentsList.map((s) => s.name).join(", ")}
-                      </p>
+
+                  {/* Información operativa del grupo */}
+                  <div className="agy-surface-subtle p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">Entrenador:</span>
+                      <span className="font-semibold text-indigo-600 dark:text-indigo-400 truncate ml-auto">
+                        {group.coach}
+                      </span>
                     </div>
-                  )}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin className="w-4 h-4 text-slate-400 dark:text-zinc-500 shrink-0" />
+                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">Sede:</span>
+                      <span className="font-medium text-slate-700 dark:text-zinc-200 truncate ml-auto">
+                        {group.location}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CalendarDays className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">Horario:</span>
+                      <span className="font-medium text-slate-700 dark:text-zinc-200 truncate ml-auto">
+                        {group.schedule}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Vista previa de deportistas inscritos */}
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                      Deportistas en el grupo
+                    </p>
+                    {previewStudents.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {previewStudents.map((student) => (
+                          <span
+                            key={student.id || student.name}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-zinc-800/90 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-700/80 max-w-full truncate"
+                          >
+                            {student.name}
+                          </span>
+                        ))}
+                        {extraStudentsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRoster(group)}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors"
+                          >
+                            +{extraStudentsCount} más
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs italic text-slate-400 dark:text-zinc-500">
+                        Sin deportistas asignados aún
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Pie de tarjeta: Acciones principales */}
+                <div className="pt-3.5 border-t border-slate-200/70 dark:border-zinc-800 flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenRoster(group)}
+                    className="flex-1 text-xs h-9 gap-1.5 rounded-lg font-semibold"
+                    title="Ver lista completa de deportistas"
+                  >
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>Alumnos ({group.studentsList.length})</span>
+                  </Button>
+                  <Link
+                    to={`/attendance?group=${encodeURIComponent(group.name)}`}
+                    className="flex-1"
+                  >
+                    <Button
+                      size="sm"
+                      className="w-full text-xs h-9 gap-1.5 rounded-lg font-semibold"
+                      title="Tomar asistencia a este grupo"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Asistencia</span>
+                    </Button>
+                  </Link>
                 </div>
               </div>
-            ))
-          )}
+            );
+          })}
         </div>
-      </div>
+      )}
 
       {/* Modal Confirmar Eliminación */}
       {deleteTarget && (
