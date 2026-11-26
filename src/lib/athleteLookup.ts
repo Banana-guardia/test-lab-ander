@@ -3,8 +3,9 @@ import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { PAYMENT_PLANS, getPlanDetails, type PaymentPlanInfo } from "@/lib/plans";
 import { initialAthletes } from "@/lib/seedData";
 
-export const MIN_ATHLETE_SEARCH_CHARS = 3;
-export const MAX_ATHLETE_SEARCH_RESULTS = 5;
+export const MIN_DOCUMENT_DIGITS = 6;
+export const MIN_ATHLETE_SEARCH_CHARS = MIN_DOCUMENT_DIGITS;
+export const MAX_ATHLETE_SEARCH_RESULTS = 1;
 
 export type PublicFinancialStatus = "Al día" | "Pago parcial" | "En mora";
 
@@ -36,8 +37,15 @@ export interface PaymentEligibility {
   statusExplanation: string;
 }
 
+export function normalizeDocumentInput(rawDoc: unknown): string {
+  return String(rawDoc || "")
+    .replace(/[\s.,-]/g, "")
+    .trim()
+    .toUpperCase();
+}
+
 export function maskDocumentNumber(rawDoc: unknown): string {
-  const clean = String(rawDoc || "").trim();
+  const clean = normalizeDocumentInput(rawDoc);
   if (!clean) return "";
   if (clean.length <= 4) return `••${clean.slice(-2)}`;
   return `••••${clean.slice(-4)}`;
@@ -102,8 +110,9 @@ export function evaluatePaymentEligibility(
       normalAmount: planInfo.normalPrice,
       prontoPagoAmount: planInfo.prontoPagoPrice,
       payableAmount: 0,
-      statusHeadline: "Busca tu cuenta para consultar el estado",
-      statusExplanation: "Ingresa al menos 3 caracteres de tu nombre o tu número de documento."
+      statusHeadline: "Ingresa el número de documento completo del deportista",
+      statusExplanation:
+        "Por seguridad y privacidad, ingresa el número de documento completo (sin puntos ni espacios) para consultar el estado de cuenta y habilitar el pago."
     };
   }
 
@@ -154,7 +163,6 @@ export function evaluatePaymentEligibility(
       ? athlete.valorPendiente
       : Math.max(0, planInfo.normalPrice - (athlete.valorAbonado || 0)) || planInfo.normalPrice;
 
-  // Aunque requestedProntoPago venga true desde estado viejo, en Pago parcial tampoco se aplica descuento
   void requestedProntoPago;
   return {
     isUpToDate: false,
@@ -172,139 +180,95 @@ export function evaluatePaymentEligibility(
   };
 }
 
-function normalizeForMatch(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
-function toTitleCasePrefix(value: string): string {
-  return value
-    .trim()
-    .split(/\s+/)
-    .map((word) => (word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : ""))
-    .join(" ");
-}
-
 /**
- * Búsqueda privada y filtrada de afiliados para el Portal de Pagos:
- * - Exige mínimo 3 caracteres (retorna [] vacío si no cumple).
- * - Prioriza el filtrado en el servidor (`/api/pagos/buscar-afiliado?q=...`).
- * - En despliegue estático (Netlify sin API local), ejecuta consultas acotadas con `where` + `limit(5)`
- *   en Firestore sin descargar jamás la colección completa al navegador.
+ * Consulta privada estricta por NÚMERO DE DOCUMENTO COMPLETO del deportista:
+ * - Exige coincidencia EXACTA del documento completo (mín. 6 caracteres, sin puntos ni espacios).
+ * - Jamás lista afiliados ni acepta búsquedas parciales por nombre o prefijo.
+ * - Prioriza el servidor (`/api/pagos/buscar-afiliado?documento=...`) y en despliegue estático
+ *   (Cloudflare Pages / Netlify) consulta Firestore únicamente con igualdad exacta (`==`) y `limit(1)`.
  */
-export async function searchPublicAthletes(
-  rawQuery: string,
+export async function lookupPublicAthleteByDocument(
+  rawDocument: string,
   signal?: AbortSignal
-): Promise<PublicAthleteLookupItem[]> {
-  const trimmed = rawQuery.trim();
-  if (trimmed.length < MIN_ATHLETE_SEARCH_CHARS) {
-    return [];
+): Promise<PublicAthleteLookupItem | null> {
+  const cleanDoc = normalizeDocumentInput(rawDocument);
+  if (cleanDoc.length < MIN_DOCUMENT_DIGITS) {
+    return null;
   }
 
-  // 1. Intentar búsqueda filtrada directamente en el servidor Node (`/api/pagos/buscar-afiliado`)
+  // 1. Intentar consulta exacta en el backend (`/api/pagos/buscar-afiliado?documento=...`)
   try {
     const res = await fetch(
-      `/api/pagos/buscar-afiliado?q=${encodeURIComponent(trimmed)}`,
+      `/api/pagos/buscar-afiliado?documento=${encodeURIComponent(cleanDoc)}`,
       { signal, headers: { Accept: "application/json" } }
     );
     const contentType = res.headers.get("content-type") || "";
     if (res.ok && contentType.includes("application/json")) {
       const json = await res.json();
       if (json?.ok && Array.isArray(json.results)) {
-        return json.results
-          .slice(0, MAX_ATHLETE_SEARCH_RESULTS)
-          .map((item: any) => toPublicAthleteRecord(String(item.id), item));
+        const first = json.results[0];
+        return first ? toPublicAthleteRecord(String(first.id), first) : null;
       }
     }
   } catch (err: any) {
-    if (err?.name === "AbortError") return [];
-    // Continuar con consulta filtrada directa en Firestore (ej. sitio estático en Netlify)
+    if (err?.name === "AbortError") return null;
+    // Continuar con consulta exacta directa en Firestore (ej. despliegue estático en Cloudflare Pages)
   }
 
-  // 2. Consulta filtrada y acotada en Firestore (NUNCA descarga toda la colección)
-  const digitsOnly = trimmed.replace(/\D/g, "");
-  const isNumericQuery = digitsOnly.length >= 4 && digitsOnly.length === trimmed.replace(/[\s.-]/g, "").length;
-  const collected = new Map<string, PublicAthleteLookupItem>();
-
+  // 2. Consulta exacta en Firestore (SOLO `==` y `limit(1)`, jamás descarga la colección)
   try {
-    if (isNumericQuery) {
-      const exactDocQ = query(
-        collection(db, "athletes"),
-        where("documento", "==", digitsOnly),
-        limit(MAX_ATHLETE_SEARCH_RESULTS)
-      );
-      const exactSnap = await getDocs(exactDocQ);
-      exactSnap.forEach((docSnap) => {
-        collected.set(docSnap.id, toPublicAthleteRecord(docSnap.id, docSnap.data()));
-      });
+    const isPureDigits = /^\d+$/.test(cleanDoc);
+    const exactQueries = [
+      query(collection(db, "athletes"), where("documento", "==", cleanDoc), limit(1)),
+      ...(isPureDigits
+        ? [query(collection(db, "athletes"), where("documento", "==", Number(cleanDoc)), limit(1))]
+        : []),
+      query(collection(db, "athletes"), where("numeroIdentidad", "==", cleanDoc), limit(1)),
+      query(collection(db, "athletes"), where("cedula", "==", cleanDoc), limit(1))
+    ];
 
-      if (collected.size === 0) {
-        const prefixDocQ = query(
-          collection(db, "athletes"),
-          where("documento", ">=", digitsOnly),
-          where("documento", "<=", `${digitsOnly}\uf8ff`),
-          limit(MAX_ATHLETE_SEARCH_RESULTS)
-        );
-        const prefixSnap = await getDocs(prefixDocQ);
-        prefixSnap.forEach((docSnap) => {
-          collected.set(docSnap.id, toPublicAthleteRecord(docSnap.id, docSnap.data()));
-        });
-      }
-    } else {
-      const titlePrefix = toTitleCasePrefix(trimmed);
-      const prefixes = Array.from(new Set([titlePrefix, trimmed]));
-
-      for (const prefix of prefixes) {
-        if (collected.size >= MAX_ATHLETE_SEARCH_RESULTS) break;
-        const nameQ = query(
-          collection(db, "athletes"),
-          where("name", ">=", prefix),
-          where("name", "<=", `${prefix}\uf8ff`),
-          limit(MAX_ATHLETE_SEARCH_RESULTS)
-        );
-        const snap = await getDocs(nameQ);
-        snap.forEach((docSnap) => {
-          if (collected.size < MAX_ATHLETE_SEARCH_RESULTS) {
-            collected.set(docSnap.id, toPublicAthleteRecord(docSnap.id, docSnap.data()));
-          }
-        });
+    for (const q of exactQueries) {
+      if (signal?.aborted) return null;
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        const docSnap = snap.docs[0];
+        return toPublicAthleteRecord(docSnap.id, docSnap.data());
       }
     }
   } catch {
     // Firestore sin permisos o sin conexión
   }
 
-  // 3. Respaldo acotado (máximo 5 coincidencias filtradas) en registros locales o plantilla demo si Firestore no retornó datos
-  if (collected.size === 0) {
-    const qNorm = normalizeForMatch(trimmed);
-    let localAthletes: any[] = [];
-    try {
-      const parsed = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
-      if (Array.isArray(parsed)) localAthletes = parsed;
-    } catch {}
+  // 3. Respaldo exacto local (solo coincidencia 100% exacta del documento completo)
+  let localAthletes: any[] = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
+    if (Array.isArray(parsed)) localAthletes = parsed;
+  } catch {}
 
-    const fallbackPool = [
-      ...localAthletes,
-      ...initialAthletes.map((a, idx) => ({ id: `seed-${idx}-${a.documento}`, ...a }))
-    ];
+  const fallbackPool = [
+    ...localAthletes,
+    ...initialAthletes.map((a, idx) => ({ id: a.id || `seed-${idx}-${a.documento}`, ...a }))
+  ];
 
-    for (const raw of fallbackPool) {
-      if (collected.size >= MAX_ATHLETE_SEARCH_RESULTS) break;
-      const nameNorm = normalizeForMatch(String(raw.name || raw.nombres || ""));
-      const docStr = String(raw.documento || "").replace(/\D/g, "");
-      const matchesName = !isNumericQuery && nameNorm.includes(qNorm);
-      const matchesDoc = digitsOnly.length >= 4 && docStr.includes(digitsOnly);
-      if (matchesName || matchesDoc) {
-        const id = String(raw.id || `match-${docStr || nameNorm}`);
-        if (!collected.has(id)) {
-          collected.set(id, toPublicAthleteRecord(id, raw));
-        }
-      }
+  for (const raw of fallbackPool) {
+    const storedDoc = normalizeDocumentInput(
+      raw.documento || raw.numeroIdentidad || raw.cedula || raw.identificacion
+    );
+    if (storedDoc && storedDoc === cleanDoc) {
+      const id = String(raw.id || `match-${storedDoc}`);
+      return toPublicAthleteRecord(id, raw);
     }
   }
 
-  return Array.from(collected.values()).slice(0, MAX_ATHLETE_SEARCH_RESULTS);
+  return null;
+}
+
+/** Alias retrocompatible que delega estrictamente a la consulta exacta por documento completo */
+export async function searchPublicAthletes(
+  rawDocument: string,
+  signal?: AbortSignal
+): Promise<PublicAthleteLookupItem[]> {
+  const match = await lookupPublicAthleteByDocument(rawDocument, signal);
+  return match ? [match] : [];
 }

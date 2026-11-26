@@ -4,9 +4,10 @@ import { db, sendPortalPaymentNotification } from "@/lib/firebase";
 import { collection, onSnapshot, doc, serverTimestamp, addDoc } from "firebase/firestore";
 import { PLANES_PAGO } from "@/lib/plans";
 import {
-  MIN_ATHLETE_SEARCH_CHARS,
+  MIN_DOCUMENT_DIGITS,
   evaluatePaymentEligibility,
-  searchPublicAthletes,
+  lookupPublicAthleteByDocument,
+  normalizeDocumentInput,
   type PublicAthleteLookupItem
 } from "@/lib/athleteLookup";
 import { formatCurrency } from "@/lib/utils";
@@ -503,12 +504,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   const [activeSpace, setActiveSpace] = useState<SpaceKey>(() => resolveInitialSpace(initialSpace));
   const [paymentSubTab, setPaymentSubTab] = useState<"mensualidades" | "torneos">("mensualidades");
 
-  // Búsqueda privada bajo demanda: SIEMPRE inicia vacía (jamás se descarga ni lista la base de afiliados)
-  const [searchResults, setSearchResults] = useState<PublicAthleteLookupItem[]>([]);
+  // Verificación privada por número de documento completo del deportista (jamás lista ni sugiere otros afiliados)
+  const [documentInput, setDocumentInput] = useState<string>("");
+  const [verifiedDocument, setVerifiedDocument] = useState<string>("");
   const [searchingAthletes, setSearchingAthletes] = useState<boolean>(false);
-  const [hasSearched, setHasSearched] = useState<boolean>(false);
-  const [searchTerm, setSearchTerm] = useState<string>("");
-  const [showDropdown, setShowDropdown] = useState<boolean>(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
   const [selectedAthlete, setSelectedAthlete] = useState<PublicAthleteLookupItem | null>(null);
 
   const [tournaments, setTournaments] = useState<PublicTournamentItem[]>(DEFAULT_PUBLIC_TOURNAMENTS);
@@ -640,58 +640,50 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     return () => unsubTournaments();
   }, []);
 
-  // 2. Búsqueda privada y filtrada en servidor/base de datos (SOLO cuando el usuario escribe >= 3 caracteres)
-  useEffect(() => {
-    const trimmed = searchTerm.trim();
-    const selectedLabel = selectedAthlete
-      ? selectedAthlete.maskedDocument
-        ? `${selectedAthlete.name} (${selectedAthlete.maskedDocument})`
-        : selectedAthlete.name
-      : "";
+  // 2. Consulta estricta y privada por NÚMERO DE DOCUMENTO COMPLETO del deportista
+  const handleLookupByDocument = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const cleanDoc = normalizeDocumentInput(documentInput);
 
-    if (trimmed.length < MIN_ATHLETE_SEARCH_CHARS) {
-      setSearchResults([]);
-      setSearchingAthletes(false);
-      setHasSearched(false);
+    if (cleanDoc.length < MIN_DOCUMENT_DIGITS) {
+      setSelectedAthlete(null);
+      setVerifiedDocument("");
+      setLookupError(
+        `Ingresa el número de documento completo del deportista (mínimo ${MIN_DOCUMENT_DIGITS} dígitos, sin puntos ni espacios).`
+      );
       return;
     }
 
-    if (selectedAthlete && trimmed === selectedLabel) {
-      return;
-    }
-
-    const controller = new AbortController();
     setSearchingAthletes(true);
-    const timer = window.setTimeout(async () => {
-      try {
-        const matches = await searchPublicAthletes(trimmed, controller.signal);
-        if (!controller.signal.aborted) {
-          setSearchResults(matches);
-          setHasSearched(true);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setSearchResults([]);
-          setHasSearched(true);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setSearchingAthletes(false);
-        }
+    setLookupError(null);
+    setStatusMessage(null);
+    try {
+      const match = await lookupPublicAthleteByDocument(cleanDoc);
+      if (match) {
+        setSelectedAthlete(match);
+        setVerifiedDocument(cleanDoc);
+        setLookupError(null);
+      } else {
+        setSelectedAthlete(null);
+        setVerifiedDocument("");
+        setLookupError(
+          "No encontramos ningún deportista registrado con ese número de documento completo. Verifica los dígitos (sin puntos ni espacios) o contáctanos por WhatsApp."
+        );
       }
-    }, 240);
+    } catch {
+      setSelectedAthlete(null);
+      setVerifiedDocument("");
+      setLookupError("No fue posible consultar tu documento en este momento. Inténtalo nuevamente.");
+    } finally {
+      setSearchingAthletes(false);
+    }
+  };
 
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchTerm, selectedAthlete]);
-
-  const handleSelectAthlete = (athlete: PublicAthleteLookupItem) => {
-    setSelectedAthlete(athlete);
-    setSearchTerm(athlete.maskedDocument ? `${athlete.name} (${athlete.maskedDocument})` : athlete.name);
-    setSearchResults([]);
-    setShowDropdown(false);
+  const handleClearDocumentLookup = () => {
+    setDocumentInput("");
+    setVerifiedDocument("");
+    setSelectedAthlete(null);
+    setLookupError(null);
     setStatusMessage(null);
   };
 
@@ -748,8 +740,21 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
 
   const handleOpenWompi = async (customAmount?: number, customLabel?: string, customUrl?: string) => {
     const isMonthlyPayment = typeof customAmount !== "number";
+    const cleanVerifiedDoc = normalizeDocumentInput(verifiedDocument);
+
+    // Validación estricta: exigir el número de documento completo del deportista antes de cualquier pago
+    if (!selectedAthlete || cleanVerifiedDoc.length < MIN_DOCUMENT_DIGITS) {
+      setStatusMessage({
+        type: "error",
+        title: "Número de documento completo requerido",
+        description:
+          "Para realizar cualquier pago (mensualidad o torneo), primero ingresa y consulta el número de documento completo del deportista."
+      });
+      return;
+    }
+
     // Validación estricta de negocio: bloquear pagos de mensualidad si está Al día o monto <= 0
-    if (isMonthlyPayment && (!selectedAthlete || !paymentEligibility.canPayMonthly || totalAmount <= 0)) {
+    if (isMonthlyPayment && (!paymentEligibility.canPayMonthly || totalAmount <= 0)) {
       setStatusMessage({
         type: "info",
         title: "No tienes mensualidades pendientes por pagar",
@@ -760,13 +765,12 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     }
 
     const amountToCopy = isMonthlyPayment ? paymentEligibility.payableAmount : customAmount;
-    const label =
+    const baseLabel =
       customLabel ||
-      (selectedAthlete
-        ? `${selectedAthlete.plan} — ${selectedAthlete.financialStatus} (${
-            paymentEligibility.canUseProntoPago ? "Pronto Pago" : "Tarifa Plena / Saldo Pendiente"
-          })`
-        : "Mensualidad SOUL");
+      `${selectedAthlete.plan} — ${selectedAthlete.financialStatus} (${
+        paymentEligibility.canUseProntoPago ? "Pronto Pago" : "Tarifa Plena / Saldo Pendiente"
+      })`;
+    const label = `${baseLabel} • Doc. ${cleanVerifiedDoc}`;
     const targetUrl = customUrl || OFFICIAL_NEQUI_WOMPI_URL;
 
     const openedWindow = window.open(targetUrl, "_blank");
@@ -779,8 +783,9 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     let notificationRef: string | undefined;
     try {
       const res = await sendPortalPaymentNotification({
-        athleteName: selectedAthlete?.name || "Deportista / Visitante Web",
-        athleteId: selectedAthlete?.id || "",
+        athleteName: selectedAthlete.name,
+        athleteId: selectedAthlete.id,
+        athleteDocument: cleanVerifiedDoc,
         amount: amountToCopy,
         concept: label,
         paymentMethod: "Nequi / Wompi (Por revisar)",
@@ -804,9 +809,10 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
   // Botón claro de WhatsApp dirigido siempre a la tesorería oficial del Club SOUL (jamás al teléfono del estudiante)
   const handleContactClubWhatsApp = () => {
     if (!selectedAthlete) return;
+    const docTag = verifiedDocument ? ` — Doc. ${verifiedDocument}` : "";
     const msg = paymentEligibility.isUpToDate
-      ? `Hola Club SOUL, soy ${selectedAthlete.name} (Plan ${selectedAthlete.plan}). Consulté mi cuenta en el Portal de Pagos y aparezco "Al día"; quisiera realizar una consulta sobre mi estado o paz y salvo.`
-      : `Hola Club SOUL, soy ${selectedAthlete.name} (Plan ${selectedAthlete.plan}, estado: ${selectedAthlete.financialStatus}). Adjunto comprobante / consulto el pago de mi saldo pendiente por ${formatCurrency(
+      ? `Hola Club SOUL, soy ${selectedAthlete.name}${docTag} (Plan ${selectedAthlete.plan}). Consulté mi cuenta en el Portal de Pagos y aparezco "Al día"; quisiera realizar una consulta sobre mi estado o paz y salvo.`
+      : `Hola Club SOUL, soy ${selectedAthlete.name}${docTag} (Plan ${selectedAthlete.plan}, estado: ${selectedAthlete.financialStatus}). Adjunto comprobante / consulto el pago de mi saldo pendiente por ${formatCurrency(
           paymentEligibility.payableAmount
         )} COP para su verificación.`;
 
@@ -2047,113 +2053,94 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                       <CardHeader className="border-b border-[#D4AF37]/25 pb-5">
                         <CardTitle className="text-xl font-extrabold text-white uppercase tracking-wide flex items-center gap-2.5">
                           <UserCheck className="w-6 h-6 text-[var(--color-accent)]" />
-                          Buscar Deportista y Procesar Pago
+                          Verificar Deportista y Procesar Pago
                         </CardTitle>
                         <CardDescription className="text-zinc-300 text-base">
-                          Busca al deportista para cargar automáticamente su plan asignado y estado de cuenta.
+                          Ingresa el número de documento completo del deportista para cargar su plan asignado y estado de cuenta.
                         </CardDescription>
                       </CardHeader>
 
                       <CardContent className="pt-6 space-y-6">
-                        <div className="relative">
-                          <label className="text-sm font-bold text-[var(--color-accent)] block mb-2 uppercase tracking-wider">
-                            Buscar por Nombre o Documento de Identidad (mín. {MIN_ATHLETE_SEARCH_CHARS} caracteres):
+                        <form onSubmit={handleLookupByDocument} className="space-y-2.5">
+                          <label
+                            htmlFor="portal-doc-input"
+                            className="text-sm font-bold text-[var(--color-accent)] block uppercase tracking-wider"
+                          >
+                            Número de documento completo del deportista <span className="text-rose-400">*</span>
                           </label>
-                          <div className="relative flex items-center">
-                            <Search className="w-5 h-5 text-[var(--color-accent)] absolute left-4 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={searchTerm}
-                              onFocus={() => setShowDropdown(true)}
-                              onChange={(e) => {
-                                const nextVal = e.target.value;
-                                setSearchTerm(nextVal);
-                                if (selectedAthlete) setSelectedAthlete(null);
-                                setShowDropdown(true);
-                              }}
-                              placeholder="Escribe al menos 3 letras de tu nombre o tu documento..."
-                              className="w-full bg-[#181326] border border-[color:rgb(var(--color-accent-rgb)/0.5)] rounded-full pl-12 pr-10 py-3.5 text-base text-white placeholder-zinc-400 focus:outline-none focus:border-[var(--color-accent)]"
-                            />
-                            {searchTerm && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSearchTerm("");
-                                  setSelectedAthlete(null);
-                                  setSearchResults([]);
-                                  setHasSearched(false);
-                                  setShowDropdown(false);
+                          <div className="flex flex-col sm:flex-row gap-2.5">
+                            <div className="relative flex items-center flex-1">
+                              <Search className="w-5 h-5 text-[var(--color-accent)] absolute left-4 pointer-events-none" />
+                              <input
+                                id="portal-doc-input"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                value={documentInput}
+                                onChange={(e) => {
+                                  const cleaned = e.target.value.replace(/[^0-9a-zA-Z\s.-]/g, "");
+                                  setDocumentInput(cleaned);
+                                  if (selectedAthlete) {
+                                    setSelectedAthlete(null);
+                                    setVerifiedDocument("");
+                                  }
+                                  if (lookupError) setLookupError(null);
                                 }}
-                                aria-label="Limpiar búsqueda"
-                                className="absolute right-4 text-zinc-400 hover:text-white text-base px-1 font-bold"
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Privacidad estricta: jamás lista afiliados al abrir; solo muestra coincidencias tras >= 3 caracteres */}
-                          {showDropdown && !selectedAthlete && (
-                            <div className="absolute left-0 right-0 mt-2 bg-[#140F1E] border border-[color:rgb(var(--color-accent-rgb)/0.55)] rounded-2xl z-40 max-h-64 overflow-y-auto shadow-2xl">
-                              {searchTerm.trim().length < MIN_ATHLETE_SEARCH_CHARS ? (
-                                <div className="p-4 text-sm text-zinc-300 text-center">
-                                  Por privacidad, escribe al menos <strong>{MIN_ATHLETE_SEARCH_CHARS} caracteres</strong> de tu nombre o número de documento para consultar tu estado.
-                                </div>
-                              ) : searchingAthletes ? (
-                                <div className="p-4 text-sm text-zinc-300 text-center">
-                                  Consultando coincidencias seguras...
-                                </div>
-                              ) : hasSearched && searchResults.length === 0 ? (
-                                <div className="p-4 text-sm text-zinc-400 text-center">
-                                  No se encontraron afiliados con ese criterio. Verifica la ortografía o busca con tu número de documento.
-                                </div>
-                              ) : (
-                                searchResults.map((athlete) => (
-                                  <button
-                                    key={athlete.id}
-                                    type="button"
-                                    onClick={() => handleSelectAthlete(athlete)}
-                                    className="w-full text-left px-4 py-3.5 hover:bg-purple-950/60 border-b border-white/10 last:border-b-0 flex items-center justify-between gap-3 transition-colors"
-                                  >
-                                    <div>
-                                      <p className="text-base font-bold text-white">{athlete.name}</p>
-                                      <p className="text-sm text-zinc-400">
-                                        {athlete.plan} • {athlete.group}
-                                        {athlete.maskedDocument ? ` • Doc: ${athlete.maskedDocument}` : ""}
-                                      </p>
-                                    </div>
-                                    <span
-                                      className={`text-xs font-bold px-3 py-1 rounded-full border shrink-0 ${
-                                        athlete.financialStatus === "Al día"
-                                          ? "bg-emerald-950/70 text-emerald-200 border-emerald-400/50"
-                                          : athlete.financialStatus === "Pago parcial"
-                                          ? "bg-amber-950/70 text-[var(--color-accent)] border-[color:rgb(var(--color-accent-rgb)/0.55)]"
-                                          : "bg-rose-950/80 text-rose-200 border-rose-400/50"
-                                      }`}
-                                    >
-                                      {athlete.financialStatus}
-                                    </span>
-                                  </button>
-                                ))
+                                placeholder="Ej. 1098765432 (sin puntos ni espacios)"
+                                className="w-full bg-[#181326] border border-[color:rgb(var(--color-accent-rgb)/0.5)] rounded-full pl-12 pr-10 py-3.5 text-base font-mono text-white placeholder-zinc-400 placeholder:font-sans focus:outline-none focus:border-[var(--color-accent)]"
+                              />
+                              {documentInput && (
+                                <button
+                                  type="button"
+                                  onClick={handleClearDocumentLookup}
+                                  aria-label="Limpiar documento"
+                                  className="absolute right-4 text-zinc-400 hover:text-white text-base px-1 font-bold"
+                                >
+                                  ✕
+                                </button>
                               )}
                             </div>
+                            <button
+                              type="submit"
+                              disabled={searchingAthletes}
+                              className="px-6 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold text-sm uppercase tracking-wider shadow-[0_6px_18px_rgba(212,175,55,0.32)] hover:-translate-y-0.5 transition-all disabled:opacity-60 shrink-0"
+                            >
+                              {searchingAthletes ? "Consultando..." : "Consultar"}
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-400 px-1">
+                            Ingresa el documento completo del deportista (T.I., C.C., R.C. o C.E.) sin puntos ni espacios para validar su cuenta.
+                          </p>
+
+                          {lookupError && (
+                            <div
+                              role="alert"
+                              className="p-3.5 rounded-2xl bg-rose-950/70 border border-rose-400/50 text-rose-100 text-xs sm:text-sm flex items-start gap-2.5"
+                            >
+                              <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                              <span>{lookupError}</span>
+                            </div>
                           )}
-                        </div>
+                        </form>
 
                         {selectedAthlete ? (
                           <div className="space-y-5">
                             <div className="p-5 rounded-3xl bg-[#181126]/85 border border-purple-400/30 space-y-4">
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                  <p className="text-xs text-[var(--color-accent)] uppercase tracking-widest font-bold">
-                                    Estado de Cuenta del Deportista
-                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-xs text-[var(--color-accent)] uppercase tracking-widest font-bold">
+                                      Estado de Cuenta del Deportista
+                                    </p>
+                                    <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-400/40 text-emerald-200">
+                                      Doc. verificado: {verifiedDocument}
+                                    </span>
+                                  </div>
                                   <h3 className="text-2xl font-extrabold text-white mt-0.5">
                                     {selectedAthlete.name}
                                   </h3>
                                   <p className="text-sm sm:text-base text-zinc-300">
                                     {selectedAthlete.group} • {selectedAthlete.category}
-                                    {selectedAthlete.maskedDocument ? ` • Doc: ${selectedAthlete.maskedDocument}` : ""}
                                   </p>
                                 </div>
 
@@ -2255,7 +2242,7 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                               Tu privacidad está protegida
                             </p>
                             <p className="text-sm text-zinc-300">
-                              Escribe al menos <strong>3 caracteres</strong> de tu nombre o tu número de documento arriba para consultar únicamente tu estado de cuenta.
+                              Ingresa el <strong>número de documento completo del deportista</strong> (sin puntos ni espacios) y haz clic en <strong>Consultar</strong> para ver tu estado de cuenta y habilitar el pago.
                             </p>
                           </div>
                         )}
@@ -2333,10 +2320,10 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                       <CardContent className="pt-5 space-y-3.5 text-sm text-purple-50/90">
                         <div className="p-3.5 rounded-2xl bg-[#150824]/75 border border-purple-300/25">
                           <p className="font-bold text-[var(--color-accent)] text-xs uppercase tracking-wider mb-1">
-                            1. Consulta privada
+                            1. Consulta privada por documento
                           </p>
                           <p className="text-xs sm:text-sm leading-relaxed">
-                            Ningún listado de deportistas es visible al entrar. Solo podrás ver tu cuenta escribiendo tu nombre o documento.
+                            Ningún listado de deportistas es visible al entrar. Debes ingresar el <strong>número de documento completo del deportista</strong> para validar tu cuenta y habilitar el pago.
                           </p>
                         </div>
 
@@ -2362,8 +2349,95 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                   </div>
                 </div>
               ) : (
-                /* SUB-SECCIÓN DE TORNEOS ACTIVOS EN FORMATO TARJETAS PÍLDORA (3 VARIANTES) */
-                <div className="space-y-4">
+                /* SUB-SECCIÓN DE TORNEOS ACTIVOS EN FORMATO TARJETAS PÍLDORA (CON VERIFICACIÓN OBLIGATORIA DE DOCUMENTO) */
+                <div className="space-y-5">
+                  <div className="p-5 sm:p-6 rounded-[28px] soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-white shadow-[0_14px_35px_rgba(0,0,0,0.5)]">
+                    {selectedAthlete && verifiedDocument ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0" />
+                          <div>
+                            <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                              Deportista verificado para pago de torneos
+                            </p>
+                            <p className="text-base font-bold text-white">
+                              {selectedAthlete.name}{" "}
+                              <span className="font-mono text-sm text-[var(--color-accent)]">
+                                (Doc. {verifiedDocument})
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearDocumentLookup}
+                          className="px-4 py-2 rounded-full border border-white/25 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-[var(--color-accent)] hover:text-white transition-colors"
+                        >
+                          Cambiar documento
+                        </button>
+                      </div>
+                    ) : (
+                      <form onSubmit={handleLookupByDocument} className="space-y-3">
+                        <div>
+                          <label
+                            htmlFor="portal-torneo-doc-input"
+                            className="text-sm font-bold text-[var(--color-accent)] block uppercase tracking-wider"
+                          >
+                            Número de documento completo del deportista <span className="text-rose-400">*</span>
+                          </label>
+                          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
+                            Antes de pagar la inscripción a un torneo, valida el documento completo del deportista (sin puntos ni espacios).
+                          </p>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2.5">
+                          <div className="relative flex items-center flex-1">
+                            <Search className="w-5 h-5 text-[var(--color-accent)] absolute left-4 pointer-events-none" />
+                            <input
+                              id="portal-torneo-doc-input"
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              value={documentInput}
+                              onChange={(e) => {
+                                const cleaned = e.target.value.replace(/[^0-9a-zA-Z\s.-]/g, "");
+                                setDocumentInput(cleaned);
+                                if (lookupError) setLookupError(null);
+                              }}
+                              placeholder="Ej. 1098765432 (sin puntos ni espacios)"
+                              className="w-full bg-[#181326] border border-[color:rgb(var(--color-accent-rgb)/0.5)] rounded-full pl-12 pr-10 py-3 text-base font-mono text-white placeholder-zinc-400 placeholder:font-sans focus:outline-none focus:border-[var(--color-accent)]"
+                            />
+                            {documentInput && (
+                              <button
+                                type="button"
+                                onClick={handleClearDocumentLookup}
+                                aria-label="Limpiar documento"
+                                className="absolute right-4 text-zinc-400 hover:text-white text-base px-1 font-bold"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={searchingAthletes}
+                            className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold text-sm uppercase tracking-wider shadow-[0_6px_18px_rgba(212,175,55,0.32)] hover:-translate-y-0.5 transition-all disabled:opacity-60 shrink-0"
+                          >
+                            {searchingAthletes ? "Validando..." : "Validar documento"}
+                          </button>
+                        </div>
+                        {lookupError && (
+                          <div
+                            role="alert"
+                            className="p-3 rounded-2xl bg-rose-950/70 border border-rose-400/50 text-rose-100 text-xs sm:text-sm flex items-start gap-2"
+                          >
+                            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                            <span>{lookupError}</span>
+                          </div>
+                        )}
+                      </form>
+                    )}
+                  </div>
+
                   {tournaments.map((torneo, tIdx) => {
                     const variants: PillVariant[] = ["purple", "black", "gold"];
                     const rawDate = torneo.date || "15 Mar";

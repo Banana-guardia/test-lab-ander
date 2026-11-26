@@ -941,6 +941,7 @@ export async function saveFinanceTransaction(
 export async function sendPortalPaymentNotification(params: {
   athleteName: string;
   athleteId?: string;
+  athleteDocument?: string;
   amount: number;
   concept: string;
   paymentMethod?: string;
@@ -962,6 +963,7 @@ export async function sendPortalPaymentNotification(params: {
     date: dateLabel,
     athlete: params.athleteName || "Deportista SOUL",
     athleteId: params.athleteId || "",
+    athleteDocument: params.athleteDocument || "",
     type: "income" as const,
     amount: Number(params.amount) || 0,
     status: "pending" as const,
