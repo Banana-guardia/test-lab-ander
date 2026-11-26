@@ -764,7 +764,7 @@ export default function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 overflow-y-auto px-4 pt-4 pb-24 sm:px-6 sm:pt-6 md:p-8 bg-slate-50 dark:bg-zinc-950 transition-colors duration-200">
+        <main className="flex-1 min-w-0 overflow-y-auto px-3.5 pt-4 pb-24 sm:px-5 sm:pt-5 md:p-5 lg:p-6 xl:p-8 bg-slate-50 dark:bg-zinc-950 transition-colors duration-200">
           <Outlet />
         </main>
       </div>

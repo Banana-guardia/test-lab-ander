@@ -331,26 +331,16 @@ export default function Groups() {
           </div>
         </div>
 
-        {/* Vista Desktop: Tabla */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Vista Desktop: Tabla optimizada sin desbordes */}
+        <div className="hidden xl:block">
           <Table>
             <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
               <TableRow className="border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400 font-semibold">
-                  Grupo
-                </TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400 font-semibold">
-                  Entrenador
-                </TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400 font-semibold">
-                  Sede & Horario
-                </TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400 font-semibold">
-                  Deportistas en el Grupo
-                </TableHead>
-                <TableHead className="text-right text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400 font-semibold">
-                  Acciones
-                </TableHead>
+                <TableHead>Grupo</TableHead>
+                <TableHead>Entrenador</TableHead>
+                <TableHead>Sede & Horario</TableHead>
+                <TableHead>Deportistas</TableHead>
+                <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -377,70 +367,70 @@ export default function Groups() {
                       key={group.id}
                       className="border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors"
                     >
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <p className="font-bold text-slate-900 dark:text-zinc-100">{group.name}</p>
+                      <TableCell className="min-w-[145px] max-w-[200px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-slate-900 dark:text-zinc-100 leading-snug break-words">{group.name}</p>
                           {isCoach && isAssignedToMe && (
-                            <Badge variant="success" className="text-[10px]">
+                            <Badge variant="success" className="text-[10px] whitespace-nowrap">
                               Mi Grupo
                             </Badge>
                           )}
                         </div>
                         <Badge
                           variant="outline"
-                          className="text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/20 bg-indigo-50 dark:bg-indigo-500/10 mt-1 text-xs"
+                          className="text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/20 bg-indigo-50 dark:bg-indigo-500/10 mt-1 text-[11px] whitespace-nowrap"
                         >
                           {group.category}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                      <TableCell className="text-indigo-600 dark:text-indigo-400 font-semibold whitespace-nowrap">
                         {group.coach}
                       </TableCell>
-                      <TableCell className="text-slate-700 dark:text-zinc-300">
+                      <TableCell className="text-slate-700 dark:text-zinc-300 max-w-[190px]">
                         <div className="space-y-1 text-xs">
                           <div className="flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{group.location}</span>
+                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="truncate">{group.location}</span>
                           </div>
                           <div className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
-                            <CalendarDays className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                            <span>{group.schedule}</span>
+                            <CalendarDays className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                            <span className="truncate">{group.schedule}</span>
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <div className="space-y-1.5">
-                          <span className="inline-flex items-center gap-1.5 text-slate-800 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2.5 py-0.5 rounded-md text-xs font-semibold tabular-nums">
-                            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <TableCell className="max-w-[185px]">
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1.5 text-slate-800 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums whitespace-nowrap">
+                            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                             {group.studentsList.length}{" "}
                             {group.studentsList.length === 1 ? "deportista" : "deportistas"}
                           </span>
                           {group.studentsList.length > 0 && (
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-w-xs truncate">
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-w-[170px] truncate" title={group.studentsList.map((s) => s.name).join(", ")}>
                               {group.studentsList.map((s) => s.name).join(", ")}
                             </p>
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="outline"
                             size="sm"
                             onClick={() => handleOpenRoster(group)}
-                            className="text-xs h-8 gap-1.5 rounded-lg"
+                            className="text-xs h-7 px-2 gap-1 rounded-lg"
                             title="Ver lista completa de deportistas"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Ver Deportistas ({group.studentsList.length})</span>
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>Alumnos ({group.studentsList.length})</span>
                           </Button>
                           <Link to={`/attendance?group=${encodeURIComponent(group.name)}`}>
                             <Button
                               size="sm"
-                              className="text-xs h-8 gap-1.5 rounded-lg"
+                              className="text-xs h-7 px-2.5 gap-1 rounded-lg"
                               title="Tomar asistencia a este grupo"
                             >
-                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
                               <span>Asistencia</span>
                             </Button>
                           </Link>
@@ -449,10 +439,10 @@ export default function Groups() {
                               variant="ghost"
                               size="icon"
                               onClick={() => setDeleteTarget({ id: group.id, name: group.name })}
-                              className="text-slate-400 hover:text-rose-500 h-8 w-8"
+                              className="text-slate-400 hover:text-rose-500 h-7 w-7"
                               title="Eliminar grupo"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           )}
                         </div>
@@ -465,8 +455,8 @@ export default function Groups() {
           </Table>
         </div>
 
-        {/* Vista Mobile: Tarjetas cómodas */}
-        <div className="md:hidden flex flex-col divide-y divide-slate-200/70 dark:divide-zinc-800">
+        {/* Vista Mobile y Tablet: Tarjetas cómodas */}
+        <div className="xl:hidden flex flex-col divide-y divide-slate-200/70 dark:divide-zinc-800">
           {loading ? (
             <div className="p-8 text-center text-slate-500 text-sm">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />

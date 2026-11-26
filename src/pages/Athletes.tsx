@@ -559,33 +559,30 @@ export default function Athletes() {
           </div>
         </div>
         
-        {/* Vista Desktop: Tabla */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Vista Desktop: Tabla optimizada sin desbordes */}
+        <div className="hidden xl:block">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Nombre / Documento</TableHead>
-                <TableHead>Edad</TableHead>
-                <TableHead>Categoría</TableHead>
+                <TableHead>Deportista</TableHead>
+                <TableHead>Categoría y Grupo</TableHead>
                 <TableHead>Plan</TableHead>
-                <TableHead>Grupo</TableHead>
                 <TableHead>Contacto</TableHead>
-                <TableHead>Estado de Pago</TableHead>
-                <TableHead>Estado</TableHead>
+                <TableHead>Pago y Estado</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
                     Cargando jugadores en tiempo real desde Firestore...
                   </TableCell>
                 </TableRow>
               ) : filteredAthletes.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <Users className="w-8 h-8 mx-auto mb-2 text-slate-400 dark:text-zinc-500" />
                     No se encontraron deportistas registrados. Haz clic en "Nuevo Deportista".
                   </TableCell>
@@ -597,167 +594,175 @@ export default function Athletes() {
 
                   return (
                     <TableRow key={athlete.id}>
-                      <TableCell>
+                      {/* Deportista + Documento + Edad/Biometría */}
+                      <TableCell className="min-w-[175px] max-w-[240px]">
                         <button
                           type="button"
                           onClick={() => handleOpenEditModal(athlete)}
-                          className="text-left group focus:outline-none"
+                          className="text-left group focus:outline-none w-full"
                           title="Haz clic para modificar los datos del deportista"
                         >
-                          <p className="font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors flex items-center gap-1.5">
-                            <span>{athlete.name}</span>
-                            <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-100 text-indigo-600 dark:text-indigo-400 transition-opacity" />
+                          <p className="font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors flex items-center gap-1.5 leading-snug">
+                            <span className="break-words">{athlete.name}</span>
+                            <Pencil className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 text-indigo-600 dark:text-indigo-400 transition-opacity" />
                           </p>
-                          {docVal ? (
-                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums flex items-center gap-1 mt-0.5">
-                              <IdCard className="w-3 h-3 text-slate-400 dark:text-zinc-500" />
-                              Doc: {docVal}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 dark:text-zinc-500 italic">Sin documento</span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                            {docVal ? (
+                              <span className="inline-flex items-center gap-1 font-mono">
+                                <IdCard className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
+                                {docVal}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 dark:text-zinc-500 italic">Sin doc.</span>
+                            )}
+                            <span>• {athlete.age} años</span>
+                            {(athlete.alturaCm || athlete.pesoKg) && (
+                              <span className="text-slate-400 dark:text-zinc-500">
+                                ({athlete.alturaCm ? `${athlete.alturaCm}cm` : ""}
+                                {athlete.alturaCm && athlete.pesoKg ? "/" : ""}
+                                {athlete.pesoKg ? `${athlete.pesoKg}kg` : ""})
+                              </span>
+                            )}
+                          </div>
                         </button>
                       </TableCell>
-                      <TableCell className="text-slate-600 dark:text-zinc-300 tabular-nums">
-                        <div>
-                          <span>{athlete.age} años</span>
-                          {(athlete.alturaCm || athlete.pesoKg) && (
-                            <span className="block text-[11px] text-slate-400 dark:text-zinc-500">
-                              {athlete.alturaCm ? `${athlete.alturaCm} cm` : ""}
-                              {athlete.alturaCm && athlete.pesoKg ? " • " : ""}
-                              {athlete.pesoKg ? `${athlete.pesoKg} kg` : ""}
-                            </span>
-                          )}
+
+                      {/* Categoría y Grupo */}
+                      <TableCell className="min-w-[130px]">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant="default" className="whitespace-nowrap text-[11px]">
+                            {athlete.category}
+                          </Badge>
+                          <span className="text-xs text-slate-700 dark:text-zinc-300 font-medium leading-tight">
+                            {athlete.group}
+                          </span>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <Badge variant="default">
-                          {athlete.category}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
+
+                      {/* Plan */}
+                      <TableCell className="whitespace-nowrap">
                         {(() => {
                           const planDetails = getPlanDetails(athlete.plan);
                           return planDetails ? (
-                            <Badge variant="secondary" className="text-[11px]">
+                            <Badge variant="secondary" className="text-[11px] whitespace-nowrap">
                               {planDetails.name}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[11px]">
+                            <Badge variant="outline" className="text-[11px] whitespace-nowrap">
                               {athlete.plan || "Sin Asignar"}
                             </Badge>
                           );
                         })()}
                       </TableCell>
-                      <TableCell className="text-slate-700 dark:text-zinc-300 font-medium">{athlete.group}</TableCell>
-                      <TableCell>
-                        <div className="space-y-1 text-xs">
+
+                      {/* Contacto */}
+                      <TableCell className="max-w-[175px]">
+                        <div className="space-y-0.5 text-xs">
                           {phoneVal ? (
                             <a 
                               href={`https://wa.me/57${phoneVal.replace(/\D/g, '').replace(/^57/, '')}`}
                               target="_blank" 
                               rel="noopener noreferrer"
-                              className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 tabular-nums hover:underline font-medium"
+                              className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 tabular-nums hover:underline font-medium whitespace-nowrap"
                             >
-                              <Phone className="w-3 h-3" />
+                              <Phone className="w-3 h-3 shrink-0" />
                               {phoneVal}
                             </a>
                           ) : (
-                            <span className="text-slate-400 dark:text-zinc-500 italic">Sin teléfono</span>
+                            <span className="text-slate-400 dark:text-zinc-500 italic block">Sin teléfono</span>
                           )}
                           {athlete.email && (
-                            <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 truncate max-w-[140px]">
-                              <Mail className="w-3 h-3 text-slate-400 dark:text-zinc-500" />
-                              {athlete.email}
+                            <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 truncate max-w-[155px]" title={athlete.email}>
+                              <Mail className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
+                              <span className="truncate">{athlete.email}</span>
                             </div>
                           )}
                         </div>
                       </TableCell>
-                      {/* Columna: Estado de Pago con Botón / Badge Interactivo */}
-                      <TableCell>
-                        {(() => {
-                          const paymentStatus = getAthletePaymentStatus(athlete);
-                          const isUpdating = updatingPaymentId === athlete.id;
-                          const isAlDia = paymentStatus === "al_dia";
 
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePaymentStatus(athlete)}
-                              disabled={isUpdating}
-                              title={`Estado de pago: ${isAlDia ? "Al día" : "En mora"}. Haz clic para cambiar a ${isAlDia ? "En mora" : "Al día"}.`}
-                              className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${
-                                isAlDia
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 dark:hover:bg-emerald-500/20"
-                                  : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100/80 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20 dark:hover:bg-rose-500/20"
-                              } ${isUpdating ? "opacity-60 cursor-not-allowed" : ""}`}
-                            >
-                              {isUpdating ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin text-current" />
-                              ) : isAlDia ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                              )}
-                              <span>{isAlDia ? "Al día" : "En mora"}</span>
-                              <span 
-                                aria-hidden="true" 
-                                className="text-[10px] opacity-50 group-hover:opacity-100 transition-opacity ml-0.5"
+                      {/* Pago y Estado */}
+                      <TableCell className="whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(() => {
+                            const paymentStatus = getAthletePaymentStatus(athlete);
+                            const isUpdating = updatingPaymentId === athlete.id;
+                            const isAlDia = paymentStatus === "al_dia";
+
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePaymentStatus(athlete)}
+                                disabled={isUpdating}
+                                title={`Estado de pago: ${isAlDia ? "Al día" : "En mora"}. Haz clic para cambiar a ${isAlDia ? "En mora" : "Al día"}.`}
+                                className={`group inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${
+                                  isAlDia
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 dark:hover:bg-emerald-500/20"
+                                    : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100/80 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20 dark:hover:bg-rose-500/20"
+                                } ${isUpdating ? "opacity-60 cursor-not-allowed" : ""}`}
                               >
-                                ⇄
-                              </span>
-                            </button>
-                          );
-                        })()}
-                      </TableCell>
-                      <TableCell>
-                        <button
-                          onClick={() => handleToggleStatus(athlete)}
-                          title="Haz clic para cambiar estado"
-                          className="cursor-pointer focus:outline-none"
-                        >
-                          <Badge 
-                            variant={athlete.status === "Activo" ? "success" : "destructive"}
+                                {isUpdating ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin text-current shrink-0" />
+                                ) : isAlDia ? (
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0" />
+                                )}
+                                <span>{isAlDia ? "Al día" : "En mora"}</span>
+                              </button>
+                            );
+                          })()}
+
+                          <button
+                            onClick={() => handleToggleStatus(athlete)}
+                            title="Haz clic para cambiar estado Activo/Inactivo"
+                            className="cursor-pointer focus:outline-none"
                           >
-                            {athlete.status === "Activo" ? (
-                              <CheckCircle2 className="w-3 h-3 mr-1 inline" />
-                            ) : (
-                              <XCircle className="w-3 h-3 mr-1 inline" />
-                            )}
-                            {athlete.status}
-                          </Badge>
-                        </button>
+                            <Badge 
+                              variant={athlete.status === "Activo" ? "success" : "destructive"}
+                              className="whitespace-nowrap text-[11px] px-2 py-0.5"
+                            >
+                              {athlete.status === "Activo" ? (
+                                <CheckCircle2 className="w-3 h-3 mr-1 inline shrink-0" />
+                              ) : (
+                                <XCircle className="w-3 h-3 mr-1 inline shrink-0" />
+                              )}
+                              {athlete.status}
+                            </Badge>
+                          </button>
+                        </div>
                       </TableCell>
-                      <TableCell className="text-right">
+
+                      {/* Acciones */}
+                      <TableCell className="text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => setSelectedAthleteFicha(athlete)}
-                            className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-8 px-2.5 rounded-lg gap-1 text-xs"
+                            className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 rounded-lg gap-1 text-xs"
                             title="Ver ficha biométrica, EPS y documentos"
                           >
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>Ficha</span>
+                            <Eye className="h-3.5 w-3.5 shrink-0" />
+                            <span className="hidden xl:inline">Ficha</span>
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => handleOpenEditModal(athlete)}
-                            className="text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-8 px-2.5 rounded-lg gap-1 text-xs"
+                            className="text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-2 rounded-lg gap-1 text-xs"
                             title="Editar datos del deportista"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Editar</span>
+                            <Pencil className="h-3.5 w-3.5 shrink-0" />
+                            <span className="hidden xl:inline">Editar</span>
                           </Button>
                           <Button 
                             variant="ghost" 
                             size="icon" 
                             onClick={() => setDeleteTarget({ id: athlete.id, name: athlete.name })}
-                            className="text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-8 w-8"
+                            className="text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-7 w-7"
                             title="Eliminar deportista de Firestore"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
                       </TableCell>
@@ -769,8 +774,8 @@ export default function Athletes() {
           </Table>
         </div>
 
-        {/* Vista Mobile: Lista de Tarjetas */}
-        <div className="md:hidden flex flex-col divide-y divide-slate-200 dark:divide-zinc-800">
+        {/* Vista Mobile y Tablet: Lista de Tarjetas */}
+        <div className="xl:hidden flex flex-col divide-y divide-slate-200 dark:divide-zinc-800">
           {loading ? (
             <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />

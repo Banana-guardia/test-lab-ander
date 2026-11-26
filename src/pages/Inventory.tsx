@@ -904,23 +904,23 @@ export default function Inventory() {
 
       </div>
 
-      {/* Tabla de Inventario */}
+      {/* Tabla de Inventario (Responsiva sin desbordes) */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-sm">
+        <div className="hidden xl:block">
         <Table>
           <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
             <TableRow className="border-b border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider py-3.5">Artículo & Notas</TableHead>
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider">Categoría</TableHead>
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider text-center">
-                {isCoach ? "Stock Disponible" : "Stock / Ajuste Rápido"}
+              <TableHead className="py-3">Artículo & Notas</TableHead>
+              <TableHead>Categoría / Sede</TableHead>
+              <TableHead className="text-center">
+                {isCoach ? "Stock" : "Stock / Ajuste"}
               </TableHead>
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider text-center">Condición</TableHead>
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider">Ubicación</TableHead>
+              <TableHead className="text-center">Condición</TableHead>
               {!isCoach && (
-                <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider text-right">Valor Unitario / Total</TableHead>
+                <TableHead className="text-right">Valor Unit. / Total</TableHead>
               )}
-              <TableHead className="text-slate-500 dark:text-zinc-400 text-xs font-semibold uppercase tracking-wider text-center">
-                {isCoach ? "Reporte en Cancha" : "Acciones"}
+              <TableHead className="text-right">
+                {isCoach ? "Reporte" : "Acciones"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -928,7 +928,7 @@ export default function Inventory() {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={isCoach ? 6 : 7} className="text-center py-16 text-slate-500 dark:text-zinc-400 text-sm">
+                <TableCell colSpan={isCoach ? 5 : 6} className="text-center py-16 text-slate-500 dark:text-zinc-400 text-sm">
                   <div className="flex flex-col items-center justify-center gap-2">
                     <Boxes className="w-8 h-8 animate-spin text-indigo-500" />
                     <span>Cargando inventario desde Firestore...</span>
@@ -937,7 +937,7 @@ export default function Inventory() {
               </TableRow>
             ) : filteredItems.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={isCoach ? 6 : 7} className="text-center py-16 text-slate-500 dark:text-zinc-400 text-sm">
+                <TableCell colSpan={isCoach ? 5 : 6} className="text-center py-16 text-slate-500 dark:text-zinc-400 text-sm">
                   <div className="max-w-md mx-auto space-y-3">
                     <Package className="w-10 h-10 mx-auto text-slate-400 dark:text-zinc-600" />
                     <h3 className="text-slate-900 dark:text-zinc-100 font-bold">No se encontraron artículos</h3>
@@ -969,17 +969,17 @@ export default function Inventory() {
                     className="border-b border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors"
                   >
                     {/* Nombre y notas */}
-                    <TableCell className="py-3.5">
-                      <div className="font-semibold text-slate-900 dark:text-zinc-100 text-sm flex items-center gap-2">
-                        {item.name}
+                    <TableCell className="py-3 min-w-[185px] max-w-[280px]">
+                      <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm flex flex-wrap items-center gap-1.5 leading-snug">
+                        <span className="break-words">{item.name}</span>
                         {isLowStock && (
-                          <span className="text-[10px] bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 px-1.5 py-0.5 rounded font-mono font-semibold">
-                            ¡Stock Crítico!
+                          <span className="text-[10px] whitespace-nowrap bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 px-1.5 py-0.5 rounded font-mono font-semibold">
+                            Stock Crítico
                           </span>
                         )}
                       </div>
                       {item.notes && (
-                        <p className="text-slate-500 dark:text-zinc-400 text-xs mt-0.5 line-clamp-1">{item.notes}</p>
+                        <p className="text-slate-500 dark:text-zinc-400 text-[11px] mt-0.5 line-clamp-1" title={item.notes}>{item.notes}</p>
                       )}
                       {item.assignedTo && (
                         <span className="text-[11px] text-indigo-600 dark:text-indigo-400 block mt-0.5 font-medium">
@@ -988,24 +988,30 @@ export default function Inventory() {
                       )}
                     </TableCell>
 
-                    {/* Categoría */}
-                    <TableCell>
-                      <span className="text-xs font-medium text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2.5 py-1 rounded-md">
-                        {item.category}
-                      </span>
+                    {/* Categoría y Ubicación */}
+                    <TableCell className="max-w-[175px]">
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2 py-0.5 rounded-md truncate max-w-full" title={item.category}>
+                          {item.category}
+                        </span>
+                        <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                          <MapPin className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
+                          <span className="truncate">{item.location}</span>
+                        </div>
+                      </div>
                     </TableCell>
 
                     {/* Stock y Ajuste Rápido */}
-                    <TableCell className="text-center">
+                    <TableCell className="text-center whitespace-nowrap">
                       {isCoach ? (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700">
-                          <span className={`font-bold text-base tabular-nums ${isZeroStock ? "text-rose-600 dark:text-rose-400" : isLowStock ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-zinc-100"}`}>
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700">
+                          <span className={`font-bold text-sm tabular-nums ${isZeroStock ? "text-rose-600 dark:text-rose-400" : isLowStock ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-zinc-100"}`}>
                             {item.quantity}
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">uds</span>
                         </div>
                       ) : (
-                        <div className="inline-flex items-center gap-2 bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 px-2 py-1 rounded-lg tabular-nums">
+                        <div className="inline-flex items-center gap-1.5 bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 px-1.5 py-1 rounded-lg tabular-nums">
                           <button
                             type="button"
                             onClick={() => handleQuickAdjustStock(item, -1)}
@@ -1016,8 +1022,8 @@ export default function Inventory() {
                             <Minus className="w-3 h-3" />
                           </button>
 
-                          <div className="min-w-[42px] text-center">
-                            <span className={`font-bold text-base ${isZeroStock ? "text-rose-600 dark:text-rose-400" : isLowStock ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-zinc-100"}`}>
+                          <div className="min-w-[38px] text-center">
+                            <span className={`font-bold text-sm ${isZeroStock ? "text-rose-600 dark:text-rose-400" : isLowStock ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-zinc-100"}`}>
                               {item.quantity}
                             </span>
                             <span className="text-[10px] text-slate-500 dark:text-zinc-500 block leading-none">
@@ -1039,21 +1045,13 @@ export default function Inventory() {
                     </TableCell>
 
                     {/* Condición */}
-                    <TableCell className="text-center">
+                    <TableCell className="text-center whitespace-nowrap">
                       {getConditionBadge(item.condition)}
                     </TableCell>
 
-                    {/* Ubicación */}
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-zinc-300">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
-                        <span>{item.location}</span>
-                      </div>
-                    </TableCell>
-
-                    {/* Valor Unitario & Total (Solo Administrador) */}
+                    {/* Valor Unitario & Total (Solo Administrador / Finanzas) */}
                     {!isCoach && (
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-right tabular-nums whitespace-nowrap">
                         <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs">
                           {formatCurrency(item.unitValue)}
                         </div>
@@ -1064,24 +1062,24 @@ export default function Inventory() {
                     )}
 
                     {/* Acciones */}
-                    <TableCell className="text-center">
+                    <TableCell className="text-right whitespace-nowrap">
                       {isCoach ? (
                         <Button
                           size="sm"
                           onClick={() => handleOpenClassReportModal(item)}
-                          className="h-8 text-xs font-semibold bg-indigo-50 dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-zinc-700 gap-1.5 rounded-lg border border-indigo-200/60 dark:border-zinc-700 shadow-none"
+                          className="h-7 text-xs font-semibold bg-indigo-50 dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-zinc-700 gap-1 rounded-lg border border-indigo-200/60 dark:border-zinc-700 shadow-none"
                           title="Reportar uso de este material en mi clase"
                         >
-                          <ClipboardList className="w-3.5 h-3.5" />
-                          <span>Reportar en Clase</span>
+                          <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                          <span>Reportar</span>
                         </Button>
                       ) : (
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleOpenEditModal(item)}
-                            className="h-8 w-8 text-slate-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg"
+                            className="h-7 w-7 text-slate-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg"
                             title="Editar artículo"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -1090,7 +1088,7 @@ export default function Inventory() {
                             variant="ghost"
                             size="icon"
                             onClick={() => setDeleteTarget(item)}
-                            className="h-8 w-8 text-slate-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg"
+                            className="h-7 w-7 text-slate-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg"
                             title="Eliminar artículo"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1104,6 +1102,70 @@ export default function Inventory() {
             )}
           </TableBody>
         </Table>
+        </div>
+
+        {/* Vista Móvil / Tablet Inventario */}
+        <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+          {loading ? (
+            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">Cargando inventario...</div>
+          ) : filteredItems.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No se encontraron artículos.</div>
+          ) : (
+            filteredItems.map((item) => {
+              const isLowStock = item.quantity <= item.minQuantity;
+              const isZeroStock = item.quantity === 0;
+              return (
+                <div key={item.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{item.name}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                        {item.category} • {item.location}
+                      </p>
+                    </div>
+                    {getConditionBadge(item.condition)}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {isCoach ? (
+                      <span className={`text-sm font-bold tabular-nums ${isZeroStock ? "text-rose-600" : isLowStock ? "text-amber-600" : "text-slate-900 dark:text-zinc-100"}`}>
+                        Stock: {item.quantity} uds
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="inline-flex items-center gap-1.5 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-1.5 py-0.5 rounded-lg">
+                          <button type="button" onClick={() => handleQuickAdjustStock(item, -1)} disabled={item.quantity <= 0 || quickAdjustingId === item.id} className="w-6 h-6 flex items-center justify-center rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="font-bold text-sm tabular-nums min-w-[28px] text-center">{item.quantity}</span>
+                          <button type="button" onClick={() => handleQuickAdjustStock(item, 1)} disabled={quickAdjustingId === item.id} className="w-6 h-6 flex items-center justify-center rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="text-xs font-mono text-slate-600 dark:text-zinc-300">{formatCurrency(item.quantity * item.unitValue)}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1">
+                      {isCoach ? (
+                        <Button size="sm" onClick={() => handleOpenClassReportModal(item)} className="h-8 text-xs">
+                          <ClipboardList className="w-3.5 h-3.5 mr-1" /> Reportar
+                        </Button>
+                      ) : (
+                        <>
+                          <Button variant="ghost" size="icon" onClick={() => handleOpenEditModal(item)} className="h-8 w-8">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(item)} className="h-8 w-8 text-rose-500">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
     </div>
   )}

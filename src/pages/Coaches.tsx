@@ -797,9 +797,9 @@ export default function Coaches() {
           No se encontraron profesores ni asistentes con los filtros aplicados.
         </div>
       ) : viewMode === "report" ? (
-        /* VISTA 1: REPORTE TABULAR EJECUTIVO */
+        /* VISTA 1: REPORTE TABULAR EJECUTIVO (RESPONSIVO) */
         <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-          <div className="overflow-x-auto">
+          <div className="hidden xl:block">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -946,6 +946,72 @@ export default function Coaches() {
                 })}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Vista Móvil / Tablet Entrenadores */}
+          <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+            {filteredCoaches.map((coach) => {
+              const r = (coach.role || "").toLowerCase();
+              const isAssistant = r.includes("asistente") || r.includes("monitor");
+              const isPhysicalTrainer = r.includes("físico") || r.includes("fisico");
+              const studentsCount = getCoachAthletesCount(coach.groups);
+              return (
+                <div key={coach.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Avatar className="h-9 w-9 border border-slate-200 dark:border-zinc-700 shrink-0">
+                        <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold text-xs">
+                          {coach.name.split(" ").map((n) => n[0]).slice(0, 2).join("")}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 truncate">{coach.name}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{coach.email || "Sin correo"}</p>
+                      </div>
+                    </div>
+                    <Badge variant={isAssistant ? "warning" : isPhysicalTrainer ? "success" : "default"} className="shrink-0 text-[10px]">
+                      {coach.role || "Entrenador"}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {(coach.groups || []).map((g) => (
+                      <Badge key={g} variant="secondary" className="text-[10px]">{g}</Badge>
+                    ))}
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 ml-auto tabular-nums">
+                      {studentsCount} alumnos
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-zinc-800/80">
+                    {coach.phone ? (
+                      <a
+                        href={`https://wa.me/57${coach.phone.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center text-emerald-600 dark:text-emerald-400 gap-1 text-xs font-medium tabular-nums"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{coach.phone}</span>
+                      </a>
+                    ) : (
+                      <span className="text-slate-400 text-xs">Sin teléfono</span>
+                    )}
+                    <div className="flex items-center gap-1">
+                      <Button type="button" size="icon" variant="ghost" onClick={() => handleOpenEditModal(coach)} className="h-7 w-7">
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </Button>
+                      {coach.email && (
+                        <Button type="button" size="icon" variant="ghost" onClick={() => handleResetCoachPassword(coach)} className="h-7 w-7">
+                          <KeyRound className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                      <Button type="button" size="icon" variant="ghost" onClick={() => setDeleteTarget({ id: coach.id, name: coach.name })} className="h-7 w-7 text-rose-500">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : (

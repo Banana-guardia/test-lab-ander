@@ -586,12 +586,11 @@ export default function UsersRoles() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="hidden md:block">
           <Table>
             <TableHeader className="bg-slate-50 dark:bg-zinc-800/60">
               <TableRow className="border-slate-200 dark:border-zinc-800">
-                <TableHead>Usuario / Nombre</TableHead>
-                <TableHead>Correo (Login)</TableHead>
+                <TableHead>Usuario / Correo</TableHead>
                 <TableHead>Rol Asignado</TableHead>
                 <TableHead>Seguridad de Clave</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
@@ -600,14 +599,14 @@ export default function UsersRoles() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={4} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                     Cargando usuarios registrados...
                   </TableCell>
                 </TableRow>
               ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={4} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
                     No se encontraron usuarios.
                   </TableCell>
@@ -624,24 +623,18 @@ export default function UsersRoles() {
                       key={u.id}
                       className="border-slate-200/80 dark:border-zinc-800 hover:bg-slate-50/70 dark:hover:bg-zinc-800/40"
                     >
-                      <TableCell>
-                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-sm flex items-center gap-2">
-                          <span>{u.displayName}</span>
+                      <TableCell className="min-w-[190px] max-w-[260px]">
+                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm flex flex-wrap items-center gap-1.5">
+                          <span className="break-words">{u.displayName}</span>
                           {isMainAdmin && (
-                            <Badge variant="outline" className={`${ROLE_DEFINITIONS.admin.badgeClass} text-[10px]`}>
+                            <Badge variant="outline" className={`${ROLE_DEFINITIONS.admin.badgeClass} text-[10px] whitespace-nowrap`}>
                               Propietario
                             </Badge>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-400 dark:text-zinc-500 font-mono">
-                          {u.uid ? `UID: ${u.uid.slice(0, 14)}...` : "Vinculado por correo"}
-                        </span>
-                      </TableCell>
-
-                      <TableCell>
-                        <div className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-zinc-300 font-mono">
-                          <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                          <span>{u.email}</span>
+                        <div className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-zinc-300 font-mono mt-0.5">
+                          <Mail className="w-3 h-3 text-indigo-500 shrink-0" />
+                          <span className="truncate" title={u.email}>{u.email}</span>
                         </div>
                       </TableCell>
 
@@ -650,53 +643,53 @@ export default function UsersRoles() {
                           value={selectValue}
                           disabled={updatingId === u.id || isMainAdmin}
                           onChange={(e) => handleRoleChange(u, e.target.value as AssignableRole)}
-                          className={`text-xs font-bold rounded-lg px-3 py-1.5 border outline-none cursor-pointer transition-all ${roleDef.badgeClass} disabled:opacity-75 disabled:cursor-not-allowed`}
+                          className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border outline-none cursor-pointer transition-all w-full max-w-[215px] ${roleDef.badgeClass} disabled:opacity-75 disabled:cursor-not-allowed`}
                         >
                           <option value="admin" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Administrador Total (Todos los módulos)
+                            Administrador Total
                           </option>
                           <option value="finance" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Finanzas (Solo Inventario, Pagos y Finanzas)
+                            Finanzas (Inv., Pagos, Fin.)
                           </option>
                           <option value="marketing" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Marketing (Solo Galería y Editor de Diseños)
+                            Marketing (Diseños)
                           </option>
                           <option value="coach" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Entrenador (Cancha, Asistencia y Grupos)
+                            Entrenador (Cancha)
                           </option>
                         </select>
                       </TableCell>
 
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         {u.mustChangePassword ? (
                           <Badge
                             variant="outline"
-                            className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40 text-[11px]"
+                            className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40 text-[11px] whitespace-nowrap"
                           >
-                            <KeyRound className="w-3 h-3 mr-1" />
+                            <KeyRound className="w-3 h-3 mr-1 shrink-0" />
                             Pedirá cambiar clave
                           </Badge>
                         ) : (
                           <Badge
                             variant="outline"
-                            className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px]"
+                            className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px] whitespace-nowrap"
                           >
-                            <CheckCircle2 className="w-3 h-3 mr-1" />
+                            <CheckCircle2 className="w-3 h-3 mr-1 shrink-0" />
                             Clave activa
                           </Badge>
                         )}
                       </TableCell>
 
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => handleToggleForcePassword(u)}
-                            className="h-7 px-2.5 text-[11px]"
+                            className="h-7 px-2 text-[11px]"
                             title="Exigir o quitar cambio obligatorio de contraseña en su próximo login"
                           >
-                            <KeyRound className="w-3 h-3 mr-1" />
+                            <KeyRound className="w-3 h-3 mr-1 shrink-0" />
                             {u.mustChangePassword ? "Quitar aviso" : "Exigir clave"}
                           </Button>
 
@@ -719,6 +712,61 @@ export default function UsersRoles() {
               )}
             </TableBody>
           </Table>
+        </div>
+
+        {/* Vista Móvil Usuarios y Roles */}
+        <div className="md:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+          {loading ? (
+            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">Cargando usuarios...</div>
+          ) : filteredUsers.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No se encontraron usuarios.</div>
+          ) : (
+            filteredUsers.map((u) => {
+              const isMainAdmin = u.email.toLowerCase() === "andirojas0821@gmail.com";
+              const roleDef = ROLE_DEFINITIONS[u.role] || ROLE_DEFINITIONS.coach;
+              const selectValue: AssignableRole = ASSIGNABLE_ROLES.includes(u.role as AssignableRole)
+                ? (u.role as AssignableRole)
+                : "admin";
+              return (
+                <div key={u.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{u.displayName}</p>
+                      <p className="text-xs font-mono text-slate-500 dark:text-zinc-400 truncate">{u.email}</p>
+                    </div>
+                    {isMainAdmin && (
+                      <Badge variant="outline" className={`${ROLE_DEFINITIONS.admin.badgeClass} text-[10px] shrink-0`}>
+                        Propietario
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <select
+                      value={selectValue}
+                      disabled={updatingId === u.id || isMainAdmin}
+                      onChange={(e) => handleRoleChange(u, e.target.value as AssignableRole)}
+                      className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border outline-none ${roleDef.badgeClass} disabled:opacity-75`}
+                    >
+                      <option value="admin">Administrador Total</option>
+                      <option value="finance">Finanzas (Inv., Pagos, Fin.)</option>
+                      <option value="marketing">Marketing (Diseños)</option>
+                      <option value="coach">Entrenador (Cancha)</option>
+                    </select>
+                    <div className="flex items-center gap-1">
+                      <Button size="sm" variant="outline" onClick={() => handleToggleForcePassword(u)} className="h-7 px-2 text-[11px]">
+                        {u.mustChangePassword ? "Quitar aviso" : "Exigir clave"}
+                      </Button>
+                      {!isMainAdmin && (
+                        <Button size="icon" variant="ghost" onClick={() => handleDeleteUserRole(u)} className="h-7 w-7 text-rose-500">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 

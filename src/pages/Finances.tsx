@@ -1238,31 +1238,30 @@ export default function Finances() {
             </button>
           </div>
 
-          {/* Tabla de Cartera de Deportistas */}
+          {/* Tabla de Cartera de Deportistas (Responsiva sin cortes) */}
           <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-            <div className="overflow-x-auto">
+            <div className="hidden xl:block">
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Deportista / Teléfono</TableHead>
                     <TableHead>Plan & Valor</TableHead>
-                    <TableHead>Vencimiento / Mora</TableHead>
+                    <TableHead>Vencimiento / Aviso</TableHead>
                     <TableHead>Estado Cartera</TableHead>
-                    <TableHead>Último Recordatorio</TableHead>
                     <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {loadingAthletes ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                      <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
                         Cargando cartera de deportistas...
                       </TableCell>
                     </TableRow>
                   ) : filteredAthletes.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                      <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                         No se encontraron deportistas con el filtro seleccionado.
                       </TableCell>
                     </TableRow>
@@ -1292,43 +1291,43 @@ export default function Finances() {
                       return (
                         <TableRow key={athlete.id}>
                           {/* Deportista y Teléfono Sanitizado */}
-                          <TableCell>
-                            <p className="font-semibold text-slate-900 dark:text-zinc-100 text-sm">{athlete.name}</p>
-                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] tabular-nums">
+                          <TableCell className="min-w-[165px] max-w-[230px]">
+                            <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm leading-snug break-words">{athlete.name}</p>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] tabular-nums">
                               {cleanPhone ? (
-                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">+{cleanPhone}</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">+{cleanPhone}</span>
                               ) : (
                                 <span className="text-rose-500 italic">Sin teléfono</span>
                               )}
                               {athlete.group && (
-                                <span className="text-slate-400 dark:text-zinc-500">• {athlete.group}</span>
+                                <span className="text-slate-400 dark:text-zinc-500 truncate max-w-[120px]">• {athlete.group}</span>
                               )}
                             </div>
                           </TableCell>
 
                           {/* Plan & Tarifa / Saldo de Pago Parcial */}
-                          <TableCell className="tabular-nums">
-                            <Badge variant="default" className="text-[11px]">
+                          <TableCell className="tabular-nums whitespace-nowrap">
+                            <Badge variant="default" className="text-[11px] whitespace-nowrap">
                               {planInfo?.name || athlete.plan || "Plan Alfa"}
                             </Badge>
                             {isPartial ? (
                               <div className="mt-1 space-y-0.5">
-                                <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">
                                   Abonó: {formatCurrency(abonado)}
                                 </span>
-                                <span className="block font-bold text-xs text-amber-600 dark:text-amber-400">
+                                <span className="block font-bold text-xs text-amber-600 dark:text-amber-400 whitespace-nowrap">
                                   Falta: {formatCurrency(fee)}
                                 </span>
                               </div>
                             ) : (
-                              <span className="block font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-1">
+                              <span className="block font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-1 whitespace-nowrap">
                                 {formatCurrency(fee)}
                               </span>
                             )}
                           </TableCell>
 
-                          {/* Vencimiento y Días en Mora */}
-                          <TableCell className="text-xs tabular-nums">
+                          {/* Vencimiento, Mora y Último Recordatorio */}
+                          <TableCell className="text-xs tabular-nums whitespace-nowrap">
                             <span className="text-slate-700 dark:text-zinc-300 block">
                               Vence: {dueDate}
                             </span>
@@ -1341,17 +1340,20 @@ export default function Finances() {
                                 {diasMora} {diasMora === 1 ? "día" : "días"} en mora
                               </span>
                             ) : (
-                              <span className="text-[11px] text-emerald-600 dark:text-emerald-400">Sin mora</span>
+                              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block mt-0.5">Sin mora</span>
                             )}
+                            <span className="block text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                              {lastSentFormatted ? `Aviso: ✓ ${lastSentFormatted}` : "Sin aviso enviado"}
+                            </span>
                           </TableCell>
 
                           {/* Selector Interactivo de Estado Financiero */}
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap">
                             <div className="flex flex-col items-start gap-1">
                               <select
                                 value={athlete.financialStatus}
                                 onChange={(e) => handleUpdateAthleteStatus(athlete, e.target.value as FinancialStatus)}
-                                className={`text-xs font-medium rounded-lg px-2.5 py-1.5 border outline-none cursor-pointer transition-colors ${
+                                className={`text-xs font-medium rounded-lg px-2 py-1 border outline-none cursor-pointer transition-colors ${
                                   athlete.financialStatus === "Al día"
                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
                                     : athlete.financialStatus === "Pago parcial"
@@ -1369,26 +1371,15 @@ export default function Finances() {
                                   onClick={() => openPartialPaymentConfigModal(athlete)}
                                   className="text-[10px] font-medium text-amber-600 dark:text-amber-400 hover:underline"
                                 >
-                                  ✎ Ajustar saldo parcial
+                                  ✎ Ajustar saldo
                                 </button>
                               )}
                             </div>
                           </TableCell>
 
-                          {/* Último Recordatorio Enviado */}
-                          <TableCell className="text-xs tabular-nums">
-                            {lastSentFormatted ? (
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium block">
-                                ✓ {lastSentFormatted}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 dark:text-zinc-500 italic text-[11px]">No enviado</span>
-                            )}
-                          </TableCell>
-
                           {/* Acciones: Bot Cobrar Mora + Registrar Pago */}
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <TableCell className="text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
                               {isOverdue && (
                                 <>
                                   <Button
@@ -1396,25 +1387,25 @@ export default function Finances() {
                                     variant="outline"
                                     disabled={sendingIndividualId === athlete.id || !cleanPhone}
                                     onClick={() => handleSendIndividualCobro(athlete)}
-                                    className="border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:text-emerald-400 text-xs h-8 px-2.5 rounded-lg gap-1"
+                                    className="border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:text-emerald-400 text-xs h-7 px-2 rounded-lg gap-1"
                                     title="Enviar recordatorio de mora por Bot de WhatsApp"
                                   >
                                     {sendingIndividualId === athlete.id ? (
-                                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
                                     ) : (
-                                      <Send className="w-3.5 h-3.5" />
+                                      <Send className="w-3.5 h-3.5 shrink-0" />
                                     )}
-                                    <span>Cobrar</span>
+                                    <span className="hidden xl:inline">Cobrar</span>
                                   </Button>
 
                                   <Button
                                     size="icon"
                                     variant="ghost"
                                     onClick={() => setPreviewAthleteModal(athlete)}
-                                    className="h-8 w-8 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
+                                    className="h-7 w-7 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
                                     title="Ver mensaje de cobro"
                                   >
-                                    <Eye className="w-4 h-4" />
+                                    <Eye className="w-3.5 h-3.5" />
                                   </Button>
                                 </>
                               )}
@@ -1423,19 +1414,19 @@ export default function Finances() {
                                 size="icon"
                                 variant="ghost"
                                 onClick={() => handleOpenEditAthleteFromCartera(athlete)}
-                                className="h-8 w-8 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
+                                className="h-7 w-7 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
                                 title="Editar datos del deportista (teléfono, documento, plan, vencimiento)"
                               >
-                                <Pencil className="w-4 h-4" />
+                                <Pencil className="w-3.5 h-3.5" />
                               </Button>
 
                               <Button
                                 size="sm"
                                 onClick={() => handleOpenAthletePayment(athlete)}
-                                className="text-xs h-8 px-2.5 rounded-lg"
+                                className="text-xs h-7 px-2.5 rounded-lg gap-0.5"
                                 title="Registrar pago o abono"
                               >
-                                <DollarSign className="w-3.5 h-3.5 mr-0.5" />
+                                <DollarSign className="w-3.5 h-3.5 shrink-0" />
                                 <span>Pago</span>
                               </Button>
                             </div>
@@ -1446,6 +1437,107 @@ export default function Finances() {
                   )}
                 </TableBody>
               </Table>
+            </div>
+
+            {/* Vista Móvil / Tablet Cartera */}
+            <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+              {loadingAthletes ? (
+                <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
+                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
+                  Cargando cartera de deportistas...
+                </div>
+              ) : filteredAthletes.length === 0 ? (
+                <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
+                  No se encontraron deportistas con el filtro seleccionado.
+                </div>
+              ) : (
+                filteredAthletes.map((athlete) => {
+                  const planInfo = getPlanDetails(athlete.plan || "Plan Alfa");
+                  const planTotal = planInfo?.normalPrice || 150000;
+                  const isPartial = athlete.financialStatus === "Pago parcial";
+                  const fee =
+                    athlete.valorPendiente && athlete.valorPendiente > 0
+                      ? athlete.valorPendiente
+                      : isPartial && athlete.valorAbonado && athlete.valorAbonado > 0
+                      ? Math.max(0, planTotal - athlete.valorAbonado)
+                      : planTotal;
+                  const isOverdue = athlete.financialStatus === "En mora" || athlete.financialStatus === "Pago parcial";
+                  const dueDate = resolveAthleteDueDate(athlete.fechaVencimiento);
+                  const cleanPhone = sanitizeColombianPhone(athlete.phone);
+
+                  return (
+                    <div key={athlete.id} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{athlete.name}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            {cleanPhone ? `+${cleanPhone}` : "Sin teléfono"}{athlete.group ? ` • ${athlete.group}` : ""}
+                          </p>
+                        </div>
+                        <span className="font-bold text-sm font-mono tabular-nums text-slate-900 dark:text-zinc-100 whitespace-nowrap">
+                          {formatCurrency(fee)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="default" className="text-[11px]">
+                            {planInfo?.name || athlete.plan || "Plan Alfa"}
+                          </Badge>
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">Vence: {dueDate}</span>
+                        </div>
+                        <select
+                          value={athlete.financialStatus}
+                          onChange={(e) => handleUpdateAthleteStatus(athlete, e.target.value as FinancialStatus)}
+                          className={`text-xs font-medium rounded-lg px-2 py-1 border outline-none cursor-pointer ${
+                            athlete.financialStatus === "Al día"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
+                              : athlete.financialStatus === "Pago parcial"
+                              ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
+                              : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20"
+                          }`}
+                        >
+                          <option value="Al día">● Al día</option>
+                          <option value="Pago parcial">● Pago parcial</option>
+                          <option value="En mora">● En mora</option>
+                        </select>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-zinc-800/80">
+                        {isOverdue && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={sendingIndividualId === athlete.id || !cleanPhone}
+                            onClick={() => handleSendIndividualCobro(athlete)}
+                            className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400 text-xs h-8 px-2.5 rounded-lg gap-1"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>Cobrar</span>
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleOpenEditAthleteFromCartera(athlete)}
+                          className="h-8 px-2.5 text-xs text-slate-600 dark:text-zinc-300"
+                        >
+                          <Pencil className="w-3.5 h-3.5 mr-1" />
+                          Editar
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenAthletePayment(athlete)}
+                          className="text-xs h-8 px-3 rounded-lg"
+                        >
+                          <DollarSign className="w-3.5 h-3.5 mr-0.5" />
+                          Pago
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -1464,7 +1556,7 @@ export default function Finances() {
             <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums font-medium">{transactions.length} registros</span>
           </div>
           
-          <div className="overflow-x-auto">
+          <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -1501,25 +1593,26 @@ export default function Finances() {
                     })
                     .map((tx) => (
                       <TableRow key={tx.id}>
-                        <TableCell className="tabular-nums">
+                        <TableCell className="tabular-nums whitespace-nowrap">
                           <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs">{tx.txCode || "TX"}</p>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400">{tx.date}</p>
                         </TableCell>
-                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-sm">{tx.athlete}</TableCell>
-                        <TableCell className="text-slate-500 dark:text-zinc-400 text-sm">{tx.concept}</TableCell>
-                        <TableCell>
+                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[180px] break-words">{tx.athlete}</TableCell>
+                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[260px] leading-snug">{tx.concept}</TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
                             <Badge 
                               variant={tx.status === "completed" ? "success" : "warning"}
+                              className="whitespace-nowrap"
                             >
                               {tx.status === "completed" ? "Completado" : "Pendiente"}
                             </Badge>
                           </button>
                         </TableCell>
-                        <TableCell className={`text-right font-bold tabular-nums text-sm ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <TableCell className={`text-right font-bold tabular-nums text-xs sm:text-sm whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-right whitespace-nowrap">
                           <Button 
                             variant="ghost" 
                             size="icon" 
@@ -1534,6 +1627,53 @@ export default function Finances() {
                 )}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Vista Móvil Libro Diario */}
+          <div className="md:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+            {loading ? (
+              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">Cargando finanzas...</div>
+            ) : transactions.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No hay transacciones registradas.</div>
+            ) : (
+              transactions
+                .filter((tx) => {
+                  if (!searchQuery.trim()) return true;
+                  const q = searchQuery.toLowerCase().trim();
+                  return tx.athlete?.toLowerCase().includes(q) ||
+                         tx.concept?.toLowerCase().includes(q) ||
+                         tx.txCode?.toLowerCase().includes(q);
+                })
+                .map((tx) => (
+                  <div key={tx.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">{tx.txCode || "TX"} • {tx.date}</p>
+                      </div>
+                      <span className={`font-bold text-sm font-mono tabular-nums whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-zinc-300">{tx.concept}</p>
+                    <div className="flex items-center justify-between pt-1">
+                      <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
+                        <Badge variant={tx.status === "completed" ? "success" : "warning"}>
+                          {tx.status === "completed" ? "Completado" : "Pendiente"}
+                        </Badge>
+                      </button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
+                        className="text-slate-400 hover:text-rose-600 h-8 w-8"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+            )}
           </div>
         </div>
       )}

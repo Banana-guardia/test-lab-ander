@@ -614,31 +614,30 @@ export default function Prospects() {
           </div>
         </div>
 
-        {/* Tabla Desktop */}
-        <div className="hidden lg:block overflow-x-auto">
+        {/* Tabla Desktop (optimizada sin desbordes) */}
+        <div className="hidden lg:block">
           <Table>
             <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
               <TableRow className="border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Fecha / Origen</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Deportista</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Contacto</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Objetivo & Nivel</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Sede</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Estado</TableHead>
-                <TableHead className="text-right text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Acciones</TableHead>
+                <TableHead>Fecha</TableHead>
+                <TableHead>Deportista</TableHead>
+                <TableHead>Contacto</TableHead>
+                <TableHead>Plan / Nivel / Sede</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                     Cargando solicitudes en tiempo real desde Firestore...
                   </TableCell>
                 </TableRow>
               ) : filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     No se encontraron solicitudes con el filtro actual.
                   </TableCell>
                 </TableRow>
@@ -653,29 +652,22 @@ export default function Prospects() {
                       
                       {/* Fecha */}
                       <TableCell className="text-xs text-slate-500 dark:text-zinc-400 whitespace-nowrap tabular-nums">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
-                          {formatDate(item.fecha_creacion, (item as any).fecha_creacion_iso)}
+                        <div className="flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                          <span>{formatDate(item.fecha_creacion, (item as any).fecha_creacion_iso)}</span>
                         </div>
                       </TableCell>
 
                       {/* Deportista */}
-                      <TableCell>
-                        <p className="font-semibold text-slate-900 dark:text-zinc-100 leading-tight">{item.nombre}</p>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400 mt-1 tabular-nums">
+                      <TableCell className="min-w-[170px] max-w-[240px]">
+                        <p className="font-semibold text-slate-900 dark:text-zinc-100 leading-tight break-words">{item.nombre}</p>
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 mt-1 tabular-nums">
                           {item.documento && (
                             <span className="font-mono text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-zinc-700">
                               {item.tipo_documento ? `${item.tipo_documento} ` : ""}{item.documento}
                             </span>
                           )}
                           <span>{item.edad ? `${item.edad} años` : "Edad s/d"}</span>
-                          {(item.altura_cm || item.datos_biometricos?.alturaCm) && (
-                            <span>• {item.altura_cm || item.datos_biometricos?.alturaCm} cm</span>
-                          )}
-                          {(item.peso_kg || item.datos_biometricos?.pesoKg) && (
-                            <span>• {item.peso_kg || item.datos_biometricos?.pesoKg} kg</span>
-                          )}
-                          {item.genero && <span className="text-slate-400 dark:text-zinc-500">• {item.genero}</span>}
                           {item.archivos?.certificadoEpsNombre && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">
                               EPS ✓
@@ -683,70 +675,60 @@ export default function Prospects() {
                           )}
                         </div>
                         {(item.localidad || item.barrio) && (
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate max-w-xs" title={`${item.localidad || ""} - ${item.barrio || ""} (${item.direccion || ""})`}>
-                            📍 {item.localidad ? `${item.localidad}` : ""}{item.barrio ? `, ${item.barrio}` : ""}{item.direccion ? ` • ${item.direccion}` : ""}
-                          </p>
-                        )}
-                        {item.notas && (
-                          <p className="text-xs text-slate-500 dark:text-zinc-500 italic mt-1 max-w-xs truncate" title={item.notas}>
-                            "{item.notas}"
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate max-w-[220px]" title={`${item.localidad || ""} - ${item.barrio || ""} (${item.direccion || ""})`}>
+                            📍 {item.localidad ? `${item.localidad}` : ""}{item.barrio ? `, ${item.barrio}` : ""}
                           </p>
                         )}
                       </TableCell>
 
                       {/* Contacto */}
-                      <TableCell>
+                      <TableCell className="max-w-[165px]">
                         <div className="space-y-1">
                           <a 
                             href={`https://wa.me/57${item.telefono.replace(/\D/g, '')}?text=${encodeURIComponent(`¡Hola ${item.nombre}! Te escribimos del Club de Voleibol SOUL respecto a tu solicitud.`)}`}
                             target="_blank" 
                             rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 hover:underline transition-colors font-medium tabular-nums"
+                            className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 hover:underline transition-colors font-medium tabular-nums whitespace-nowrap"
                             title="Contactar por WhatsApp"
                           >
-                            <Phone className="w-3.5 h-3.5" />
-                            {item.telefono}
-                            <MessageCircle className="w-3 h-3 ml-0.5" />
+                            <Phone className="w-3 h-3 shrink-0" />
+                            <span>{item.telefono}</span>
+                            <MessageCircle className="w-3 h-3 shrink-0" />
                           </a>
-                          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
-                            <Mail className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
-                            <span className="truncate max-w-[150px]">{item.correo}</span>
-                          </div>
+                          {item.correo && (
+                            <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                              <Mail className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
+                              <span className="truncate max-w-[140px]" title={item.correo}>{item.correo}</span>
+                            </div>
+                          )}
                         </div>
                       </TableCell>
 
-                      {/* Objetivo & Experiencia */}
-                      <TableCell>
-                        <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-md border ${
+                      {/* Objetivo, Nivel y Sede */}
+                      <TableCell className="max-w-[205px]">
+                        <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md border truncate max-w-full ${
                           item.objetivo?.includes("Cortesía") || item.objetivo?.includes("Cortesia")
                             ? "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20"
                             : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700"
-                        }`}>
-                          {item.objetivo}
+                        }`} title={item.objetivo}>
+                          {item.plan && item.plan !== "Clase de Cortesía (Gratis)" ? item.plan : item.objetivo}
                         </span>
                         {(item.experiencia || item.nivel) && (
-                          <p className="text-xs text-slate-700 dark:text-zinc-300 font-medium mt-1 max-w-[200px]" title={item.experiencia || item.nivel}>
+                          <p className="text-[11px] text-slate-700 dark:text-zinc-300 font-medium mt-1 truncate" title={item.experiencia || item.nivel}>
                             {item.experiencia || item.nivel}
                           </p>
                         )}
-                        {item.plan && item.plan !== "Clase de Cortesía (Gratis)" && (
-                          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate max-w-[200px]" title={item.plan}>
-                            {item.plan}
-                          </p>
-                        )}
-                      </TableCell>
-
-                      {/* Sede */}
-                      <TableCell className="text-xs text-slate-700 dark:text-zinc-300 font-medium">
-                        {item.sede || "Sede Norte"}
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                          {item.sede || "Sede Norte"}
+                        </p>
                       </TableCell>
 
                       {/* Estado */}
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <div className="space-y-1">
                           <Badge 
                             variant="outline" 
-                            className={`text-xs px-2.5 py-0.5 font-semibold ${
+                            className={`text-[11px] px-2 py-0.5 font-semibold whitespace-nowrap ${
                               item.estado === "Inscrito"
                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
                                 : item.estado === "Archivado"
@@ -757,8 +739,8 @@ export default function Prospects() {
                             {item.estado}
                           </Badge>
                           {isAthleteSynced && (
-                            <div className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                              <CheckCircle2 className="w-3 h-3" />
+                            <div className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
                               <span>En Deportistas</span>
                             </div>
                           )}
@@ -766,17 +748,17 @@ export default function Prospects() {
                       </TableCell>
 
                       {/* Acciones */}
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => setSelectedSolicitudForReview(item)}
-                            className="h-8 px-2.5 text-xs font-medium border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800"
+                            className="h-7 px-2 text-xs font-medium border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 gap-1"
                             title="Ver y validar todos los datos de inscripción (EPS, acudientes, talla, archivos)"
                           >
-                            <Eye className="w-3.5 h-3.5 mr-1 text-indigo-600 dark:text-indigo-400" />
-                            Validar Ficha
+                            <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                            <span>Ficha</span>
                           </Button>
                           
                           {/* Botón Inscribir / Agregar a Deportistas */}
@@ -785,11 +767,11 @@ export default function Prospects() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="h-8 px-2.5 text-xs font-medium border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                                className="h-7 px-2 text-xs font-medium border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 gap-1"
                                 title="Ver ficha en el catálogo de Deportistas"
                               >
-                                <ExternalLink className="w-3.5 h-3.5 mr-1" />
-                                Ver Deportista
+                                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden xl:inline">Ver</span>
                               </Button>
                             </Link>
                           ) : (
@@ -797,29 +779,28 @@ export default function Prospects() {
                               size="sm"
                               disabled={updatingId === item.id}
                               onClick={() => handleAprobarEInscribir(item)}
-                              className="h-8 px-2.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white shadow-sm transition-all"
+                              className="h-7 px-2.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white shadow-sm transition-all gap-1"
                               title="Inscribir y añadir automáticamente al catálogo de Deportistas"
                             >
-                              <UserPlus className="w-3.5 h-3.5 mr-1" />
-                              {item.estado === "Inscrito" ? "Agregar a Deportistas" : "Inscribir"}
+                              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                              <span>Inscribir</span>
                             </Button>
                           )}
 
                           {/* Botón Archivar */}
                           <Button
-                            size="sm"
+                            size="icon"
                             variant="outline"
                             disabled={updatingId === item.id || item.estado === "Archivado"}
                             onClick={() => handleArchivar(item.id)}
-                            className={`h-8 px-2 text-xs font-medium border-slate-200 dark:border-zinc-700 transition-all ${
+                            className={`h-7 w-7 border-slate-200 dark:border-zinc-700 transition-all ${
                               item.estado === "Archivado"
                                 ? "opacity-30 text-slate-400 dark:text-zinc-600 cursor-not-allowed"
                                 : "text-slate-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:border-rose-200 dark:hover:border-rose-500/30"
                             }`}
                             title="Archivar solicitud"
                           >
-                            <Archive className="w-3.5 h-3.5 mr-1" />
-                            Archivar
+                            <Archive className="w-3.5 h-3.5" />
                           </Button>
 
                         </div>

@@ -518,32 +518,30 @@ export default function PaymentNotifications() {
           </div>
         </div>
 
-        {/* Tabla Desktop */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Tabla Desktop (ajustada sin desbordes ni columnas cortadas) */}
+        <div className="hidden xl:block">
           <Table>
             <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
               <TableRow className="border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Estado</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Deportista</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Concepto</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Monto</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Referencia</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Método</TableHead>
-                <TableHead className="text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Fecha</TableHead>
-                <TableHead className="text-right text-xs uppercase tracking-wider text-slate-500 dark:text-zinc-400">Acciones</TableHead>
+                <TableHead className="w-[116px]">Estado</TableHead>
+                <TableHead>Deportista</TableHead>
+                <TableHead>Concepto / Referencia</TableHead>
+                <TableHead className="text-right">Monto</TableHead>
+                <TableHead>Método / Fecha</TableHead>
+                <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                     Cargando notificaciones en tiempo real desde Firestore...
                   </TableCell>
                 </TableRow>
               ) : filteredNotifications.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
                     <Bell className="w-8 h-8 mx-auto mb-2 text-slate-400 dark:text-zinc-600" />
                     No hay notificaciones de pago registradas con estos filtros.
                   </TableCell>
@@ -551,6 +549,7 @@ export default function PaymentNotifications() {
               ) : (
                 filteredNotifications.map((notif) => {
                   const isCompleted = notif.status === "completed";
+                  const athleteDoc = (notif as any).athleteDocument;
                   return (
                     <TableRow 
                       key={notif.id} 
@@ -559,112 +558,118 @@ export default function PaymentNotifications() {
                       }`}
                     >
                       {/* Estado */}
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <Badge 
                           variant="outline" 
-                          className={isCompleted 
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 font-semibold" 
-                            : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 font-semibold"}
+                          className={`whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-semibold ${
+                            isCompleted 
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20" 
+                              : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
+                          }`}
                         >
                           {isCompleted ? (
-                            <CheckCircle2 className="w-3 h-3 mr-1 inline" />
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
                           ) : (
-                            <AlertTriangle className="w-3 h-3 mr-1 inline" />
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
                           )}
-                          {isCompleted ? "Aprobado" : "Pendiente"}
+                          <span>{isCompleted ? "Aprobado" : "Pendiente"}</span>
                         </Badge>
                       </TableCell>
 
                       {/* Deportista */}
-                      <TableCell>
-                        <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          {notif.athlete}
+                      <TableCell className="min-w-[130px] max-w-[190px]">
+                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm flex items-center gap-1.5 leading-snug">
+                          <span className="break-words">{notif.athlete}</span>
                           {!notif.revisado && (
-                            <span className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400" title="Nuevo sin revisar" />
+                            <span className="w-2 h-2 shrink-0 rounded-full bg-indigo-600 dark:bg-indigo-400" title="Nuevo sin revisar" />
                           )}
                         </div>
+                        {athleteDoc && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                            Doc: {athleteDoc}
+                          </p>
+                        )}
                       </TableCell>
 
-                      {/* Concepto */}
-                      <TableCell className="text-xs text-slate-600 dark:text-zinc-300">
-                        {notif.concept}
-                      </TableCell>
-
-                      {/* Monto */}
-                      <TableCell>
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums text-sm">
-                          {formatCurrency(notif.amount)}
-                        </span>
-                      </TableCell>
-
-                      {/* Referencia */}
-                      <TableCell>
-                        <div className="flex items-center gap-1 text-xs font-mono tabular-nums text-slate-700 dark:text-zinc-300">
-                          <span className="truncate max-w-[150px]">{notif.txCode}</span>
+                      {/* Concepto y Referencia */}
+                      <TableCell className="min-w-[170px] max-w-[270px]">
+                        <p className="text-xs text-slate-700 dark:text-zinc-200 leading-snug line-clamp-2" title={notif.concept}>
+                          {notif.concept}
+                        </p>
+                        <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 mt-1">
+                          <span className="truncate max-w-[160px]">{notif.txCode}</span>
                           <button
+                            type="button"
                             onClick={() => handleCopy(notif.txCode, notif.id)}
-                            className="text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 p-1 rounded"
+                            className="text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 p-0.5 rounded shrink-0"
                             title="Copiar Referencia"
                           >
                             {copiedId === notif.id ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" />
+                              <Copy className="w-3 h-3" />
                             )}
                           </button>
                         </div>
                       </TableCell>
 
-                      {/* Método de Pago */}
-                      <TableCell>
-                        <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 px-2.5 py-0.5 rounded-full">
-                          {notif.paymentMethod || "Wompi"}
+                      {/* Monto */}
+                      <TableCell className="text-right whitespace-nowrap">
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums text-xs sm:text-sm whitespace-nowrap">
+                          {formatCurrency(notif.amount)}
                         </span>
                       </TableCell>
 
-                      {/* Fecha */}
-                      <TableCell className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
-                        {notif.date}
+                      {/* Método de Pago y Fecha */}
+                      <TableCell className="whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="inline-block whitespace-nowrap text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 px-2 py-0.5 rounded-full max-w-[155px] truncate" title={notif.paymentMethod || "Wompi"}>
+                            {notif.paymentMethod || "Wompi"}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                            {notif.date}
+                          </span>
+                        </div>
                       </TableCell>
 
                       {/* Acciones */}
-                      <TableCell className="text-right">
+                      <TableCell className="text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           {notif.status === "pending" && (
                             <Button
                               size="sm"
                               variant="ghost"
                               onClick={() => handleApprovePending(notif)}
-                              className="text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 font-semibold"
+                              className="text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 font-semibold gap-1"
                               title="Aprobar pago y marcar deportista al día"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                              Aprobar
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span className="hidden xl:inline">Aprobar</span>
                             </Button>
                           )}
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => setSelectedReceipt(notif)}
-                            className="text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-2"
+                            className="text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-2 gap-1"
                             title="Ver detalles"
                           >
-                            <FileText className="w-3.5 h-3.5 mr-1" />
-                            Detalles
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span>Detalles</span>
                           </Button>
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => handleMarkAsReviewed(notif.id, notif.revisado || false)}
-                            className={`text-xs h-7 px-2 ${
+                            className={`text-xs h-7 px-2 gap-1 ${
                               notif.revisado 
                                 ? "text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" 
                                 : "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
                             }`}
                             title={notif.revisado ? "Marcar como no leído" : "Marcar como revisado"}
                           >
-                            <Check className="w-3.5 h-3.5 mr-1" />
-                            {notif.revisado ? "Revisado" : "Visto"}
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden 2xl:inline">{notif.revisado ? "Revisado" : "Visto"}</span>
                           </Button>
                         </div>
                       </TableCell>
@@ -676,8 +681,8 @@ export default function PaymentNotifications() {
           </Table>
         </div>
 
-        {/* Vista Móvil (Tarjetas de Notificación) */}
-        <div className="md:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+        {/* Vista Móvil y Tablet (Tarjetas de Notificación) */}
+        <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
           {loading ? (
             <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
               <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
