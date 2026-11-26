@@ -33,12 +33,12 @@ import {
 
 /** Clases estandarizadas para diferenciar claramente los espacios de respuesta (inputs) de las preguntas (labels) */
 const FIELD_LABEL_CLASS =
-  "block text-sm font-bold text-slate-900 tracking-tight mb-1.5 leading-snug";
-const FIELD_HELPER_CLASS = "text-xs text-slate-500 mb-2 leading-relaxed";
+  "block text-sm font-bold text-slate-900 dark:text-slate-900 tracking-tight mb-1.5 leading-snug";
+const FIELD_HELPER_CLASS = "text-xs text-slate-500 dark:text-slate-500 mb-2 leading-relaxed";
 const FIELD_INPUT_BASE =
-  "w-full rounded-xl bg-slate-50/95 border-2 border-slate-300 text-slate-900 font-medium placeholder:text-slate-400 placeholder:font-normal px-3.5 text-base sm:text-sm min-h-[46px] transition-all focus:bg-white focus:outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-500/15 hover:border-slate-400";
+  "w-full rounded-xl bg-slate-50 dark:bg-slate-50 border-2 border-slate-300 dark:border-slate-300 text-slate-900 dark:text-slate-900 font-medium placeholder:text-slate-400 dark:placeholder:text-slate-400 placeholder:font-normal px-3.5 text-base sm:text-sm min-h-[46px] transition-all focus:bg-white dark:focus:bg-white focus:outline-none focus:border-indigo-600 dark:focus:border-indigo-600 focus:ring-4 focus:ring-indigo-500/15 hover:border-slate-400 dark:hover:border-slate-400 [color-scheme:light]";
 const FIELD_INPUT_ERROR =
-  "border-rose-500 bg-rose-50/40 focus:border-rose-600 focus:ring-rose-500/15";
+  "border-rose-500 dark:border-rose-500 bg-rose-50/60 dark:bg-rose-50/60 focus:border-rose-600 dark:focus:border-rose-600 focus:ring-rose-500/15";
 
 /** Contenedor claro para cada pregunta del formulario */
 function QuestionBlock({
@@ -256,6 +256,21 @@ const TIEMPO_ENTRENANDO_OPTIONS = [
 ];
 
 export default function EnrollmentWizard() {
+  // Asegurar modo claro limpio y aislado en el formulario público, incluso si el navegador o el panel admin activó `html.dark`
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const hadDark = root.classList.contains("dark");
+    if (hadDark) {
+      root.classList.remove("dark");
+    }
+    return () => {
+      if (hadDark) {
+        root.classList.add("dark");
+      }
+    };
+  }, []);
+
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [returnToReviewAfterEdit, setReturnToReviewAfterEdit] = useState<boolean>(false);
   const [stepError, setStepError] = useState<string | null>(null);
@@ -741,14 +756,14 @@ export default function EnrollmentWizard() {
 
   if (submittedSuccess) {
     return (
-      <div className="max-w-2xl mx-auto py-4 sm:py-10 px-1 sm:px-4">
-        <Card className="bg-white border-2 border-slate-200 text-slate-900 shadow-lg shadow-slate-200/70 rounded-2xl sm:rounded-3xl">
+      <div className="max-w-2xl mx-auto py-4 sm:py-10 px-1 sm:px-4 [color-scheme:light]">
+        <Card className="bg-white dark:bg-white border-2 border-slate-200 dark:border-slate-200 text-slate-900 dark:text-slate-900 shadow-lg shadow-slate-200/70 rounded-2xl sm:rounded-3xl">
           <CardContent className="p-5 sm:p-8 text-center space-y-5">
             <div className="w-16 h-16 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex items-center justify-center mx-auto text-emerald-600">
               <CheckCircle2 className="w-9 h-9" />
             </div>
             <div className="space-y-1.5">
-              <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-xs">
+              <Badge className="bg-indigo-50 dark:bg-indigo-50 text-indigo-700 dark:text-indigo-700 border border-indigo-200 dark:border-indigo-200 font-bold text-xs">
                 INSCRIPCIÓN REGISTRADA • CLUB DE VOLEIBOL SOUL
               </Badge>
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
@@ -784,7 +799,7 @@ export default function EnrollmentWizard() {
                     source: "enrollment_wizard"
                   }).catch(() => {});
                 }}
-                className="w-full sm:w-auto min-h-[46px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl px-6 shadow-sm"
+                className="w-full sm:w-auto min-h-[46px] bg-indigo-600 dark:bg-indigo-600 hover:bg-indigo-700 dark:hover:bg-indigo-700 text-white dark:text-white font-bold rounded-xl px-6 shadow-sm"
               >
                 Continuar a Nequi / Wompi
               </Button>
@@ -795,7 +810,7 @@ export default function EnrollmentWizard() {
                   await copyPlainAmountToClipboard(totalAmount);
                   setCopiedAgain(true);
                 }}
-                className="w-full sm:w-auto min-h-[44px] border-2 border-slate-300 text-slate-700 hover:bg-slate-100 rounded-xl font-semibold"
+                className="w-full sm:w-auto min-h-[44px] bg-white dark:bg-white border-2 border-slate-300 dark:border-slate-300 text-slate-700 dark:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-100 hover:text-slate-900 dark:hover:text-slate-900 rounded-xl font-semibold"
               >
                 {copiedAgain ? "¡Valor copiado de nuevo!" : "Copiar valor de nuevo"}
               </Button>
@@ -817,7 +832,7 @@ export default function EnrollmentWizard() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto py-3 sm:py-6 px-1 sm:px-4 space-y-5 sm:space-y-6">
+    <div className="max-w-3xl mx-auto py-3 sm:py-6 px-1 sm:px-4 space-y-5 sm:space-y-6 [color-scheme:light]">
       {/* Navegación puramente pública (aislada del panel administrativo) */}
       <div className="flex items-center justify-between gap-2">
         <Link
@@ -838,7 +853,7 @@ export default function EnrollmentWizard() {
         <div className="w-14 h-14 mx-auto rounded-full border-2 border-indigo-200 bg-white p-1 shadow-xs">
           <img src="/logo.png" alt="Club SOUL" className="w-full h-full object-contain rounded-full" />
         </div>
-        <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] sm:text-xs font-bold">
+        <Badge className="bg-indigo-50 dark:bg-indigo-50 text-indigo-700 dark:text-indigo-700 border border-indigo-200 dark:border-indigo-200 text-[10px] sm:text-xs font-bold">
           <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 mr-1 inline" />
           REGISTRO OFICIAL DE DEPORTISTAS • SOUL VOLLEY CLUB
         </Badge>
@@ -917,9 +932,9 @@ export default function EnrollmentWizard() {
       )}
 
       {/* Contenedor Principal del Paso Actual */}
-      <Card className="bg-white border-2 border-slate-200 text-slate-900 shadow-md shadow-slate-200/60 rounded-2xl overflow-hidden">
-        <CardHeader className="bg-slate-100/80 border-b-2 border-slate-200 p-4 sm:p-6">
-          <CardTitle className="text-lg sm:text-xl font-extrabold flex items-center gap-2.5 text-slate-900">
+      <Card className="bg-white dark:bg-white border-2 border-slate-200 dark:border-slate-200 text-slate-900 dark:text-slate-900 shadow-md shadow-slate-200/60 rounded-2xl overflow-hidden">
+        <CardHeader className="bg-slate-100/90 dark:bg-slate-100/90 border-b-2 border-slate-200 dark:border-slate-200 p-4 sm:p-6">
+          <CardTitle className="text-lg sm:text-xl font-extrabold flex items-center gap-2.5 text-slate-900 dark:text-slate-900">
             {React.createElement(STEPS[currentStep - 1].icon, {
               className: "w-5 h-5 text-indigo-600 shrink-0"
             })}
@@ -927,7 +942,7 @@ export default function EnrollmentWizard() {
               Paso {currentStep}: {STEPS[currentStep - 1].title}
             </span>
           </CardTitle>
-          <CardDescription className="text-slate-600 text-xs sm:text-sm font-medium mt-1">
+          <CardDescription className="text-slate-600 dark:text-slate-600 text-xs sm:text-sm font-medium mt-1">
             {STEPS[currentStep - 1].subtitle} — Los campos marcados con <span className="text-rose-600 font-bold">*</span> son obligatorios.
           </CardDescription>
         </CardHeader>
@@ -1054,7 +1069,7 @@ export default function EnrollmentWizard() {
                       </span>
                     </div>
                     {computedBmi && (
-                      <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-mono font-bold">
+                      <Badge className="bg-emerald-50 dark:bg-emerald-50 text-emerald-800 dark:text-emerald-800 border border-emerald-300 dark:border-emerald-300 text-xs font-mono font-bold">
                         IMC: {computedBmi} kg/m²
                       </Badge>
                     )}
@@ -1073,7 +1088,7 @@ export default function EnrollmentWizard() {
                         placeholder="Ej. 15"
                         value={form.edad}
                         onChange={(e) => setForm({ ...form, edad: e.target.value })}
-                        className={`${FIELD_INPUT_BASE} bg-white font-mono ${
+                        className={`${FIELD_INPUT_BASE} bg-white dark:bg-white font-mono ${
                           showErrors && (!form.edad || Number(form.edad) < 4 || Number(form.edad) > 99)
                             ? FIELD_INPUT_ERROR
                             : ""
@@ -1093,7 +1108,7 @@ export default function EnrollmentWizard() {
                         placeholder="Ej. 168"
                         value={form.alturaCm}
                         onChange={(e) => setForm({ ...form, alturaCm: e.target.value })}
-                        className={`${FIELD_INPUT_BASE} bg-white font-mono ${
+                        className={`${FIELD_INPUT_BASE} bg-white dark:bg-white font-mono ${
                           showErrors && (!form.alturaCm || Number(form.alturaCm) < 80 || Number(form.alturaCm) > 240)
                             ? FIELD_INPUT_ERROR
                             : ""
@@ -1114,7 +1129,7 @@ export default function EnrollmentWizard() {
                         placeholder="Ej. 60.5"
                         value={form.pesoKg}
                         onChange={(e) => setForm({ ...form, pesoKg: e.target.value })}
-                        className={`${FIELD_INPUT_BASE} bg-white font-mono ${
+                        className={`${FIELD_INPUT_BASE} bg-white dark:bg-white font-mono ${
                           showErrors && (!form.pesoKg || Number(form.pesoKg) < 15 || Number(form.pesoKg) > 200)
                             ? FIELD_INPUT_ERROR
                             : ""
@@ -1730,7 +1745,7 @@ export default function EnrollmentWizard() {
                       setConsentAccepted(e.target.checked);
                       if (e.target.checked) setStepError(null);
                     }}
-                    className="w-5 h-5 mt-0.5 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
+                    className="w-5 h-5 mt-0.5 rounded border-slate-400 accent-indigo-600 bg-white text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
                   />
                   <div className="space-y-1 text-xs sm:text-sm leading-relaxed">
                     <span className="font-bold block">
@@ -1751,7 +1766,7 @@ export default function EnrollmentWizard() {
                   type="button"
                   variant="outline"
                   onClick={handlePrevStep}
-                  className="w-full sm:w-auto min-h-[46px] border-2 border-slate-300 text-slate-800 hover:bg-slate-100 rounded-xl text-sm font-bold px-5 gap-1.5"
+                  className="w-full sm:w-auto min-h-[46px] bg-white dark:bg-white border-2 border-slate-300 dark:border-slate-300 text-slate-800 dark:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-100 hover:text-slate-900 dark:hover:text-slate-900 rounded-xl text-sm font-bold px-5 gap-1.5"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Anterior / Volver</span>
@@ -1768,7 +1783,7 @@ export default function EnrollmentWizard() {
                     (currentStep === 3 && isEpsInvalid(form.epsEstudiante)) ||
                     (currentStep === 6 && !form.planAPagar)
                   }
-                  className="w-full sm:w-auto min-h-[48px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm px-6 gap-1.5 sm:ml-auto shadow-sm"
+                  className="w-full sm:w-auto min-h-[48px] bg-indigo-600 dark:bg-indigo-600 hover:bg-indigo-700 dark:hover:bg-indigo-700 disabled:opacity-50 text-white dark:text-white font-bold rounded-xl text-sm px-6 gap-1.5 sm:ml-auto shadow-sm"
                 >
                   <span>{getNextButtonLabel(currentStep)}</span>
                   <ChevronRight className="w-4 h-4" />
@@ -1777,7 +1792,7 @@ export default function EnrollmentWizard() {
                 <Button
                   type="submit"
                   disabled={submitting || !consentAccepted || !form.planAPagar || isEpsInvalid(form.epsEstudiante)}
-                  className="w-full sm:w-auto min-h-[48px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm px-6 py-2.5 shadow-sm sm:ml-auto gap-2"
+                  className="w-full sm:w-auto min-h-[48px] bg-emerald-600 dark:bg-emerald-600 hover:bg-emerald-700 dark:hover:bg-emerald-700 disabled:opacity-50 text-white dark:text-white font-extrabold rounded-xl text-sm px-6 py-2.5 shadow-sm sm:ml-auto gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span className="truncate">
