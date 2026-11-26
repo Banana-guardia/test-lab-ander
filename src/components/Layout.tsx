@@ -5,7 +5,7 @@ import {
   getRoleDefinition,
   type NonNullUserRole
 } from "@/lib/rbac";
-import { auth, db, clearActiveSession } from "@/lib/firebase";
+import { auth, db, clearActiveSession, formatUsernameHandle } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import {
@@ -563,10 +563,10 @@ export default function Layout() {
               <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/80 dark:border-zinc-800">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
-                    {user?.displayName || user?.email}
+                    {user?.displayName || formatUsernameHandle(user?.email, user?.username)}
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                    {roleDef.label}
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                    {formatUsernameHandle(user?.email, user?.username)} · {roleDef.label}
                   </p>
                 </div>
                 <Button
@@ -724,10 +724,10 @@ export default function Layout() {
           <div className="px-3 py-2 bg-slate-50 dark:bg-zinc-800/50 rounded-lg border border-slate-200/80 dark:border-zinc-800 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
-                {user?.displayName || user?.email}
+                {user?.displayName || formatUsernameHandle(user?.email, user?.username)}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-                {roleDef.label}
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+                {formatUsernameHandle(user?.email, user?.username)} · {roleDef.label}
               </p>
             </div>
             <Button
@@ -757,8 +757,8 @@ export default function Layout() {
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-500 dark:text-zinc-400 hidden lg:inline">
-              {user?.email}
+            <span className="text-xs font-mono font-medium text-slate-500 dark:text-zinc-400 hidden lg:inline">
+              {formatUsernameHandle(user?.email, user?.username)}
             </span>
             <ThemeToggle compact />
           </div>

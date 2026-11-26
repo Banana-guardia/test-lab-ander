@@ -31,10 +31,10 @@ export const initialGroups = [
 ];
 
 export const initialCoaches = [
-  { name: "Juan Pérez", role: "Entrenador Principal", email: "juan.perez@soul.com", phone: "+57 300 123 4567", groups: ["Selección A", "Juvenil Especial"] },
-  { name: "María González", role: "Entrenadora Asistente", email: "maria.g@soul.com", phone: "+57 310 987 6543", groups: ["Formativo Tarde"] },
-  { name: "Carlos Díaz", role: "Entrenador", email: "carlos.diaz@soul.com", phone: "+57 320 555 1234", groups: ["Selección B"] },
-  { name: "Ana López", role: "Preparadora Física", email: "ana.lopez@soul.com", phone: "+57 315 777 8888", groups: ["Formativo Mañana"] },
+  { name: "Juan Pérez", role: "Entrenador Principal", username: "juan.perez", email: "juan.perez@soul.com", phone: "+57 300 123 4567", groups: ["Selección A", "Juvenil Especial"] },
+  { name: "María González", role: "Entrenadora Asistente", username: "maria.g", email: "maria.g@soul.com", phone: "+57 310 987 6543", groups: ["Formativo Tarde"] },
+  { name: "Carlos Díaz", role: "Entrenador", username: "carlos.diaz", email: "carlos.diaz@soul.com", phone: "+57 320 555 1234", groups: ["Selección B"] },
+  { name: "Ana López", role: "Preparadora Física", username: "ana.lopez", email: "ana.lopez@soul.com", phone: "+57 315 777 8888", groups: ["Formativo Mañana"] },
 ];
 
 export const initialFinances = [

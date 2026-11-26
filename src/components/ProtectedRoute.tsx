@@ -42,7 +42,7 @@ export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
 
   return (
     <>
-      <ForcePasswordChangeModal />
+      {!allowedRoles && <ForcePasswordChangeModal />}
       <Outlet />
     </>
   );

@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { auth, db, resolveDatabaseAccount, saveActiveSession, clearActiveSession } from "@/lib/firebase";
+import {
+  auth,
+  db,
+  resolveDatabaseAccount,
+  saveActiveSession,
+  clearActiveSession,
+  isOwnerAdminAccount
+} from "@/lib/firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
 import { getDefaultRouteForRole } from "@/lib/rbac";
@@ -10,9 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import ThemeToggle from "@/components/ThemeToggle";
+import { AtSign } from "lucide-react";
 
 export default function Login() {
-  const [email, setEmail] = useState("");
+  const [usernameInput, setUsernameInput] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -24,51 +32,56 @@ export default function Login() {
     setLoading(true);
     setError("");
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanIdentifier = usernameInput.trim().replace(/^@+/, "").toLowerCase();
     const cleanPassword = password.trim();
 
-    if (!cleanEmail || !cleanPassword) {
-      setError("Por favor ingresa tu correo electrónico y contraseña.");
+    if (!cleanIdentifier || !cleanPassword) {
+      setError("Por favor ingresa tu usuario y contraseña.");
       setLoading(false);
       return;
     }
 
     try {
-      // 1. Verificar PRIMERO si el correo pertenece a personal autorizado (Staff / Admin / Finanzas / Marketing / Entrenador)
-      // Seguridad crítica: ningún deportista, visitante o correo externo puede auto-registrarse ni entrar al panel.
-      const dbAccount = await resolveDatabaseAccount(cleanEmail);
+      // 1. Verificar PRIMERO si el usuario pertenece a personal autorizado (Staff / Admin / Finanzas / Marketing / Entrenador)
+      // Seguridad crítica: ningún deportista, visitante o cuenta desconocida puede auto-registrarse ni entrar al panel.
+      const dbAccount = await resolveDatabaseAccount(cleanIdentifier);
       if (!dbAccount.found || !dbAccount.isStaff || !dbAccount.role) {
         clearActiveSession();
         setError(
-          "Acceso denegado: este correo no pertenece al personal autorizado del club. Si eres estudiante o acudiente, usa el Portal de Pagos o Inscripción Web."
+          "Acceso denegado: este usuario no pertenece al personal autorizado del club. Si eres estudiante o acudiente, usa el Portal de Pagos o Inscripción Web."
         );
         setLoading(false);
         return;
       }
+
+      const authEmail = dbAccount.authEmail;
+      const resolvedUsername = dbAccount.username;
+      const isOwner = isOwnerAdminAccount(authEmail);
 
       let authenticatedUser: any = null;
       let isFirstLogin = false;
 
       // 2. Intentar inicio de sesión estándar en Firebase Authentication (SIN auto-crear cuentas nuevas)
       try {
-        const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-        authenticatedUser = userCredential.user;
+        const userCredential = await signInWithEmailAndPassword(auth, authEmail, cleanPassword);
+        authenticatedUser = Object.assign(userCredential.user, { username: resolvedUsername });
       } catch (authErr: any) {
         // 3. Respaldo controlado SOLO para cuentas de staff previamente registradas por el Admin
         const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
-        const savedPass = customPasswords[cleanEmail];
+        const savedPass = customPasswords[authEmail] || customPasswords[resolvedUsername];
 
         const matchesStaffProvisionedPassword =
           (savedPass && savedPass === cleanPassword) ||
-          (!savedPass && cleanPassword === "Soul2026*" && cleanEmail !== "andirojas0821@gmail.com");
+          (!savedPass && cleanPassword === "Soul2026*" && !isOwner);
 
         if (matchesStaffProvisionedPassword) {
           if (!savedPass || cleanPassword === "Soul2026*") {
             isFirstLogin = true;
           }
           authenticatedUser = {
-            uid: `db-${cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
-            email: cleanEmail,
+            uid: `db-${authEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
+            email: authEmail,
+            username: resolvedUsername,
             displayName: dbAccount.displayName
           };
         }
@@ -80,13 +93,14 @@ export default function Login() {
 
       // 4. Re-validar rol final tras autenticar en Firebase Auth
       const isProvisionalLogin = cleanPassword === "Soul2026*";
-      if (isProvisionalLogin && cleanEmail !== "andirojas0821@gmail.com") {
+      if (isProvisionalLogin && !isOwner) {
         try {
-          localStorage.removeItem(`soul_password_changed_${cleanEmail}`);
+          localStorage.removeItem(`soul_password_changed_${authEmail}`);
+          localStorage.removeItem(`soul_password_changed_${resolvedUsername}`);
         } catch {}
       }
 
-      const finalAccount = await resolveDatabaseAccount(cleanEmail, authenticatedUser.uid);
+      const finalAccount = await resolveDatabaseAccount(authEmail, authenticatedUser.uid);
       if (!finalAccount.isStaff || !finalAccount.role) {
         try {
           await signOut(auth);
@@ -98,10 +112,9 @@ export default function Login() {
       }
 
       const role = finalAccount.role;
-      const mustChangePassword =
-        cleanEmail === "andirojas0821@gmail.com"
-          ? false
-          : finalAccount.mustChangePassword || isProvisionalLogin || isFirstLogin;
+      const mustChangePassword = isOwner
+        ? false
+        : finalAccount.mustChangePassword || isProvisionalLogin || isFirstLogin;
 
       // Intentar sincronizar documento en Firestore 'users' de forma silenciosa (no bloqueante)
       try {
@@ -110,7 +123,8 @@ export default function Login() {
             doc(db, "users", authenticatedUser.uid),
             {
               uid: authenticatedUser.uid,
-              email: cleanEmail,
+              username: finalAccount.username,
+              email: finalAccount.authEmail,
               displayName: finalAccount.displayName,
               role,
               mustChangePassword,
@@ -123,6 +137,7 @@ export default function Login() {
         // Ignorar si las reglas de Firestore restringen escritura
       }
 
+      authenticatedUser.username = finalAccount.username;
       saveActiveSession(authenticatedUser, role, mustChangePassword);
       setUser(authenticatedUser, role, mustChangePassword);
       navigate(getDefaultRouteForRole(role), { replace: true });
@@ -133,7 +148,7 @@ export default function Login() {
         err?.code === "auth/user-not-found" ||
         err?.code === "auth/wrong-password"
       ) {
-        setError("Correo o contraseña incorrectos. Verifica tus datos e intenta nuevamente.");
+        setError("Usuario o contraseña incorrectos. Verifica tus datos e intenta nuevamente.");
       } else {
         setError(err?.message || "Credenciales inválidas. Por favor, intenta de nuevo.");
       }
@@ -179,27 +194,41 @@ export default function Login() {
         <CardContent>
           <form onSubmit={handleLogin} className="space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="email" className="text-slate-700 dark:text-zinc-300 text-xs font-semibold">Correo Electrónico</Label>
-              <Input 
-                id="email" 
-                type="email" 
-                placeholder="entrenador@soul.com" 
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required 
-                className="h-10 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
+              <Label htmlFor="username" className="text-slate-700 dark:text-zinc-300 text-xs font-semibold">
+                Usuario
+              </Label>
+              <div className="relative">
+                <AtSign className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                <Input 
+                  id="username" 
+                  name="username"
+                  type="text" 
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="Ej: admin, juan.perez o finanzas" 
+                  value={usernameInput}
+                  onChange={(e) => setUsernameInput(e.target.value)}
+                  required 
+                  className="h-10 pl-9 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Ingresa tu nombre de usuario sin espacios (sin necesidad de correo).
+              </p>
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password" className="text-slate-700 dark:text-zinc-300 text-xs font-semibold">Contraseña</Label>
-                <a href="#" className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline transition-colors">
-                  ¿Olvidaste tu contraseña?
-                </a>
+                <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                  ¿Problemas? Pide reinicio al Admin
+                </span>
               </div>
               <Input 
                 id="password" 
                 type="password" 
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required 

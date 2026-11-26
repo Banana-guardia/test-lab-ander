@@ -1,5 +1,16 @@
 import { useState, useEffect } from "react";
-import { db, createCoachAuthUser } from "@/lib/firebase";
+import {
+  db,
+  createCoachAuthUser,
+  normalizeUsername,
+  suggestUsernameFromName,
+  isValidUsername,
+  usernameToAuthEmail,
+  extractUsername,
+  isOwnerAdminAccount,
+  OWNER_ADMIN_EMAIL,
+  OWNER_ADMIN_USERNAME
+} from "@/lib/firebase";
 import {
   collection,
   onSnapshot,
@@ -32,7 +43,7 @@ import {
   RefreshCw,
   CheckCircle2,
   Lock,
-  Mail,
+  AtSign,
   X,
   Search,
   Sparkles
@@ -41,6 +52,7 @@ import {
 export interface SystemUser {
   id: string;
   uid?: string;
+  username: string;
   email: string;
   displayName: string;
   role: NonNullUserRole;
@@ -58,14 +70,16 @@ function readLocalUsers(): SystemUser[] {
     const raw = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
     if (!Array.isArray(raw)) return [];
     return raw
-      .filter((u: any) => u && u.email)
+      .filter((u: any) => u && (u.email || u.username))
       .map((u: any) => {
-        const cleanEmail = String(u.email).trim().toLowerCase();
+        const cleanEmail = String(u.email || usernameToAuthEmail(u.username || "")).trim().toLowerCase();
+        const cleanUsername = extractUsername(cleanEmail, u.username);
         return {
           id: u.id || `local_${cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
           uid: u.uid,
+          username: cleanUsername,
           email: cleanEmail,
-          displayName: u.displayName || u.name || cleanEmail.split("@")[0],
+          displayName: u.displayName || u.name || cleanUsername || "Usuario SOUL",
           role: normalizeUserRole(u.role, "coach"),
           mustChangePassword: Boolean(u.mustChangePassword)
         };
@@ -78,6 +92,7 @@ function readLocalUsers(): SystemUser[] {
 function upsertLocalUser(userObj: {
   id?: string;
   uid?: string;
+  username?: string;
   email: string;
   displayName: string;
   role: NonNullUserRole;
@@ -85,13 +100,19 @@ function upsertLocalUser(userObj: {
 }) {
   try {
     const cleanEmail = userObj.email.trim().toLowerCase();
+    const cleanUsername = extractUsername(cleanEmail, userObj.username);
     const existing = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
     const filtered = Array.isArray(existing)
-      ? existing.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail)
+      ? existing.filter((u: any) => {
+          const uEmail = (u.email || "").trim().toLowerCase();
+          const uName = extractUsername(uEmail, u.username);
+          return uEmail !== cleanEmail && (!cleanUsername || uName !== cleanUsername);
+        })
       : [];
     filtered.push({
       id: userObj.id || userObj.uid || cleanEmail.replace(/[^a-zA-Z0-9]/g, "_"),
       uid: userObj.uid,
+      username: cleanUsername,
       email: cleanEmail,
       displayName: userObj.displayName,
       role: userObj.role,
@@ -101,12 +122,17 @@ function upsertLocalUser(userObj: {
   } catch {}
 }
 
-function removeLocalUser(email: string) {
+function removeLocalUser(email: string, username?: string) {
   try {
     const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = extractUsername(cleanEmail, username);
     const existing = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
     if (!Array.isArray(existing)) return;
-    const filtered = existing.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail);
+    const filtered = existing.filter((u: any) => {
+      const uEmail = (u.email || "").trim().toLowerCase();
+      const uName = extractUsername(uEmail, u.username);
+      return uEmail !== cleanEmail && (!cleanUsername || uName !== cleanUsername);
+    });
     localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(filtered));
   } catch {}
 }
@@ -121,10 +147,11 @@ export default function UsersRoles() {
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [usernameTouched, setUsernameTouched] = useState(false);
 
   const [formData, setFormData] = useState({
     displayName: "",
-    email: "",
+    username: "",
     password: "Soul2026*",
     role: "finance" as AssignableRole,
     mustChangePassword: true
@@ -136,32 +163,36 @@ export default function UsersRoles() {
   };
 
   const mergeAllUsers = (fsUsers: SystemUser[], coachUsers: SystemUser[]): SystemUser[] => {
-    const byEmail = new Map<string, SystemUser>();
+    const byKey = new Map<string, SystemUser>();
+
+    const keyFor = (u: SystemUser) => (u.email || u.username).toLowerCase().trim();
 
     // Prioridad: Firestore -> localStorage -> coaches
-    fsUsers.forEach((u) => byEmail.set(u.email.toLowerCase().trim(), u));
+    fsUsers.forEach((u) => byKey.set(keyFor(u), u));
     readLocalUsers().forEach((lu) => {
-      const key = lu.email.toLowerCase().trim();
-      if (!byEmail.has(key)) {
-        byEmail.set(key, lu);
+      const key = keyFor(lu);
+      if (!byKey.has(key)) {
+        byKey.set(key, lu);
       }
     });
     coachUsers.forEach((cu) => {
-      const key = cu.email.toLowerCase().trim();
-      if (!byEmail.has(key)) {
-        byEmail.set(key, cu);
+      const key = keyFor(cu);
+      if (!byKey.has(key)) {
+        byKey.set(key, cu);
       }
     });
 
-    if (currentUser?.email) {
-      const key = currentUser.email.toLowerCase().trim();
-      if (!byEmail.has(key)) {
-        byEmail.set(key, {
+    if (currentUser?.email || currentUser?.username) {
+      const cleanEmail = (currentUser.email || usernameToAuthEmail(currentUser.username || "")).toLowerCase().trim();
+      const cleanUsername = extractUsername(cleanEmail, currentUser.username);
+      if (cleanEmail && !byKey.has(cleanEmail)) {
+        byKey.set(cleanEmail, {
           id: currentUser.uid,
           uid: currentUser.uid,
-          email: key,
+          username: cleanUsername || OWNER_ADMIN_USERNAME,
+          email: cleanEmail,
           displayName: currentUser.displayName || "Administrador Principal SOUL",
-          role: key === "andirojas0821@gmail.com" ? "admin" : normalizeUserRole(currentRole, "admin"),
+          role: isOwnerAdminAccount(cleanEmail) ? "admin" : normalizeUserRole(currentRole, "admin"),
           mustChangePassword: false
         });
       }
@@ -175,7 +206,7 @@ export default function UsersRoles() {
       management: 4
     };
 
-    return Array.from(byEmail.values()).sort((a, b) => {
+    return Array.from(byKey.values()).sort((a, b) => {
       const diff = (order[a.role] ?? 9) - (order[b.role] ?? 9);
       if (diff !== 0) return diff;
       return (a.displayName || "").localeCompare(b.displayName || "");
@@ -198,12 +229,14 @@ export default function UsersRoles() {
         const list: SystemUser[] = [];
         coachesSnap.forEach((cDoc) => {
           const cData = cDoc.data();
-          const cEmail = (cData.email || "").trim().toLowerCase();
-          if (cEmail) {
+          const cEmail = (cData.email || usernameToAuthEmail(cData.username || "")).trim().toLowerCase();
+          const cUsername = extractUsername(cEmail, cData.username);
+          if (cEmail || cUsername) {
             list.push({
               id: `coach_${cDoc.id}`,
+              username: cUsername,
               email: cEmail,
-              displayName: cData.name || cEmail.split("@")[0],
+              displayName: cData.name || cUsername,
               role: "coach",
               mustChangePassword: true,
               coachDocId: cDoc.id
@@ -227,16 +260,18 @@ export default function UsersRoles() {
 
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
-          const cleanEmail = String(d.email || "").trim().toLowerCase();
+          const cleanEmail = String(d.email || usernameToAuthEmail(d.username || "")).trim().toLowerCase();
+          const cleanUsername = extractUsername(cleanEmail, d.username);
           if (currentUser && (docSnap.id === currentUser.uid || cleanEmail === currentUser.email?.toLowerCase())) {
             currentFound = true;
           }
           list.push({
             id: docSnap.id,
             uid: d.uid || docSnap.id,
-            email: cleanEmail || "sin-correo@soul.com",
-            displayName: d.displayName || d.name || (cleanEmail ? cleanEmail.split("@")[0] : "Usuario SOUL"),
-            role: normalizeUserRole(d.role, cleanEmail === "andirojas0821@gmail.com" ? "admin" : "coach"),
+            username: cleanUsername || "usuario",
+            email: cleanEmail || "sin-usuario@soul.com",
+            displayName: d.displayName || d.name || cleanUsername || "Usuario SOUL",
+            role: normalizeUserRole(d.role, isOwnerAdminAccount(cleanEmail) ? "admin" : "coach"),
             mustChangePassword: Boolean(d.mustChangePassword),
             coachDocId: d.coachDocId,
             createdAt: d.createdAt,
@@ -245,14 +280,18 @@ export default function UsersRoles() {
         });
 
         if (currentUser && !currentFound && currentUser.email) {
-          const defaultRole: NonNullUserRole =
-            currentUser.email.toLowerCase() === "andirojas0821@gmail.com" ? "admin" : normalizeUserRole(currentRole, "admin");
+          const cleanCurrentEmail = currentUser.email.toLowerCase();
+          const cleanCurrentUsername = extractUsername(cleanCurrentEmail, currentUser.username);
+          const defaultRole: NonNullUserRole = isOwnerAdminAccount(cleanCurrentEmail)
+            ? "admin"
+            : normalizeUserRole(currentRole, "admin");
           try {
             await setDoc(
               doc(db, "users", currentUser.uid),
               {
                 uid: currentUser.uid,
-                email: currentUser.email.toLowerCase(),
+                username: cleanCurrentUsername,
+                email: cleanCurrentEmail,
                 displayName: currentUser.displayName || "Administrador Principal SOUL",
                 role: defaultRole,
                 mustChangePassword: false,
@@ -277,7 +316,8 @@ export default function UsersRoles() {
   // Cambiar rol de un usuario en tiempo real
   const handleRoleChange = async (targetUser: SystemUser, newRole: AssignableRole) => {
     const cleanEmail = targetUser.email.trim().toLowerCase();
-    if (cleanEmail === "andirojas0821@gmail.com" && newRole !== "admin") {
+    const cleanUsername = extractUsername(cleanEmail, targetUser.username);
+    if (isOwnerAdminAccount(cleanEmail) && newRole !== "admin") {
       showToast("El administrador propietario principal siempre conserva el rol Administrador Total.");
       return;
     }
@@ -292,6 +332,7 @@ export default function UsersRoles() {
       upsertLocalUser({
         id: docId,
         uid: targetUser.uid || docId,
+        username: cleanUsername,
         email: cleanEmail,
         displayName: targetUser.displayName,
         role: newRole,
@@ -305,6 +346,7 @@ export default function UsersRoles() {
           doc(db, "users", docId),
           {
             uid: targetUser.uid || docId,
+            username: cleanUsername,
             email: cleanEmail,
             displayName: targetUser.displayName,
             role: newRole,
@@ -316,7 +358,7 @@ export default function UsersRoles() {
         console.warn("Rol guardado en respaldo local (Firestore no disponible):", err);
       }
 
-      showToast(`Rol de ${targetUser.displayName} actualizado a "${ROLE_DEFINITIONS[newRole].label}".`);
+      showToast(`Rol de ${targetUser.displayName} (@${cleanUsername}) actualizado a "${ROLE_DEFINITIONS[newRole].label}".`);
     } finally {
       setUpdatingId(null);
     }
@@ -328,6 +370,7 @@ export default function UsersRoles() {
       setUpdatingId(targetUser.id);
       const nextState = !targetUser.mustChangePassword;
       const cleanEmail = targetUser.email.trim().toLowerCase();
+      const cleanUsername = extractUsername(cleanEmail, targetUser.username);
       const docId =
         targetUser.id.startsWith("coach_") || targetUser.id.startsWith("local_")
           ? cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")
@@ -336,14 +379,17 @@ export default function UsersRoles() {
       try {
         if (nextState) {
           localStorage.removeItem(`soul_password_changed_${cleanEmail}`);
+          if (cleanUsername) localStorage.removeItem(`soul_password_changed_${cleanUsername}`);
         } else {
           localStorage.setItem(`soul_password_changed_${cleanEmail}`, "true");
+          if (cleanUsername) localStorage.setItem(`soul_password_changed_${cleanUsername}`, "true");
         }
       } catch {}
 
       upsertLocalUser({
         id: docId,
         uid: targetUser.uid || docId,
+        username: cleanUsername,
         email: cleanEmail,
         displayName: targetUser.displayName,
         role: targetUser.role,
@@ -358,6 +404,7 @@ export default function UsersRoles() {
         await setDoc(
           doc(db, "users", docId),
           {
+            username: cleanUsername,
             email: cleanEmail,
             displayName: targetUser.displayName,
             role: targetUser.role,
@@ -370,8 +417,8 @@ export default function UsersRoles() {
 
       showToast(
         nextState
-          ? `Se exigirá cambio de clave a ${targetUser.displayName} al ingresar.`
-          : `Se desactivó el cambio obligatorio de clave para ${targetUser.displayName}.`
+          ? `Se exigirá cambio de clave a @${cleanUsername} al ingresar.`
+          : `Se desactivó el cambio obligatorio de clave para @${cleanUsername}.`
       );
     } finally {
       setUpdatingId(null);
@@ -381,11 +428,22 @@ export default function UsersRoles() {
   // Crear usuario en Firebase Authentication + Asignar Rol en Firestore + Respaldo Local
   const handleCreateUserWithRole = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanEmail = formData.email.trim().toLowerCase();
+    const rawUserInput = formData.username.trim();
     const cleanName = formData.displayName.trim();
     const cleanPass = formData.password.trim() || "Soul2026*";
 
-    if (!cleanEmail || !cleanName) return;
+    const cleanUsername = extractUsername(rawUserInput);
+    const cleanEmail = usernameToAuthEmail(rawUserInput);
+
+    if (!cleanName) return;
+    if (!cleanUsername || !isValidUsername(cleanUsername)) {
+      alert("Ingresa un usuario válido (mínimo 3 caracteres, solo letras, números, punto, guión o guión bajo, sin espacios).");
+      return;
+    }
+    if (cleanEmail === OWNER_ADMIN_EMAIL) {
+      alert('El usuario "admin" está reservado para el Administrador Principal.');
+      return;
+    }
     if (cleanPass.length < 6) {
       alert("La contraseña debe tener mínimo 6 caracteres.");
       return;
@@ -412,17 +470,21 @@ export default function UsersRoles() {
       try {
         if (formData.mustChangePassword) {
           localStorage.removeItem(`soul_password_changed_${cleanEmail}`);
+          localStorage.removeItem(`soul_password_changed_${cleanUsername}`);
         } else {
           localStorage.setItem(`soul_password_changed_${cleanEmail}`, "true");
+          localStorage.setItem(`soul_password_changed_${cleanUsername}`, "true");
         }
         const customPasswords = JSON.parse(localStorage.getItem(LOCAL_PASSWORDS_KEY) || "{}");
         customPasswords[cleanEmail] = cleanPass;
+        customPasswords[cleanUsername] = cleanPass;
         localStorage.setItem(LOCAL_PASSWORDS_KEY, JSON.stringify(customPasswords));
       } catch {}
 
       upsertLocalUser({
         id: newUid,
         uid: newUid,
+        username: cleanUsername,
         email: cleanEmail,
         displayName: cleanName,
         role: formData.role,
@@ -434,6 +496,7 @@ export default function UsersRoles() {
           doc(db, "users", newUid),
           {
             uid: newUid,
+            username: cleanUsername,
             email: cleanEmail,
             displayName: cleanName,
             role: formData.role,
@@ -452,6 +515,7 @@ export default function UsersRoles() {
             await setDoc(doc(collection(db, "coaches")), {
               name: cleanName,
               role: "Entrenador Principal",
+              username: cleanUsername,
               email: cleanEmail,
               phone: "",
               groups: ["Selección A"],
@@ -466,10 +530,11 @@ export default function UsersRoles() {
       setUsers((prev) =>
         mergeAllUsers(
           [
-            ...prev.filter((u) => u.email.toLowerCase() !== cleanEmail),
+            ...prev.filter((u) => u.email.toLowerCase() !== cleanEmail && u.username !== cleanUsername),
             {
               id: newUid,
               uid: newUid,
+              username: cleanUsername,
               email: cleanEmail,
               displayName: cleanName,
               role: formData.role,
@@ -481,15 +546,16 @@ export default function UsersRoles() {
       );
 
       showToast(
-        `Usuario "${cleanName}" (${cleanEmail}) creado con rol ${ROLE_DEFINITIONS[formData.role].label}.`
+        `Usuario "${cleanName}" (@${cleanUsername}) creado con rol ${ROLE_DEFINITIONS[formData.role].label}.`
       );
       setFormData({
         displayName: "",
-        email: "",
+        username: "",
         password: "Soul2026*",
         role: "finance",
         mustChangePassword: true
       });
+      setUsernameTouched(false);
       setIsModalOpen(false);
     } catch (err: any) {
       console.error("Error creando usuario:", err);
@@ -502,27 +568,29 @@ export default function UsersRoles() {
   // Eliminar perfil de usuario
   const handleDeleteUserRole = async (targetUser: SystemUser) => {
     const cleanEmail = targetUser.email.toLowerCase();
-    if (cleanEmail === "andirojas0821@gmail.com") {
+    const cleanUsername = extractUsername(cleanEmail, targetUser.username);
+    if (isOwnerAdminAccount(cleanEmail)) {
       alert("No puedes eliminar al Administrador Principal del sistema.");
       return;
     }
-    if (!confirm(`¿Quitar el acceso de ${targetUser.displayName} (${targetUser.email})?`)) return;
+    if (!confirm(`¿Quitar el acceso de ${targetUser.displayName} (@${cleanUsername})?`)) return;
 
-    removeLocalUser(cleanEmail);
-    setUsers((prev) => prev.filter((u) => u.email.toLowerCase() !== cleanEmail));
+    removeLocalUser(cleanEmail, cleanUsername);
+    setUsers((prev) => prev.filter((u) => u.email.toLowerCase() !== cleanEmail && u.username !== cleanUsername));
 
     try {
       await deleteDoc(doc(db, "users", targetUser.id));
     } catch {}
 
-    showToast(`Perfil de ${targetUser.displayName} eliminado.`);
+    showToast(`Perfil de ${targetUser.displayName} (@${cleanUsername}) eliminado.`);
   };
 
   const filteredUsers = users.filter((u) => {
-    const q = searchTerm.toLowerCase();
+    const q = searchTerm.toLowerCase().replace(/^@/, "");
     const roleLabel = ROLE_DEFINITIONS[u.role]?.label.toLowerCase() || "";
     return (
       u.displayName.toLowerCase().includes(q) ||
+      u.username.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
       u.role.toLowerCase().includes(q) ||
       roleLabel.includes(q)
@@ -553,14 +621,17 @@ export default function UsersRoles() {
               Usuarios y Control de Roles
             </h1>
             <p className="text-slate-600 dark:text-zinc-400 text-sm mt-0.5">
-              Crea cuentas para tu equipo y asigna permisos estrictos por rol (<strong>Administrador</strong>,{" "}
+              Crea cuentas con <strong>nombre de usuario</strong> (sin correo) y asigna permisos estrictos por rol (<strong>Administrador</strong>,{" "}
               <strong>Finanzas</strong>, <strong>Marketing</strong> o <strong>Entrenador</strong>).
             </p>
           </div>
         </div>
 
         <Button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => {
+            setUsernameTouched(false);
+            setIsModalOpen(true);
+          }}
           className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
         >
           <UserPlus className="w-4 h-4 mr-2" />
@@ -574,7 +645,7 @@ export default function UsersRoles() {
           <div className="relative flex-1 max-w-sm">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
-              placeholder="Buscar por nombre, correo o rol..."
+              placeholder="Buscar por nombre, usuario o rol..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 text-xs"
@@ -590,7 +661,7 @@ export default function UsersRoles() {
           <Table>
             <TableHeader className="bg-slate-50 dark:bg-zinc-800/60">
               <TableRow className="border-slate-200 dark:border-zinc-800">
-                <TableHead>Usuario / Correo</TableHead>
+                <TableHead>Nombre / Usuario</TableHead>
                 <TableHead>Rol Asignado</TableHead>
                 <TableHead>Seguridad de Clave</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
@@ -613,7 +684,8 @@ export default function UsersRoles() {
                 </TableRow>
               ) : (
                 filteredUsers.map((u) => {
-                  const isMainAdmin = u.email.toLowerCase() === "andirojas0821@gmail.com";
+                  const isMainAdmin = isOwnerAdminAccount(u.email);
+                  const displayUsername = u.username || extractUsername(u.email);
                   const roleDef = ROLE_DEFINITIONS[u.role] || ROLE_DEFINITIONS.coach;
                   const selectValue: AssignableRole = ASSIGNABLE_ROLES.includes(u.role as AssignableRole)
                     ? (u.role as AssignableRole)
@@ -632,9 +704,14 @@ export default function UsersRoles() {
                             </Badge>
                           )}
                         </div>
-                        <div className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-zinc-300 font-mono mt-0.5">
-                          <Mail className="w-3 h-3 text-indigo-500 shrink-0" />
-                          <span className="truncate" title={u.email}>{u.email}</span>
+                        <div className="flex items-center gap-1 text-[11px] text-indigo-700 dark:text-indigo-300 font-mono mt-0.5">
+                          <AtSign className="w-3 h-3 text-indigo-500 shrink-0" />
+                          <span
+                            className="truncate font-semibold"
+                            title={isMainAdmin ? "Usuario: admin (o andirojas)" : `Usuario: ${displayUsername}`}
+                          >
+                            {displayUsername}
+                          </span>
                         </div>
                       </TableCell>
 
@@ -722,7 +799,8 @@ export default function UsersRoles() {
             <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No se encontraron usuarios.</div>
           ) : (
             filteredUsers.map((u) => {
-              const isMainAdmin = u.email.toLowerCase() === "andirojas0821@gmail.com";
+              const isMainAdmin = isOwnerAdminAccount(u.email);
+              const displayUsername = u.username || extractUsername(u.email);
               const roleDef = ROLE_DEFINITIONS[u.role] || ROLE_DEFINITIONS.coach;
               const selectValue: AssignableRole = ASSIGNABLE_ROLES.includes(u.role as AssignableRole)
                 ? (u.role as AssignableRole)
@@ -732,7 +810,7 @@ export default function UsersRoles() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{u.displayName}</p>
-                      <p className="text-xs font-mono text-slate-500 dark:text-zinc-400 truncate">{u.email}</p>
+                      <p className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400 truncate">@{displayUsername}</p>
                     </div>
                     {isMainAdmin && (
                       <Badge variant="outline" className={`${ROLE_DEFINITIONS.admin.badgeClass} text-[10px] shrink-0`}>
@@ -784,7 +862,7 @@ export default function UsersRoles() {
                     Crear Usuario con Rol
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Crea la cuenta y define exactamente qué módulos puede abrir.
+                    Crea la cuenta con usuario corto y define qué módulos puede abrir.
                   </p>
                 </div>
               </div>
@@ -806,22 +884,43 @@ export default function UsersRoles() {
                   required
                   placeholder="Ej: Laura Gómez (Finanzas) / Camila Ruiz (Marketing)"
                   value={formData.displayName}
-                  onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      displayName: nextName,
+                      username: usernameTouched ? prev.username : suggestUsernameFromName(nextName)
+                    }));
+                  }}
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-slate-700 dark:text-zinc-300 font-semibold block mb-1">
-                    Correo Electrónico (Login) *
+                    Usuario de Acceso (Login) *
                   </label>
-                  <Input
-                    required
-                    type="email"
-                    placeholder="usuario@soul.com"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
+                  <div className="relative">
+                    <AtSign className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                    <Input
+                      required
+                      type="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="ej: laura.finanzas"
+                      value={formData.username}
+                      onChange={(e) => {
+                        setUsernameTouched(true);
+                        const cleaned = e.target.value.replace(/^@+/, "").replace(/\s+/g, ".").toLowerCase();
+                        setFormData({ ...formData, username: cleaned });
+                      }}
+                      className="pl-8 font-mono"
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1">
+                    Sin espacios ni correo. Ej: <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">@{normalizeUsername(formData.username) || "usuario"}</span>
+                  </p>
                 </div>
 
                 <div>
@@ -891,7 +990,7 @@ export default function UsersRoles() {
               <div className="p-3 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/30 rounded-xl flex items-start gap-2 text-[11px] text-indigo-900 dark:text-indigo-200">
                 <Lock className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
                 <span>
-                  Si el correo ya existe en <strong>Firebase Authentication</strong>, se vinculará automáticamente con este rol sin duplicarlo.
+                  El usuario ingresará directamente con su <strong>nombre de usuario</strong> y contraseña, sin necesidad de recordar un correo electrónico.
                 </span>
               </div>
 

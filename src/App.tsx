@@ -1,7 +1,16 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useEffect } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { auth, db, resolveDatabaseAccount, saveActiveSession, getActiveSession, clearActiveSession } from "@/lib/firebase";
+import {
+  auth,
+  db,
+  resolveDatabaseAccount,
+  saveActiveSession,
+  getActiveSession,
+  clearActiveSession,
+  OWNER_ADMIN_EMAIL,
+  OWNER_ADMIN_USERNAME
+} from "@/lib/firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
 
@@ -62,8 +71,9 @@ function App() {
               doc(db, "users", user.uid),
               {
                 uid: user.uid,
+                username: accountInfo.username,
                 email: cleanEmail,
-                displayName: accountInfo.displayName || user.displayName || cleanEmail.split("@")[0],
+                displayName: accountInfo.displayName || user.displayName || accountInfo.username || cleanEmail.split("@")[0],
                 role: accountInfo.role,
                 mustChangePassword: accountInfo.mustChangePassword,
                 createdAt: serverTimestamp()
@@ -74,13 +84,15 @@ function App() {
             // Ignorar si las reglas de Firestore están restringidas
           }
 
-          saveActiveSession(user, accountInfo.role, accountInfo.mustChangePassword);
-          setUser(user, accountInfo.role, accountInfo.mustChangePassword);
+          const enrichedUser = Object.assign(user, { username: accountInfo.username });
+          saveActiveSession(enrichedUser, accountInfo.role, accountInfo.mustChangePassword);
+          setUser(enrichedUser, accountInfo.role, accountInfo.mustChangePassword);
         } catch (error) {
           console.error("Error verificando rol de usuario:", error);
-          if (user.email?.toLowerCase() === "andirojas0821@gmail.com") {
-            saveActiveSession(user, "admin", false);
-            setUser(user, "admin", false);
+          if (user.email?.toLowerCase() === OWNER_ADMIN_EMAIL) {
+            const enrichedOwner = Object.assign(user, { username: OWNER_ADMIN_USERNAME });
+            saveActiveSession(enrichedOwner, "admin", false);
+            setUser(enrichedOwner, "admin", false);
           } else {
             clearActiveSession();
             setUser(null, null, false);
@@ -89,10 +101,17 @@ function App() {
       } else {
         // Verificar si existe una sesión local de staff y revalidar que siga autorizada
         const savedSession = getActiveSession();
-        if (savedSession?.user?.email && savedSession.role) {
-          const verified = await resolveDatabaseAccount(savedSession.user.email, savedSession.user.uid);
+        const savedIdentifier = savedSession?.user?.username || savedSession?.user?.email;
+        if (savedIdentifier && savedSession?.role) {
+          const verified = await resolveDatabaseAccount(savedIdentifier, savedSession.user.uid);
           if (verified.isStaff && verified.role) {
-            setUser(savedSession.user, verified.role, savedSession.mustChangePassword);
+            const hydratedUser = {
+              ...savedSession.user,
+              email: verified.authEmail || savedSession.user.email,
+              username: verified.username || savedSession.user.username,
+              displayName: verified.displayName || savedSession.user.displayName
+            };
+            setUser(hydratedUser, verified.role, savedSession.mustChangePassword);
           } else {
             clearActiveSession();
             setUser(null, null, false);

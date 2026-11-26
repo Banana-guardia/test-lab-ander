@@ -2,13 +2,16 @@ import { create } from 'zustand';
 import type { User } from 'firebase/auth';
 
 export type UserRole = 'admin' | 'finance' | 'marketing' | 'coach' | 'management' | null;
+export type AppAuthUser = (User | { uid: string; email: string | null; displayName?: string | null }) & {
+  username?: string;
+};
 
 interface AuthState {
-  user: User | null;
+  user: AppAuthUser | null;
   role: UserRole;
   mustChangePassword: boolean;
   isLoading: boolean;
-  setUser: (user: User | null, role?: UserRole, mustChangePassword?: boolean) => void;
+  setUser: (user: AppAuthUser | null, role?: UserRole, mustChangePassword?: boolean) => void;
   setMustChangePassword: (mustChange: boolean) => void;
   setLoading: (loading: boolean) => void;
 }

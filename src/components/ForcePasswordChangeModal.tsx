@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { auth, db, clearActiveSession, saveActiveSession } from "@/lib/firebase";
+import {
+  auth,
+  db,
+  clearActiveSession,
+  saveActiveSession,
+  extractUsername,
+  formatUsernameHandle
+} from "@/lib/firebase";
 import { updatePassword, signOut } from "firebase/auth";
 import { doc, setDoc, getDocs, collection, query, where, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
@@ -47,6 +54,7 @@ export default function ForcePasswordChangeModal() {
 
     try {
       const cleanEmail = (user.email || "").trim().toLowerCase();
+      const cleanUsername = extractUsername(cleanEmail, user.username);
 
       // 1. Actualizar contraseña en Firebase Auth si hay usuario activo de Firebase
       if (auth.currentUser) {
@@ -60,8 +68,9 @@ export default function ForcePasswordChangeModal() {
           userRef,
           {
             uid: user.uid,
+            username: cleanUsername,
             email: cleanEmail,
-            displayName: user.displayName || cleanEmail.split("@")[0],
+            displayName: user.displayName || cleanUsername || cleanEmail.split("@")[0],
             role: role || "coach",
             mustChangePassword: false,
             passwordUpdatedAt: serverTimestamp()
@@ -77,7 +86,7 @@ export default function ForcePasswordChangeModal() {
             sameEmailSnap.docs.map((d) =>
               setDoc(
                 doc(db, "users", d.id),
-                { mustChangePassword: false, passwordUpdatedAt: serverTimestamp() },
+                { username: cleanUsername, mustChangePassword: false, passwordUpdatedAt: serverTimestamp() },
                 { merge: true }
               )
             )
@@ -87,24 +96,29 @@ export default function ForcePasswordChangeModal() {
         // Ignorar si las reglas de Firestore están restringidas
       }
 
-      // 3. Guardar respaldo local de cambio de clave
+      // 3. Guardar respaldo local de cambio de clave (por correo técnico y por usuario)
       try {
         if (cleanEmail) {
           localStorage.setItem(`soul_password_changed_${cleanEmail}`, "true");
-          const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
-          customPasswords[cleanEmail] = newPassword;
-          localStorage.setItem("soul_user_passwords", JSON.stringify(customPasswords));
-
-          const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
-          const updatedLocalUsers = Array.isArray(localUsers)
-            ? localUsers.map((u: any) =>
-                (u.email || "").trim().toLowerCase() === cleanEmail
-                  ? { ...u, mustChangePassword: false }
-                  : u
-              )
-            : [];
-          localStorage.setItem("soul_local_users", JSON.stringify(updatedLocalUsers));
         }
+        if (cleanUsername) {
+          localStorage.setItem(`soul_password_changed_${cleanUsername}`, "true");
+        }
+        const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
+        if (cleanEmail) customPasswords[cleanEmail] = newPassword;
+        if (cleanUsername) customPasswords[cleanUsername] = newPassword;
+        localStorage.setItem("soul_user_passwords", JSON.stringify(customPasswords));
+
+        const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
+        const updatedLocalUsers = Array.isArray(localUsers)
+          ? localUsers.map((u: any) =>
+              (cleanEmail && (u.email || "").trim().toLowerCase() === cleanEmail) ||
+              (cleanUsername && extractUsername(u.email, u.username) === cleanUsername)
+                ? { ...u, username: cleanUsername, mustChangePassword: false }
+                : u
+            )
+          : [];
+        localStorage.setItem("soul_local_users", JSON.stringify(updatedLocalUsers));
         saveActiveSession(user, role, false);
       } catch {}
 
@@ -144,7 +158,7 @@ export default function ForcePasswordChangeModal() {
             <span>Actualización de Contraseña</span>
           </CardTitle>
           <CardDescription className="text-slate-500 dark:text-zinc-400 text-sm mt-1.5 leading-relaxed">
-            Has iniciado sesión con una clave provisional. Por seguridad de tu cuenta, define tu <strong className="text-slate-900 dark:text-zinc-100">contraseña personal</strong>.
+            Has iniciado sesión con <strong className="text-indigo-600 dark:text-indigo-400 font-mono">{formatUsernameHandle(user.email, user.username) || "tu usuario"}</strong> usando una clave provisional. Por seguridad, define tu <strong className="text-slate-900 dark:text-zinc-100">contraseña personal</strong>.
           </CardDescription>
         </CardHeader>
 

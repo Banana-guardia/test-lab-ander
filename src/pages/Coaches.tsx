@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import CoachHoursReport from "@/components/CoachHoursReport";
 import {
   Plus,
-  Mail,
+  AtSign,
   Phone,
   Trash2,
   RefreshCw,
@@ -47,12 +47,20 @@ import {
   Clock
 } from "lucide-react";
 import { initialCoaches, seedInitialDataIfEmpty } from "@/lib/seedData";
-import { createCoachAuthUser } from "@/lib/firebase";
+import {
+  createCoachAuthUser,
+  normalizeUsername,
+  suggestUsernameFromName,
+  isValidUsername,
+  usernameToAuthEmail,
+  extractUsername
+} from "@/lib/firebase";
 
 export interface Coach {
   id: string;
   name: string;
   role: string;
+  username?: string;
   email: string;
   phone: string;
   groups: string[];
@@ -108,10 +116,13 @@ export default function Coaches() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Form State
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [editingOriginalEmail, setEditingOriginalEmail] = useState("");
+  const [editingOriginalUsername, setEditingOriginalUsername] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     role: "Entrenador Principal",
-    email: "",
+    username: "",
     phone: ""
   });
 
@@ -244,12 +255,14 @@ export default function Coaches() {
 
   // Filtrado de la lista
   const filteredCoaches = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = searchQuery.toLowerCase().trim().replace(/^@/, "");
     return coaches.filter((c) => {
+      const coachUser = extractUsername(c.email, c.username);
       const matchesSearch =
         !q ||
         c.name.toLowerCase().includes(q) ||
         (c.role && c.role.toLowerCase().includes(q)) ||
+        (coachUser && coachUser.toLowerCase().includes(q)) ||
         (c.email && c.email.toLowerCase().includes(q)) ||
         (c.phone && c.phone.toLowerCase().includes(q)) ||
         (c.groups && c.groups.some((g) => g.toLowerCase().includes(q)));
@@ -295,10 +308,13 @@ export default function Coaches() {
   // Abrir modal de creación
   const handleOpenCreateModal = () => {
     setEditingCoachId(null);
+    setEditingOriginalEmail("");
+    setEditingOriginalUsername("");
+    setUsernameTouched(false);
     setFormData({
       name: "",
       role: "Entrenador Principal",
-      email: "",
+      username: "",
       phone: ""
     });
     setSelectedGroups(["Selección A"]);
@@ -307,11 +323,15 @@ export default function Coaches() {
 
   // Abrir modal de edición
   const handleOpenEditModal = (coach: Coach) => {
+    const existingUsername = extractUsername(coach.email, coach.username);
     setEditingCoachId(coach.id);
+    setEditingOriginalEmail(coach.email || "");
+    setEditingOriginalUsername(existingUsername);
+    setUsernameTouched(true);
     setFormData({
       name: coach.name || "",
       role: coach.role || "Entrenador Principal",
-      email: coach.email || "",
+      username: existingUsername,
       phone: coach.phone || ""
     });
     setSelectedGroups(coach.groups && coach.groups.length > 0 ? coach.groups : ["Selección A"]);
@@ -323,27 +343,52 @@ export default function Coaches() {
     e.preventDefault();
     if (!formData.name.trim()) return;
 
+    const rawUserInput = formData.username.trim();
+    const cleanUsername = rawUserInput ? extractUsername(rawUserInput) : "";
+    if (rawUserInput && !isValidUsername(cleanUsername)) {
+      alert("El usuario debe tener mínimo 3 caracteres (solo letras, números, punto, guión o guión bajo, sin espacios).");
+      return;
+    }
+
+    // Preservar correo técnico anterior si no se cambió el usuario durante la edición
+    const resolvedAuthEmail = rawUserInput
+      ? editingCoachId && cleanUsername === editingOriginalUsername && editingOriginalEmail
+        ? editingOriginalEmail.trim().toLowerCase()
+        : usernameToAuthEmail(rawUserInput)
+      : "";
+
     setSubmitting(true);
     const dataToSave = {
       name: formData.name.trim(),
       role: formData.role.trim(),
-      email: formData.email.trim(),
+      username: cleanUsername,
+      email: resolvedAuthEmail,
       phone: formData.phone.trim(),
       groups: selectedGroups.length > 0 ? selectedGroups : ["General"]
     };
 
     let savedId = editingCoachId || "";
 
-    // Si es un nuevo entrenador con correo, crear su acceso Auth provisional de forma independiente
-    if (!editingCoachId && formData.email.trim()) {
-      const cleanCoachEmail = formData.email.trim().toLowerCase();
+    // Si tiene usuario asignado (nuevo o recién agregado), asegurar su acceso Auth provisional
+    const shouldProvisionAuth =
+      Boolean(resolvedAuthEmail) &&
+      (!editingCoachId || cleanUsername !== editingOriginalUsername || !editingOriginalEmail);
+
+    if (shouldProvisionAuth) {
+      const cleanCoachEmail = resolvedAuthEmail;
       try {
         localStorage.removeItem(`soul_password_changed_${cleanCoachEmail}`);
+        if (cleanUsername) localStorage.removeItem(`soul_password_changed_${cleanUsername}`);
         const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
         const filteredUsers = Array.isArray(localUsers)
-          ? localUsers.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanCoachEmail)
+          ? localUsers.filter(
+              (u: any) =>
+                (u.email || "").trim().toLowerCase() !== cleanCoachEmail &&
+                extractUsername(u.email, u.username) !== cleanUsername
+            )
           : [];
         filteredUsers.push({
+          username: cleanUsername,
           email: cleanCoachEmail,
           displayName: formData.name.trim(),
           role: "coach",
@@ -359,6 +404,7 @@ export default function Coaches() {
             doc(db, "users", coachUid),
             {
               uid: coachUid,
+              username: cleanUsername,
               email: cleanCoachEmail,
               displayName: formData.name.trim(),
               role: "coach",
@@ -424,29 +470,37 @@ export default function Coaches() {
 
   // Reiniciar clave provisional
   const handleResetCoachPassword = async (coach: Coach) => {
-    if (!coach.email) {
-      alert("Este miembro no tiene un correo registrado.");
+    const coachUsername = extractUsername(coach.email, coach.username);
+    const cleanCoachEmail = (coach.email || usernameToAuthEmail(coachUsername)).trim().toLowerCase();
+    if (!cleanCoachEmail && !coachUsername) {
+      alert("Este miembro no tiene un usuario de acceso registrado.");
       return;
     }
     if (
       !confirm(
-        `¿Restablecer el acceso de ${coach.name} a la contraseña provisional "Soul2026*" y exigir cambio obligatorio en su próximo ingreso?`
+        `¿Restablecer el acceso de ${coach.name} (@${coachUsername}) a la contraseña provisional "Soul2026*" y exigir cambio obligatorio en su próximo ingreso?`
       )
     )
       return;
 
-    const cleanCoachEmail = coach.email.trim().toLowerCase();
     try {
       localStorage.removeItem(`soul_password_changed_${cleanCoachEmail}`);
+      if (coachUsername) localStorage.removeItem(`soul_password_changed_${coachUsername}`);
       const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
       delete customPasswords[cleanCoachEmail];
+      if (coachUsername) delete customPasswords[coachUsername];
       localStorage.setItem("soul_user_passwords", JSON.stringify(customPasswords));
 
       const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
       const filteredUsers = Array.isArray(localUsers)
-        ? localUsers.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanCoachEmail)
+        ? localUsers.filter(
+            (u: any) =>
+              (u.email || "").trim().toLowerCase() !== cleanCoachEmail &&
+              extractUsername(u.email, u.username) !== coachUsername
+          )
         : [];
       filteredUsers.push({
+        username: coachUsername,
         email: cleanCoachEmail,
         displayName: coach.name,
         role: "coach",
@@ -464,6 +518,7 @@ export default function Coaches() {
             setDoc(
               doc(db, "users", d.id),
               {
+                username: coachUsername,
                 mustChangePassword: true,
                 updatedAt: serverTimestamp()
               },
@@ -471,11 +526,12 @@ export default function Coaches() {
             )
           )
         );
-        alert(`Se configuró cambio obligatorio de contraseña para ${coach.name}.`);
+        alert(`Se configuró cambio obligatorio de contraseña para ${coach.name} (@${coachUsername}).`);
       } else {
         await setDoc(
           doc(db, "users", cleanCoachEmail.replace(/[^a-zA-Z0-9]/g, "_")),
           {
+            username: coachUsername,
             email: cleanCoachEmail,
             displayName: coach.name,
             role: "coach",
@@ -485,12 +541,12 @@ export default function Coaches() {
           { merge: true }
         );
         alert(
-          `Se configuró cambio obligatorio de contraseña para ${coach.name} en su próximo ingreso.`
+          `Se configuró cambio obligatorio de contraseña para ${coach.name} (@${coachUsername}) en su próximo ingreso.`
         );
       }
     } catch (err: any) {
       console.error(err);
-      alert("Se exigirá cambio de contraseña en el próximo ingreso local de este usuario.");
+      alert(`Se exigirá cambio de contraseña en el próximo ingreso de @${coachUsername}.`);
     }
   };
 
@@ -524,7 +580,7 @@ export default function Coaches() {
       "Cargo / Rol",
       "Tipo",
       "Teléfono",
-      "Correo Electrónico",
+      "Usuario de Acceso",
       "Grupos Asignados",
       "Total Alumnos a Cargo"
     ];
@@ -538,13 +594,14 @@ export default function Coaches() {
         : "Profesor Titular";
       const alumnosCount = getCoachAthletesCount(c.groups);
       const gruposStr = (c.groups || []).join(" - ");
+      const coachUser = extractUsername(c.email, c.username);
 
       return [
         `"${c.name || ""}"`,
         `"${c.role || ""}"`,
         `"${tipo}"`,
         `"${c.phone || ""}"`,
-        `"${c.email || ""}"`,
+        `"${coachUser ? `@${coachUser}` : ""}"`,
         `"${gruposStr}"`,
         alumnosCount
       ];
@@ -725,7 +782,7 @@ export default function Coaches() {
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por nombre, correo, teléfono o grupo..."
+            placeholder="Buscar por nombre, usuario, teléfono o grupo..."
             className="pl-9 pr-9 text-xs sm:text-sm h-10"
           />
           {searchQuery && (
@@ -821,14 +878,26 @@ export default function Coaches() {
                     </Button>
                   </div>
 
-                  {/* Bloque de contacto y alumnos */}
+                  {/* Bloque de usuario, contacto y alumnos */}
                   <div className="agy-surface-subtle p-3.5 space-y-2.5 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Mail className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      <span className="text-slate-600 dark:text-zinc-300 truncate" title={coach.email || "Sin correo"}>
-                        {coach.email || "Sin correo registrado"}
-                      </span>
-                    </div>
+                    {(() => {
+                      const coachUser = extractUsername(coach.email, coach.username);
+                      return (
+                        <div className="flex items-center gap-2 min-w-0">
+                          <AtSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span
+                            className={`truncate font-mono ${
+                              coachUser
+                                ? "text-indigo-700 dark:text-indigo-300 font-semibold"
+                                : "text-slate-400 dark:text-zinc-500"
+                            }`}
+                            title={coachUser ? `Usuario de acceso: ${coachUser}` : "Sin usuario asignado"}
+                          >
+                            {coachUser || "Sin usuario registrado"}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {coach.phone ? (
                       <a
@@ -898,7 +967,7 @@ export default function Coaches() {
                     <span>Editar</span>
                   </Button>
 
-                  {coach.email && (
+                  {(coach.username || coach.email) && (
                     <Button
                       type="button"
                       variant="secondary"
@@ -945,7 +1014,14 @@ export default function Coaches() {
                   required
                   placeholder="Ej: David Morales"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      name: nextName,
+                      username: !editingCoachId && !usernameTouched ? suggestUsernameFromName(nextName) : prev.username
+                    }));
+                  }}
                 />
               </div>
 
@@ -976,13 +1052,33 @@ export default function Coaches() {
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Correo Electrónico</label>
-                <Input
-                  type="email"
-                  placeholder="profesor@soul.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                />
+                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Usuario de Acceso (Login)
+                </label>
+                <div className="relative">
+                  <AtSign className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                  <Input
+                    type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="ej: david.morales"
+                    value={formData.username}
+                    onChange={(e) => {
+                      setUsernameTouched(true);
+                      const cleaned = e.target.value.replace(/^@+/, "").replace(/\s+/g, ".").toLowerCase();
+                      setFormData({ ...formData, username: cleaned });
+                    }}
+                    className="pl-8 font-mono"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                  Ingresará al panel con{" "}
+                  <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                    @{normalizeUsername(formData.username) || "usuario"}
+                  </span>{" "}
+                  y clave provisional <span className="font-mono font-semibold">Soul2026*</span>.
+                </p>
               </div>
 
               {/* Selector de Grupos */}
