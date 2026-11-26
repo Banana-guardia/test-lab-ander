@@ -13,6 +13,7 @@ import {
   onSnapshot, 
   setDoc, 
   addDoc,
+  updateDoc,
   doc, 
   getDoc,
   deleteDoc,
@@ -61,13 +62,17 @@ interface StudentAttendance {
   name: string;
   group: string;
   status: "present" | "absent" | "excused" | "none";
+  isCourtesy?: boolean;
+  courtesyId?: string;
+  courtesyNivel?: string;
+  courtesyPhone?: string;
 }
 
 interface AttendanceSession {
   id: string;
   date: string;
   group: string;
-  records: Array<{ id: string; name: string; status: "present" | "absent" | "excused" | "none" }>;
+  records: Array<{ id: string; name: string; status: "present" | "absent" | "excused" | "none"; isCourtesy?: boolean }>;
   totalPresentes: number;
   totalAusentes: number;
   totalJustificados: number;
@@ -121,6 +126,8 @@ export default function Attendance() {
   const [fsGroups, setFsGroups] = useState<any[]>([]);
   const [fsCoaches, setFsCoaches] = useState<any[]>([]);
   const [fsAthletes, setFsAthletes] = useState<any[]>([]);
+  const [courtesyRecords, setCourtesyRecords] = useState<any[]>([]);
+  const [courtesyCompletedCount, setCourtesyCompletedCount] = useState<number>(0);
   const [hasInitializedCoachGroup, setHasInitializedCoachGroup] = useState<boolean>(!!initialQueryGroup);
 
   const DEFAULT_CLASS_DURATION_HOURS = 1.5;
@@ -347,13 +354,53 @@ export default function Attendance() {
     window.addEventListener("soul-inventory-updated", onLocalInv);
     window.addEventListener("storage", onLocalInv);
 
+    // Suscripción a Clases de Cortesía asignadas a grupos (Firestore + LocalStorage)
+    let rawFsCortesias: any[] = [];
+    const syncCortesias = () => {
+      let localList: any[] = [];
+      try {
+        localList = JSON.parse(localStorage.getItem("soul_local_clases_cortesia") || "[]");
+      } catch {}
+      const byId = new Map<string, any>();
+      localList.forEach((c) => {
+        if (c && c.id) byId.set(c.id, c);
+      });
+      rawFsCortesias.forEach((c) => {
+        if (c && c.id) byId.set(c.id, { ...(byId.get(c.id) || {}), ...c });
+      });
+      setCourtesyRecords(Array.from(byId.values()));
+    };
+    syncCortesias();
+
+    const unsubCortesias = onSnapshot(
+      collection(db, "clases_cortesia"),
+      (snapshot) => {
+        rawFsCortesias = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        syncCortesias();
+      },
+      () => syncCortesias()
+    );
+
+    let bcCortesia: BroadcastChannel | null = null;
+    try {
+      bcCortesia = new BroadcastChannel("soul-clases-cortesia");
+      bcCortesia.onmessage = () => syncCortesias();
+    } catch {}
+
+    window.addEventListener("soul-cortesias-updated", syncCortesias);
+    window.addEventListener("storage", syncCortesias);
+
     return () => {
       unsubGroups();
       unsubCoaches();
       unsubAthletes();
       unsubInventory();
+      unsubCortesias();
+      if (bcCortesia) bcCortesia.close();
       window.removeEventListener("soul-inventory-updated", onLocalInv);
+      window.removeEventListener("soul-cortesias-updated", syncCortesias);
       window.removeEventListener("storage", onLocalInv);
+      window.removeEventListener("storage", syncCortesias);
     };
   }, []);
 
@@ -403,14 +450,41 @@ export default function Attendance() {
     setSaveSuccess(false);
 
     const loadGroupAttendance = async () => {
+      const normalizedSelectedGroup = selectedGroup.trim().toLowerCase();
+
       const groupAthletes: StudentAttendance[] = allAthletes
-        .filter((a) => (a.group || "").trim().toLowerCase() === selectedGroup.trim().toLowerCase())
+        .filter((a) => (a.group || "").trim().toLowerCase() === normalizedSelectedGroup)
         .map((a) => ({
           id: a.id,
           name: a.name,
           group: a.group || selectedGroup,
           status: "none" as const
         }));
+
+      // Incluir invitados de Clase de Cortesía asignados a este grupo
+      const assignedCourtesyStudents: StudentAttendance[] = courtesyRecords
+        .filter((c) => {
+          const assigned = String(c.assignedGroup || "").trim().toLowerCase();
+          if (!assigned || assigned !== normalizedSelectedGroup) return false;
+          const isTakenToday = c.claseTomadaFecha === selectedDate;
+          const isPendingClass = c.estado !== "Asistió" && c.estado !== "No asistió";
+          return isPendingClass || isTakenToday;
+        })
+        .map((c) => ({
+          id: `cortesia_${c.id}`,
+          name: c.nombre || "Invitado Cortesía",
+          group: selectedGroup,
+          status:
+            c.claseTomadaFecha === selectedDate && c.estado === "Asistió"
+              ? ("present" as const)
+              : ("none" as const),
+          isCourtesy: true,
+          courtesyId: c.id,
+          courtesyNivel: c.nivel || "",
+          courtesyPhone: c.telefono || ""
+        }));
+
+      const combinedRoster: StudentAttendance[] = [...assignedCourtesyStudents, ...groupAthletes];
 
       const attendanceDocId = `${selectedDate}_${selectedGroup.replace(/\s+/g, "_")}`;
       let recordsMap: Record<string, "present" | "absent" | "excused" | "none"> | null = null;
@@ -450,13 +524,13 @@ export default function Attendance() {
 
       if (recordsMap) {
         setStudents(
-          groupAthletes.map((s) => ({
+          combinedRoster.map((s) => ({
             ...s,
-            status: recordsMap![s.id] || "none"
+            status: recordsMap![s.id] || s.status || "none"
           }))
         );
       } else {
-        setStudents(groupAthletes);
+        setStudents(combinedRoster);
       }
       setLoadingTake(false);
     };
@@ -466,7 +540,7 @@ export default function Attendance() {
     return () => {
       isMounted = false;
     };
-  }, [selectedGroup, selectedDate, allAthletes]);
+  }, [selectedGroup, selectedDate, allAthletes, courtesyRecords]);
 
   // 4. Cargar Histórico de Listas de Asistencia (Firestore + LocalStorage)
   useEffect(() => {
@@ -579,7 +653,8 @@ export default function Attendance() {
         records: students.map((s) => ({
           id: s.id,
           name: s.name,
-          status: s.status
+          status: s.status,
+          ...(s.isCourtesy ? { isCourtesy: true } : {})
         })),
         totalPresentes,
         totalAusentes,
@@ -665,8 +740,71 @@ export default function Attendance() {
         }
       } catch {}
 
+      // 3. Sincronizar estado de Clases de Cortesía que asistieron o faltaron en esta clase
+      const courtesyStudentsInList = students.filter((s) => s.isCourtesy && s.courtesyId);
+      let completedCourtesyThisSave = 0;
+
+      if (courtesyStudentsInList.length > 0) {
+        const coachDisplay = user?.displayName || user?.email?.split("@")[0] || "Profesor SOUL";
+        let localCortesias: any[] = [];
+        try {
+          localCortesias = JSON.parse(localStorage.getItem("soul_local_clases_cortesia") || "[]");
+        } catch {}
+
+        for (const cs of courtesyStudentsInList) {
+          if (cs.status !== "present" && cs.status !== "absent") continue;
+          const nextEstado = cs.status === "present" ? "Asistió" : "No asistió";
+          if (cs.status === "present") completedCourtesyThisSave++;
+
+          const courtesyUpdate = {
+            estado: nextEstado,
+            claseTomadaFecha: lockedDate,
+            claseTomadaHora: lockedStartTime,
+            claseTomadaGrupo: selectedGroup,
+            claseTomadaCoach: coachDisplay,
+            ...(cs.status === "present" ? { pendienteEnvioInscripcion: true } : {})
+          };
+
+          if (cs.courtesyId && !cs.courtesyId.startsWith("cortesia-")) {
+            try {
+              await updateDoc(doc(db, "clases_cortesia", cs.courtesyId), {
+                ...courtesyUpdate,
+                fecha_actualizacion: serverTimestamp()
+              });
+            } catch {}
+          }
+
+          let foundLocal = false;
+          localCortesias = localCortesias.map((item) => {
+            if (item?.id === cs.courtesyId) {
+              foundLocal = true;
+              return { ...item, ...courtesyUpdate };
+            }
+            return item;
+          });
+          if (!foundLocal && cs.courtesyId) {
+            const orig = courtesyRecords.find((r) => r.id === cs.courtesyId);
+            if (orig) {
+              localCortesias.unshift({ ...orig, ...courtesyUpdate });
+            }
+          }
+        }
+
+        try {
+          localStorage.setItem("soul_local_clases_cortesia", JSON.stringify(localCortesias));
+          window.dispatchEvent(new Event("soul-cortesias-updated"));
+          const bc = new BroadcastChannel("soul-clases-cortesia");
+          bc.postMessage({ type: "updated-cortesia" });
+          bc.close();
+        } catch {}
+      }
+
+      setCourtesyCompletedCount(completedCourtesyThisSave);
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 5000);
+      setTimeout(() => {
+        setSaveSuccess(false);
+        setCourtesyCompletedCount(0);
+      }, 8000);
     } finally {
       setSaving(false);
     }
@@ -1411,6 +1549,11 @@ export default function Attendance() {
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tabular-nums">
                     <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span>Deportistas ({students.length})</span>
+                    {students.some((s) => s.isCourtesy) && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+                        {students.filter((s) => s.isCourtesy).length} cortesía
+                      </span>
+                    )}
                   </h3>
                   <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                     {formatDisplayDate(selectedDate)}
@@ -1432,18 +1575,29 @@ export default function Attendance() {
                     {students.map((student) => (
                       <div
                         key={student.id}
-                        className="p-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 dark:hover:bg-zinc-800/30 transition-colors"
+                        className={`p-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                          student.isCourtesy
+                            ? "bg-amber-50/40 dark:bg-amber-500/5 hover:bg-amber-50/70 dark:hover:bg-amber-500/10"
+                            : "hover:bg-slate-50/80 dark:hover:bg-zinc-800/30"
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <Avatar className="h-10 w-10 border border-slate-200 dark:border-zinc-700 shrink-0">
-                            <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold text-xs">
+                          <Avatar className={`h-10 w-10 border shrink-0 ${student.isCourtesy ? "border-amber-400 dark:border-amber-500/60" : "border-slate-200 dark:border-zinc-700"}`}>
+                            <AvatarFallback className={student.isCourtesy ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-xs" : "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold text-xs"}>
                               {student.name.split(" ").map((n) => n[0]).join("").slice(0, 3)}
                             </AvatarFallback>
                           </Avatar>
                           <div className="min-w-0 flex-1">
-                            <p className="font-bold text-slate-900 dark:text-zinc-100 text-sm sm:text-base truncate">
-                              {student.name}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-bold text-slate-900 dark:text-zinc-100 text-sm sm:text-base truncate">
+                                {student.name}
+                              </p>
+                              {student.isCourtesy && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 shrink-0">
+                                  Clase de Cortesía{student.courtesyNivel ? ` • ${student.courtesyNivel}` : ""}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs mt-0.5">
                               {student.status === "present" && (
                                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Presente en cancha</span>
@@ -1510,9 +1664,17 @@ export default function Attendance() {
               {/* BOTÓN GUARDAR */}
               <div className="agy-card p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
                 {saveSuccess ? (
-                  <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 rounded-lg w-full sm:w-auto">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 rounded-lg w-full sm:w-auto">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>¡Asistencia guardada!</span>
+                    {courtesyCompletedCount > 0 && (
+                      <Link
+                        to="/courtesy-classes?tab=bot"
+                        className="underline font-bold text-indigo-700 dark:text-indigo-300 ml-1"
+                      >
+                        • {courtesyCompletedCount} cortesía(s) lista(s) para enviar inscripción por Bot WhatsApp →
+                      </Link>
+                    )}
                   </div>
                 ) : (
                   <p className="text-xs text-slate-500 dark:text-zinc-400 text-center sm:text-left tabular-nums">

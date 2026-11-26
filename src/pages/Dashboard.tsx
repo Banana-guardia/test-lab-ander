@@ -130,7 +130,19 @@ export default function Dashboard() {
         if (!s || !s.id) return;
         map.set(s.id, { ...(map.get(s.id) || {}), ...s });
       });
-      const all = Array.from(map.values());
+      const isCourtesy = (s: any) => {
+        const obj = String(s?.objetivo || "").toLowerCase();
+        const plan = String(s?.plan || "").toLowerCase();
+        const orig = String(s?.origen || "").toLowerCase();
+        return (
+          obj.includes("cortesía") ||
+          obj.includes("cortesia") ||
+          plan.includes("cortesía") ||
+          plan.includes("cortesia") ||
+          orig === "landing_estilosoul"
+        );
+      };
+      const all = Array.from(map.values()).filter((s) => !isCourtesy(s));
       setNewRequestsCount(all.filter((s) => s.estado === "Nueva Solicitud").length);
       setRecentSolicitudes(all.slice(0, 4));
     };
@@ -341,21 +353,29 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
-                    Solicitudes Recientes del Portal Web
+                    Nuevas Inscripciones Recientes
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Prospectos interesados en clases de cortesía o inscripción directa
+                    Fichas formales de ingreso al club (las clases de cortesía se gestionan aparte)
                   </p>
                 </div>
               </div>
 
-              <Link
-                to="/prospects"
-                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-              >
-                <span>Ver todas</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex items-center gap-3">
+                <Link
+                  to="/courtesy-classes"
+                  className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
+                >
+                  <span>Cortesías</span>
+                </Link>
+                <Link
+                  to="/prospects"
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+                >
+                  <span>Ver todas</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             </div>
 
             {recentSolicitudes.length === 0 ? (

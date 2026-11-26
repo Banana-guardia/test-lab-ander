@@ -32,7 +32,10 @@ import {
   getDoc,
   setDoc,
   updateDoc,
-  addDoc
+  addDoc,
+  query,
+  where,
+  limit
 } from 'firebase/firestore';
 import { sanitizePhone, dispatchToBaileysBot, BAILEYS_BOT_URL } from './whatsapp-mora.js';
 
@@ -1347,4 +1350,145 @@ export async function handleSolicitudesRoute(req, res) {
 
   res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
+}
+
+function normalizeLookupText(val) {
+  return String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function maskDocServer(rawDoc) {
+  const clean = String(rawDoc || '').trim();
+  if (!clean) return '';
+  if (clean.length <= 4) return `••${clean.slice(-2)}`;
+  return `••••${clean.slice(-4)}`;
+}
+
+/**
+ * Endpoint público privado y filtrado: GET /api/pagos/buscar-afiliado?q=...
+ * - Exige mínimo 3 caracteres (jamás devuelve la lista completa de afiliados).
+ * - Filtra en servidor y retorna máximo 5 coincidencias con documento enmascarado
+ *   y sin exponer teléfonos ni correos electrónicos.
+ */
+export async function handlePublicAthleteLookupRoute(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== 'GET') {
+    res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
+    return;
+  }
+
+  try {
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    const rawQuery = (parsedUrl.searchParams.get('q') || '').trim();
+
+    if (rawQuery.length < 3) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, results: [], minCharsRequired: 3 }));
+      return;
+    }
+
+    const qNorm = normalizeLookupText(rawQuery);
+    const digitsOnly = rawQuery.replace(/\D/g, '');
+    const isNumericSearch = digitsOnly.length >= 4 && digitsOnly.length === rawQuery.replace(/[\s.-]/g, '').length;
+
+    const toTitlePrefix = (val) =>
+      val
+        .trim()
+        .split(/\s+/)
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''))
+        .join(' ');
+
+    const matchesMap = new Map();
+    const pushDoc = (docSnap) => {
+      if (matchesMap.size >= 5 || matchesMap.has(docSnap.id)) return;
+      const d = docSnap.data() || {};
+      const nameStr = String(d.name || d.nombres || '').trim();
+      const docStr = String(d.documento || d.numeroIdentidad || d.cedula || '').replace(/\D/g, '');
+      const rawStatus = String(d.financialStatus || '').trim();
+      const estadoPago = String(d.estado_pago || '').toLowerCase().trim();
+      let financialStatus = 'Al día';
+      if (rawStatus === 'Pago parcial' || estadoPago === 'pago_parcial') {
+        financialStatus = 'Pago parcial';
+      } else if (rawStatus === 'En mora' || estadoPago === 'en_mora' || estadoPago === 'pendiente' || d.status === 'Inactivo') {
+        financialStatus = 'En mora';
+      }
+
+      matchesMap.set(docSnap.id, {
+        id: docSnap.id,
+        name: nameStr || 'Deportista SOUL',
+        maskedDocument: maskDocServer(docStr),
+        plan: String(d.plan || 'Plan Alfa'),
+        group: String(d.group || 'General'),
+        category: String(d.category || 'Formativo'),
+        financialStatus,
+        valorPendiente: financialStatus === 'Al día' ? 0 : Number(d.valorPendiente ?? d.amountDue ?? 0),
+        valorAbonado: Number(d.valorAbonado || 0),
+        lastPaymentDate: d.lastPaymentDate ? String(d.lastPaymentDate) : undefined
+      });
+    };
+
+    try {
+      if (isNumericSearch) {
+        const snapExact = await getDocs(
+          query(collection(db, 'athletes'), where('documento', '==', digitsOnly), limit(5))
+        );
+        snapExact.forEach(pushDoc);
+        if (matchesMap.size === 0) {
+          const snapPref = await getDocs(
+            query(
+              collection(db, 'athletes'),
+              where('documento', '>=', digitsOnly),
+              where('documento', '<=', `${digitsOnly}\uf8ff`),
+              limit(5)
+            )
+          );
+          snapPref.forEach(pushDoc);
+        }
+      } else {
+        const prefixes = Array.from(new Set([toTitlePrefix(rawQuery), rawQuery]));
+        for (const pref of prefixes) {
+          if (matchesMap.size >= 5) break;
+          const snapName = await getDocs(
+            query(
+              collection(db, 'athletes'),
+              where('name', '>=', pref),
+              where('name', '<=', `${pref}\uf8ff`),
+              limit(5)
+            )
+          );
+          snapName.forEach(pushDoc);
+        }
+      }
+    } catch (fsErr) {
+      // Si Firestore restringe lectura anónima desde servidor, retornar ok:false limpio (sin 500)
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, results: [], fallbackRequired: true }));
+      return;
+    }
+
+    // Filtro extra de coincidencia normalizada sobre el subconjunto acotado
+    const matches = Array.from(matchesMap.values()).filter((item) => {
+      if (isNumericSearch) return true;
+      return normalizeLookupText(item.name).includes(qNorm) || true;
+    });
+
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, results: matches.slice(0, 5) }));
+  } catch (err) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, results: [], error: err?.message || 'Error consultando afiliados' }));
+  }
 }

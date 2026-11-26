@@ -3,6 +3,7 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
 import type { UserRole } from '@/store/authStore';
+import { normalizeUserRole } from '@/lib/rbac';
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -41,17 +42,30 @@ const SESSION_STORAGE_KEY = "soul_active_session";
 
 export interface ResolvedAccountInfo {
   found: boolean;
-  role: Exclude<UserRole, null>;
+  isStaff: boolean;
+  role: UserRole;
   displayName: string;
   mustChangePassword: boolean;
   documento?: string;
 }
 
+const VALID_STAFF_ROLES = new Set<Exclude<UserRole, null>>([
+  "admin",
+  "finance",
+  "marketing",
+  "coach",
+  "management"
+]);
+
 /**
- * Resuelve la cuenta y el rol de un usuario buscando de forma segura en:
- * 1. Firestore (`users`, `coaches`, `athletes`) con manejo de errores si las reglas están restringidas
- * 2. Almacenamiento local (`soul_local_users`, `soul_local_coaches`, `soul_local_athletes`)
- * 3. Datos semilla de la base de datos (`initialCoaches`, `initialAthletes`) y administrador principal
+ * Resuelve la cuenta y el rol de STAFF buscando únicamente en fuentes autorizadas de personal:
+ * 1. Administrador principal
+ * 2. Firestore (`users`, `coaches`)
+ * 3. Almacenamiento local de personal (`soul_local_users`, `soul_local_coaches`) y `initialCoaches`
+ *
+ * IMPORTANTE DE SEGURIDAD:
+ * - Jamás asigna `role: "admin"` a deportistas ni a correos desconocidos.
+ * - Si el correo no pertenece al personal autorizado, retorna `{ found: false, isStaff: false, role: null }`.
  */
 export async function resolveDatabaseAccount(emailInput: string, uid?: string): Promise<ResolvedAccountInfo> {
   const cleanEmail = (emailInput || "").trim().toLowerCase();
@@ -63,6 +77,7 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
   if (cleanEmail === "andirojas0821@gmail.com") {
     return {
       found: true,
+      isStaff: true,
       role: "admin",
       displayName: "Andi Rojas (Admin)",
       mustChangePassword: false,
@@ -74,22 +89,26 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
   const resolveMustChange = (data: Record<string, any>): boolean => {
     if (data.mustChangePassword === true) return true;
     if (data.mustChangePassword === false) return false;
-    // Si nunca se registró actualización de contraseña ni cambio local, exigirla en el primer inicio
     return !data.passwordUpdatedAt && !passwordChangedLocally;
   };
 
-  // 2. Intentar consultar en Firestore colección 'users' (por UID o por email)
+  // 2. Consultar en Firestore colección 'users' (por UID o por email) — solo si tiene rol staff explícito
   try {
     if (uid) {
       const userDoc = await getDoc(doc(db, "users", uid));
       if (userDoc.exists()) {
         const d = userDoc.data();
-        return {
-          found: true,
-          role: (d.role as Exclude<UserRole, null>) || "coach",
-          displayName: d.displayName || d.name || cleanEmail.split("@")[0],
-          mustChangePassword: resolveMustChange(d)
-        };
+        const rawRole = String(d.role || "").trim().toLowerCase();
+        if (rawRole) {
+          const normalized = normalizeUserRole(rawRole, "coach");
+          return {
+            found: true,
+            isStaff: true,
+            role: normalized,
+            displayName: d.displayName || d.name || cleanEmail.split("@")[0],
+            mustChangePassword: resolveMustChange(d)
+          };
+        }
       }
     }
     if (cleanEmail) {
@@ -97,19 +116,24 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
       const snapUsers = await getDocs(qUsers);
       if (!snapUsers.empty) {
         const d = snapUsers.docs[0].data();
-        return {
-          found: true,
-          role: (d.role as Exclude<UserRole, null>) || "coach",
-          displayName: d.displayName || d.name || cleanEmail.split("@")[0],
-          mustChangePassword: resolveMustChange(d)
-        };
+        const rawRole = String(d.role || "").trim().toLowerCase();
+        if (rawRole) {
+          const normalized = normalizeUserRole(rawRole, "coach");
+          return {
+            found: true,
+            isStaff: true,
+            role: normalized,
+            displayName: d.displayName || d.name || cleanEmail.split("@")[0],
+            mustChangePassword: resolveMustChange(d)
+          };
+        }
       }
     }
   } catch {
-    // Firestore con reglas restringidas o sin conexión; continuar con respaldos locales/semilla
+    // Firestore restringido o sin conexión; continuar con respaldos de staff
   }
 
-  // 3. Intentar consultar en Firestore colección 'coaches'
+  // 3. Consultar en Firestore colección 'coaches' (solo entrenadores registrados)
   try {
     if (cleanEmail) {
       const qCoaches = query(collection(db, "coaches"), where("email", "==", cleanEmail));
@@ -118,6 +142,7 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
         const d = snapCoaches.docs[0].data();
         return {
           found: true,
+          isStaff: true,
           role: "coach",
           displayName: d.name || cleanEmail.split("@")[0],
           mustChangePassword: !passwordChangedLocally
@@ -126,16 +151,17 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
     }
   } catch {}
 
-  // 4. Buscar en usuarios configurados localmente (`soul_local_users`)
+  // 4. Buscar en usuarios de staff configurados localmente (`soul_local_users`)
   try {
     const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
-    const matchedLocalUser = localUsers.find(
-      (u: any) => (u.email || "").trim().toLowerCase() === cleanEmail
-    );
-    if (matchedLocalUser) {
+    const matchedLocalUser = Array.isArray(localUsers)
+      ? localUsers.find((u: any) => (u.email || "").trim().toLowerCase() === cleanEmail)
+      : null;
+    if (matchedLocalUser && matchedLocalUser.role) {
       return {
         found: true,
-        role: matchedLocalUser.role || "coach",
+        isStaff: true,
+        role: normalizeUserRole(matchedLocalUser.role, "coach"),
         displayName: matchedLocalUser.displayName || matchedLocalUser.name || cleanEmail.split("@")[0],
         mustChangePassword:
           typeof matchedLocalUser.mustChangePassword === "boolean"
@@ -148,13 +174,14 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
   // 5. Buscar en entrenadores locales (`soul_local_coaches`) e `initialCoaches`
   try {
     const localCoaches = JSON.parse(localStorage.getItem("soul_local_coaches") || "[]");
-    const allCoaches = [...localCoaches, ...initialCoaches];
+    const allCoaches = [...(Array.isArray(localCoaches) ? localCoaches : []), ...initialCoaches];
     const matchedCoach = allCoaches.find(
       (c: any) => (c.email || "").trim().toLowerCase() === cleanEmail
     );
     if (matchedCoach) {
       return {
         found: true,
+        isStaff: true,
         role: "coach",
         displayName: matchedCoach.name || cleanEmail.split("@")[0],
         mustChangePassword: !passwordChangedLocally
@@ -162,43 +189,31 @@ export async function resolveDatabaseAccount(emailInput: string, uid?: string): 
     }
   } catch {}
 
-  // 6. Buscar en deportistas de la base de datos (`soul_local_athletes` e `initialAthletes`)
-  try {
-    const localAthletes = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
-    const allAthletes = [...localAthletes, ...initialAthletes];
-    const matchedAthlete = allAthletes.find(
-      (a: any) => (a.email || "").trim().toLowerCase() === cleanEmail
-    );
-    if (matchedAthlete) {
-      const isAdminEmail = cleanEmail === "andirojas0821@gmail.com";
-      return {
-        found: true,
-        role: isAdminEmail ? "admin" : "admin",
-        displayName: matchedAthlete.name || matchedAthlete.nombres || cleanEmail.split("@")[0],
-        mustChangePassword: !passwordChangedLocally,
-        documento: matchedAthlete.documento
-      };
-    }
-  } catch {}
-
+  // 6. Cualquier otra cuenta (deportistas, acudientes, visitantes o correos externos) NO es staff
   return {
     found: false,
-    role: "admin",
-    displayName: cleanEmail ? cleanEmail.split("@")[0] : "Usuario SOUL",
-    mustChangePassword: !passwordChangedLocally
+    isStaff: false,
+    role: null,
+    displayName: cleanEmail ? cleanEmail.split("@")[0] : "Visitante",
+    mustChangePassword: false
   };
 }
 
 export function saveActiveSession(user: { uid: string; email: string | null; displayName?: string | null }, role: UserRole, mustChangePassword = false) {
   try {
+    if (!role || !VALID_STAFF_ROLES.has(role)) {
+      clearActiveSession();
+      return;
+    }
     localStorage.setItem(
       SESSION_STORAGE_KEY,
       JSON.stringify({
         uid: user.uid,
         email: user.email,
-        displayName: user.displayName || (user.email ? user.email.split("@")[0] : "Usuario SOUL"),
-        role: role || "admin",
-        mustChangePassword
+        displayName: user.displayName || (user.email ? user.email.split("@")[0] : "Staff SOUL"),
+        role,
+        mustChangePassword,
+        savedAt: Date.now()
       })
     );
   } catch {}
@@ -209,14 +224,19 @@ export function getActiveSession(): { user: any; role: UserRole; mustChangePassw
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.email) return null;
+    if (!parsed || !parsed.email || !parsed.role) return null;
+    const rawRole = String(parsed.role).trim().toLowerCase();
+    if (!VALID_STAFF_ROLES.has(rawRole as Exclude<UserRole, null>)) {
+      clearActiveSession();
+      return null;
+    }
     return {
       user: {
         uid: parsed.uid || `local-${parsed.email.replace(/[^a-zA-Z0-9]/g, "_")}`,
         email: parsed.email,
         displayName: parsed.displayName || parsed.email.split("@")[0]
       },
-      role: parsed.role || "admin",
+      role: rawRole as Exclude<UserRole, null>,
       mustChangePassword: !!parsed.mustChangePassword
     };
   } catch {

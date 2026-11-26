@@ -57,6 +57,34 @@
 
     --ring: 239 84% 67%;
     --radius: 0.75rem;
+
+    /* =====================================================================
+       VARIABLES DINÁMICAS DEL MOTOR DE TEMAS PÚBLICO (ThemeProvider)
+       ===================================================================== */
+    --color-primary: #5B1894;
+    --color-primary-rgb: 91 24 148;
+    --color-secondary: #181622;
+    --color-secondary-rgb: 24 22 34;
+    --color-accent: #E5C158;
+    --color-accent-rgb: 229 193 88;
+    --color-background: #09060F;
+    --color-background-rgb: 9 6 15;
+    --color-surface: #15121F;
+    --color-surface-rgb: 21 18 31;
+    --color-text-primary: #FFFFFF;
+    --color-text-primary-rgb: 255 255 255;
+    --color-text-secondary: #D4D4D8;
+    --color-text-secondary-rgb: 212 212 216;
+    --color-on-accent: #140C02;
+    --color-on-primary: #FFFFFF;
+    --font-heading: 'Barlow Condensed', 'Oswald', 'Arial Narrow', Impact, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-size-scale: 1;
+  }
+
+  /* Escala tipográfica segura aplicada únicamente en las vistas públicas con tema activo */
+  html[data-site-themed="true"] {
+    font-size: calc(16px * var(--font-size-scale, 1));
   }
 
   .dark {
@@ -153,4 +181,253 @@
   .font-imperio {
     font-family: 'Cinzel', Georgia, 'Times New Roman', serif;
   }
+
+  .font-landing {
+    font-family: var(--font-body, 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  }
+
+  .font-estilosoul {
+    font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 700;
+    letter-spacing: 0.015em;
+    text-transform: none;
+  }
+
+  /* Sistema Visual Deportivo — Conectado dinámicamente a las variables del ThemeProvider */
+  .font-sport {
+    font-family: var(--font-heading, 'Barlow Condensed', 'Oswald', 'Arial Narrow', Impact, sans-serif);
+  }
+
+  .sport-cut {
+    clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  }
+
+  .sport-cut-sm {
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  }
+
+  .sport-stripes {
+    background-image: repeating-linear-gradient(
+      -55deg,
+      #8A0F24 0px,
+      #8A0F24 10px,
+      #140B0D 10px,
+      #140B0D 20px
+    );
+  }
+
+  .sport-card-shadow {
+    box-shadow: 6px 6px 0px #140B0D;
+  }
+
+  .sport-card-shadow-red {
+    box-shadow: 7px 7px 0px #8A0F24;
+  }
+
+  .sport-btn-shadow {
+    box-shadow: 4px 4px 0px #140B0D;
+    transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
+
+  .sport-btn-shadow:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px #140B0D;
+  }
+
+  .sport-btn-shadow:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px #140B0D;
+  }
+
+  /* Atmósfera Dinámica — Grano fino, Bokeh y Variantes Píldora conectadas a :root */
+  .soul-grain-overlay {
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.32'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 180px 180px;
+  }
+
+  .soul-gold-gradient {
+    background-image: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--color-accent) 78%, #000000) 0%,
+      color-mix(in srgb, var(--color-accent) 84%, #ffffff) 46%,
+      var(--color-accent) 72%,
+      color-mix(in srgb, var(--color-accent) 74%, #ffffff) 100%
+    );
+    color: var(--color-on-accent);
+  }
+
+  .soul-gold-gradient:hover {
+    background-image: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--color-accent) 86%, #000000) 0%,
+      color-mix(in srgb, var(--color-accent) 72%, #ffffff) 46%,
+      color-mix(in srgb, var(--color-accent) 92%, #ffffff) 72%,
+      color-mix(in srgb, var(--color-accent) 65%, #ffffff) 100%
+    );
+  }
+
+  .soul-pill-purple {
+    background-image: linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--color-primary) 58%, #000000) 0%,
+      var(--color-primary) 50%,
+      color-mix(in srgb, var(--color-primary) 72%, #000000) 100%
+    );
+    color: var(--color-on-primary);
+  }
+
+  .soul-pill-black {
+    background-image: linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--color-secondary) 82%, #000000) 0%,
+      var(--color-surface) 52%,
+      var(--color-secondary) 100%
+    );
+    color: var(--color-text-primary);
+  }
+
+  .soul-pill-gold {
+    background-image: linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--color-accent) 80%, #000000) 0%,
+      color-mix(in srgb, var(--color-accent) 88%, #ffffff) 48%,
+      var(--color-accent) 100%
+    );
+    color: var(--color-on-accent);
+  }
+}
+
+/* Animaciones fluidas y acabados temáticos de alta gama (Navidad, Halloween, Año Nuevo) */
+@keyframes soul-snowfall {
+  0% {
+    transform: translate3d(0px, -12vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(26px, 50vh, 0) rotate(170deg);
+  }
+  88% {
+    opacity: 0.86;
+  }
+  100% {
+    transform: translate3d(-18px, 112vh, 0) rotate(350deg);
+    opacity: 0;
+  }
+}
+
+@keyframes soul-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.24);
+  }
+}
+
+@keyframes soul-bat-glide {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg) scaleY(1);
+  }
+  25% {
+    transform: translate3d(14px, -12px, 0) rotate(2deg) scaleY(0.84);
+  }
+  50% {
+    transform: translate3d(28px, -18px, 0) rotate(4deg) scaleY(1.04);
+  }
+  75% {
+    transform: translate3d(12px, -6px, 0) rotate(-1deg) scaleY(0.86);
+  }
+}
+
+@keyframes soul-ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(18px, -210px, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes soul-mist-drift {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translateX(0px) scaleY(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateX(12px) scaleY(1.06);
+  }
+}
+
+.animate-soul-snow {
+  animation-name: soul-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.animate-soul-twinkle {
+  animation: soul-twinkle 2.4s ease-in-out infinite;
+}
+
+.animate-soul-bat {
+  animation: soul-bat-glide 8.5s ease-in-out infinite;
+}
+
+.animate-soul-ember {
+  animation-name: soul-ember-rise;
+  animation-timing-function: ease-out;
+  animation-iteration-count: infinite;
+}
+
+.animate-soul-mist {
+  animation: soul-mist-drift 9s ease-in-out infinite;
+}
+
+/* Acabado temático Navidad: destello escarchado y ribete festivo oro/rubí en tarjetas píldora */
+[data-theme-effect="christmas"] .soul-pill-purple,
+[data-theme-effect="christmas"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 224, 0.34),
+    inset 0 -1px 0 rgba(244, 208, 111, 0.24),
+    0 16px 42px rgba(0, 0, 0, 0.64);
+}
+
+[data-theme-effect="christmas"] .soul-pill-purple:hover,
+[data-theme-effect="christmas"] .soul-pill-black:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 232, 0.48),
+    0 0 28px rgba(244, 208, 111, 0.3),
+    0 20px 48px rgba(0, 0, 0, 0.7);
+}
+
+/* Acabado temático Halloween: resplandor gótico amatista y brasa incandescente en tarjetas píldora */
+[data-theme-effect="halloween"] .soul-pill-purple,
+[data-theme-effect="halloween"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(216, 180, 254, 0.24),
+    inset 0 -1px 0 rgba(249, 115, 22, 0.28),
+    0 16px 42px rgba(0, 0, 0, 0.74);
+}
+
+[data-theme-effect="halloween"] .soul-pill-purple:hover,
+[data-theme-effect="halloween"] .soul-pill-black:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(253, 186, 116, 0.42),
+    0 0 32px rgba(249, 115, 22, 0.36),
+    0 20px 48px rgba(107, 33, 168, 0.4);
 }

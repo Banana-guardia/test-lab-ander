@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
-import { auth, db, resolveDatabaseAccount, saveActiveSession, getActiveSession } from "@/lib/firebase";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { auth, db, resolveDatabaseAccount, saveActiveSession, getActiveSession, clearActiveSession } from "@/lib/firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
 
@@ -17,15 +17,23 @@ import Coaches from "@/pages/Coaches";
 import Attendance from "@/pages/Attendance";
 import Finances from "@/pages/Finances";
 import Prospects from "@/pages/Prospects";
+import CourtesyClasses from "@/pages/CourtesyClasses";
 import PaymentNotifications from "@/pages/PaymentNotifications";
 import AthletePaymentPortal from "@/pages/AthletePaymentPortal";
 import PortalPagosWompi from "@/pages/PortalPagosWompi";
 import EnrollmentWizard from "@/pages/EnrollmentWizard";
 import Inventory from "@/pages/Inventory";
-import Tournaments from "@/pages/Tournaments";
-import MarketingCMSView from "@/pages/MarketingCMSView";
+import ThemeManager from "@/pages/ThemeManager";
+import UsersRoles from "@/pages/UsersRoles";
 import CatalogoDisenosSoul from "@/pages/CatalogoDisenosSoul";
 import ClassPlanner from "@/pages/ClassPlanner";
+import { ThemeProvider } from "@/context/ThemeContext";
+import { getDefaultRouteForRole } from "@/lib/rbac";
+
+function AdminHomeRedirect() {
+  const role = useAuthStore((state) => state.role);
+  return <Navigate to={getDefaultRouteForRole(role)} replace />;
+}
 
 function App() {
   const { setUser, setLoading } = useAuthStore();
@@ -36,6 +44,17 @@ function App() {
         try {
           const cleanEmail = (user.email || "").trim().toLowerCase();
           const accountInfo = await resolveDatabaseAccount(cleanEmail, user.uid);
+
+          // Seguridad estricta: si la cuenta NO pertenece a personal autorizado con rol válido, cerrar sesión inmediatamente
+          if (!accountInfo.isStaff || !accountInfo.role) {
+            clearActiveSession();
+            try {
+              await signOut(auth);
+            } catch {}
+            setUser(null, null, false);
+            setLoading(false);
+            return;
+          }
 
           // Intentar sincronizar registro en Firestore de forma no bloqueante
           try {
@@ -58,17 +77,28 @@ function App() {
           saveActiveSession(user, accountInfo.role, accountInfo.mustChangePassword);
           setUser(user, accountInfo.role, accountInfo.mustChangePassword);
         } catch (error) {
-          console.error("Error fetching user role:", error);
-          const fallbackRole = user.email?.toLowerCase() === "andirojas0821@gmail.com" ? "admin" : "coach";
-          saveActiveSession(user, fallbackRole, false);
-          setUser(user, fallbackRole, false);
+          console.error("Error verificando rol de usuario:", error);
+          if (user.email?.toLowerCase() === "andirojas0821@gmail.com") {
+            saveActiveSession(user, "admin", false);
+            setUser(user, "admin", false);
+          } else {
+            clearActiveSession();
+            setUser(null, null, false);
+          }
         }
       } else {
-        // Verificar si existe una sesión activa de cuenta de base de datos
+        // Verificar si existe una sesión local de staff y revalidar que siga autorizada
         const savedSession = getActiveSession();
-        if (savedSession) {
-          setUser(savedSession.user, savedSession.role, savedSession.mustChangePassword);
+        if (savedSession?.user?.email && savedSession.role) {
+          const verified = await resolveDatabaseAccount(savedSession.user.email, savedSession.user.uid);
+          if (verified.isStaff && verified.role) {
+            setUser(savedSession.user, verified.role, savedSession.mustChangePassword);
+          } else {
+            clearActiveSession();
+            setUser(null, null, false);
+          }
         } else {
+          clearActiveSession();
           setUser(null, null, false);
         }
       }
@@ -80,53 +110,80 @@ function App() {
 
   return (
     <BrowserRouter>
+      <ThemeProvider>
       <Routes>
+        {/* Entrada Pública Principal (lo primero que carga en Netlify "/") */}
+        <Route path="/" element={<PortalPagosWompi />} />
         <Route path="/login" element={<Login />} />
         
         {/* Protected Routes for All Authenticated Staff */}
         <Route element={<ProtectedRoute />}>
           <Route element={<Layout />}>
-            {/* Rutas compartidas (Dashboard, Grupos, Asistencia, Planificador, Inventario de Cancha) */}
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/groups" element={<Groups />} />
-            <Route path="/attendance" element={<Attendance />} />
-            <Route path="/planner" element={<ClassPlanner />} />
-            <Route path="/planificador" element={<Navigate to="/planner" replace />} />
-            <Route path="/inventory" element={<Inventory />} />
-            <Route path="/inventario" element={<Navigate to="/inventory" replace />} />
+            {/* Redirección automática según el rol activo */}
+            <Route path="/admin" element={<AdminHomeRedirect />} />
 
-            {/* Rutas exclusivas para Administradores / Gestión */}
+            {/* Módulos de Cancha / Operación (Admin, Entrenador, Gestión) — Bloqueados para Finanzas y Marketing */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coach", "management"]} />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/groups" element={<Groups />} />
+              <Route path="/attendance" element={<Attendance />} />
+              <Route path="/planner" element={<ClassPlanner />} />
+              <Route path="/planificador" element={<Navigate to="/planner" replace />} />
+            </Route>
+
+            {/* Inventario (Admin, Finanzas, Entrenador, Gestión) — Bloqueado para Marketing */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "finance", "coach", "management"]} />}>
+              <Route path="/inventory" element={<Inventory />} />
+              <Route path="/inventario" element={<Navigate to="/inventory" replace />} />
+            </Route>
+
+            {/* Finanzas y Notificaciones de Pago (Admin, Finanzas, Gestión) — Bloqueados para Marketing y Entrenador */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "finance", "management"]} />}>
+              <Route path="/finances" element={<Finances />} />
+              <Route path="/payment-notifications" element={<PaymentNotifications />} />
+            </Route>
+
+            {/* Gestión Administrativa del Club (Admin y Gestión) — Bloqueados para Finanzas, Marketing y Entrenador */}
             <Route element={<ProtectedRoute allowedRoles={["admin", "management"]} />}>
               <Route path="/prospects" element={<Prospects />} />
+              <Route path="/courtesy-classes" element={<CourtesyClasses />} />
+              <Route path="/cortesias" element={<Navigate to="/courtesy-classes" replace />} />
               <Route path="/athletes" element={<Athletes />} />
               <Route path="/plans" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/payment-notifications" element={<PaymentNotifications />} />
-              <Route path="/portal-pagos" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/tournaments" element={<Tournaments />} />
+              {/* Módulo Torneos deshabilitado */}
+              <Route path="/tournaments" element={<Navigate to="/dashboard" replace />} />
               <Route path="/coaches" element={<Coaches />} />
-              <Route path="/finances" element={<Finances />} />
-              <Route path="/users-roles" element={<Navigate to="/dashboard" replace />} />
             </Route>
 
-            {/* Ruta estrictamente exclusiva para Administrador Total o Rol Marketing (RBAC) */}
+            {/* Galería y Editor de Diseños (Exclusivo Admin y Marketing) */}
             <Route element={<ProtectedRoute allowedRoles={["admin", "marketing"]} />}>
-              <Route path="/marketing" element={<MarketingCMSView />} />
+              <Route path="/admin/disenos" element={<ThemeManager />} />
+              <Route path="/admin/temas" element={<Navigate to="/admin/disenos" replace />} />
             </Route>
 
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            {/* Módulos estrictamente exclusivos del Administrador Total */}
+            <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+              <Route path="/users-roles" element={<UsersRoles />} />
+              <Route path="/usuarios" element={<Navigate to="/users-roles" replace />} />
+              {/* Módulo Marketing & Web deshabilitado */}
+              <Route path="/marketing" element={<Navigate to="/dashboard" replace />} />
+            </Route>
           </Route>
         </Route>
         
-        {/* Direct Public Athlete Payment Portal & Step-by-Step Enrollment Wizard */}
+        {/* Direct Public Athlete Payment Portal & Step-by-Step Enrollment Wizard (100% aislados del panel admin) */}
         <Route path="/inscripcion" element={<div className="min-h-screen bg-gradient-to-b from-slate-50 via-slate-50 to-slate-100 text-slate-900 px-2.5 py-4 sm:p-8"><EnrollmentWizard /></div>} />
-        <Route path="/pagos" element={<PortalPagosWompi />} />
+        <Route path="/pagos" element={<PortalPagosWompi initialSpace="pagos" />} />
+        <Route path="/portal-pagos" element={<Navigate to="/pagos" replace />} />
+        <Route path="/estilosoul" element={<PortalPagosWompi />} />
         <Route path="/pagos-portal" element={<div className="min-h-screen bg-zinc-950 px-2.5 py-3 sm:p-6"><AthletePaymentPortal /></div>} />
         <Route path="/catalogo" element={<CatalogoDisenosSoul />} />
         <Route path="/disenos" element={<CatalogoDisenosSoul />} />
         
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        {/* Fallback hacia la página pública principal */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

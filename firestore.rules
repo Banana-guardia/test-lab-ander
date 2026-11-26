@@ -7,53 +7,104 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Función auxiliar: verifica si el usuario tiene rol 'admin' o 'marketing'
-    function isAdminOrMarketing() {
+    function currentUserRole() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+
+    function isAdmin() {
       return isAuthenticated() && (
         request.auth.token.email == 'andirojas0821@gmail.com' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'marketing']
+        currentUserRole() == 'admin'
       );
     }
 
+    // Verifica si el usuario tiene rol 'admin' o 'marketing'
+    function isAdminOrMarketing() {
+      return isAdmin() || currentUserRole() == 'marketing';
+    }
+
+    // Verifica si el usuario tiene rol 'admin', 'management' o 'finance'
+    function isFinanceAllowed() {
+      return isAdmin() || currentUserRole() in ['finance', 'management'];
+    }
+
     // =========================================================================
-    // 1. CONTENIDO PÚBLICO DE MARKETING (`configuracion/marketing_landing`)
-    // Lectura pública (`allow read: if true;`) únicamente para este documento.
-    // Escritura exclusiva para Administrador Total o rol Marketing.
+    // 1. CONTENIDO PÚBLICO DE MARKETING Y CATÁLOGO DE DISEÑOS
+    // Lectura pública; edición exclusiva de Admin o Marketing (para theme_catalog)
     // =========================================================================
     match /configuracion/marketing_landing {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /configuracion/theme_catalog {
       allow read: if true;
       allow write: if isAdminOrMarketing();
     }
 
-    // Resto de documentos en `configuracion` protegidos
     match /configuracion/{docId} {
-      allow read, write: if isAuthenticated() && docId != 'marketing_landing';
+      allow read, write: if isAuthenticated() && docId != 'marketing_landing' && docId != 'theme_catalog';
     }
 
     // =========================================================================
-    // 2. SOLICITUDES DE CLASE DE CORTESÍA (`solicitudes`)
-    // Creación pública desde el formulario de captación; lectura/edición solo staff
+    // 2. COLECCIONES DEL MÓDULO DE FINANZAS (Finanzas, Pagos e Inventario)
+    // =========================================================================
+    match /finances/{docId} {
+      allow read, write: if isFinanceAllowed();
+    }
+
+    match /transactions/{docId} {
+      allow read, write: if isFinanceAllowed();
+    }
+
+    match /payment_notifications/{notifId} {
+      allow create: if true;
+      allow read, update, delete: if isFinanceAllowed();
+    }
+
+    match /inventory/{docId} {
+      allow read, write: if isFinanceAllowed() || currentUserRole() == 'coach';
+    }
+
+    // Lectura controlada de deportistas:
+    // - Personal autorizado (Admin, Finanzas, Entrenador, Gestión) tiene acceso completo de lectura.
+    // - Consultas públicas desde el Portal de Pagos solo pueden solicitar búsquedas acotadas (limit <= 8),
+    //   bloqueando descargas masivas de la base de datos completa de afiliados.
+    match /athletes/{athleteId} {
+      allow get: if isFinanceAllowed() || currentUserRole() == 'coach';
+      allow list: if isFinanceAllowed() || currentUserRole() == 'coach' || (request.query.limit != null && request.query.limit <= 8);
+      allow write: if isAdmin() || currentUserRole() == 'management';
+    }
+
+    // =========================================================================
+    // 3. USUARIOS Y ROLES (`users`)
+    // Cada usuario puede leer su propio perfil; solo Admin gestiona todos los roles
+    // =========================================================================
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create, update, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && !('role' in request.resource.data.diff(resource.data).affectedKeys()));
+    }
+
+    // =========================================================================
+    // 4. SOLICITUDES DE INSCRIPCIÓN Y CLASES DE CORTESÍA
     // =========================================================================
     match /solicitudes/{solicitudId} {
       allow create: if true;
-      allow read, update, delete: if isAuthenticated();
+      allow read, update, delete: if isAdmin() || currentUserRole() == 'management';
     }
 
-    // =========================================================================
-    // 2B. NOTIFICACIONES DE PAGO DESDE PORTAL PÚBLICO (`payment_notifications`)
-    // Creación pública al iniciar un pago desde el portal; lectura/revisión solo staff
-    // =========================================================================
-    match /payment_notifications/{notifId} {
+    match /clases_cortesia/{cortesiaId} {
       allow create: if true;
-      allow read, update, delete: if isAuthenticated();
+      allow read, update, delete: if isAdmin() || currentUserRole() == 'management';
     }
 
     // =========================================================================
-    // 3. RESTO DE COLECCIONES INTERNAS DEL CLUB (Protegidas)
+    // 5. RESTO DE COLECCIONES INTERNAS DEL CLUB (Protegidas; Marketing y Finanzas bloqueados)
     // =========================================================================
     match /{document=**} {
-      allow read, write: if isAuthenticated();
+      allow read, write: if isAdmin() || currentUserRole() in ['coach', 'management'];
     }
   }
 }
-

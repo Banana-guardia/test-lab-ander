@@ -285,3 +285,59 @@ export async function sendCobroMoraMasivo(
     body: JSON.stringify({ morosos })
   });
 }
+
+export interface CourtesyEnrollmentBotResponse {
+  success: boolean;
+  cortesiaId?: string;
+  nombre?: string;
+  telefono?: string;
+  linkInscripcion?: string;
+  sentAt?: string;
+  mensajeEnviado?: string;
+  error?: string;
+}
+
+/**
+ * Vista previa del mensaje de invitación al formulario de inscripción tras clase de cortesía.
+ */
+export function buildCourtesyEnrollmentMessagePreview(params: {
+  nombre: string;
+  nivel?: string;
+  tiempoEntrenando?: string;
+  grupoTomado?: string;
+  linkInscripcion: string;
+}): string {
+  const safeName = (params.nombre || "Deportista").trim();
+  const groupLine = params.grupoTomado ? ` en el grupo *${params.grupoTomado}*` : "";
+  const levelLine = params.nivel
+    ? `\n🎯 *Categoría sugerida:* ${params.nivel}${params.tiempoEntrenando ? ` (${params.tiempoEntrenando})` : ""}`
+    : "";
+
+  return (
+    `🏐 *CLUB DE VOLEIBOL SOUL — #estilosoul*\n\n` +
+    `¡Hola *${safeName}*! Qué alegría haberte tenido en tu clase de cortesía${groupLine}. 🙌\n\n` +
+    `Esperamos que hayas disfrutado el entrenamiento en cancha.${levelLine}\n\n` +
+    `Si deseas continuar tu proceso deportivo y hacer parte oficial de la familia SOUL (inscripción *$120.000 COP* — incluye uniforme y afiliación anual), completa tu ficha de inscripción aquí:\n\n` +
+    `🔗 *Formulario oficial de inscripción:*\n${params.linkInscripcion}\n\n` +
+    `Si tienes alguna duda sobre horarios o planes, escríbenos por este mismo medio. ¡Te esperamos en el próximo entrenamiento! 🏐✨`
+  );
+}
+
+/**
+ * 4. POST /api/whatsapp/enviar-inscripcion-cortesia
+ * Envía el enlace del formulario de inscripción vía Bot Baileys tras tomar la clase de cortesía.
+ */
+export async function sendCourtesyEnrollmentBotMessage(payload: {
+  cortesiaId: string;
+  nombre: string;
+  telefono: string;
+  nivel?: string;
+  tiempoEntrenando?: string;
+  grupoTomado?: string;
+  linkInscripcion: string;
+}): Promise<CourtesyEnrollmentBotResponse> {
+  return requestBackendApi<CourtesyEnrollmentBotResponse>("/api/whatsapp/enviar-inscripcion-cortesia", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}

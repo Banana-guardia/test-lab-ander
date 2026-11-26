@@ -1,5 +1,10 @@
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
+import {
+  getDefaultRouteForRole,
+  getRoleDefinition,
+  type NonNullUserRole
+} from "@/lib/rbac";
 import { auth, db, clearActiveSession } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
@@ -16,14 +21,13 @@ import {
   Bell,
   Boxes,
   ShieldCheck,
-  Megaphone,
-  Trophy,
   CalendarRange,
+  CalendarCheck,
   X,
   ExternalLink,
   Globe,
   Sparkles,
-  Eye
+  Palette
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +39,7 @@ export default function Layout() {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nuevasCount, setNuevasCount] = useState(0);
+  const [nuevasCortesiasCount, setNuevasCortesiasCount] = useState(0);
   const [nuevosPagosCount, setNuevosPagosCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [enrollmentAlert, setEnrollmentAlert] = useState<{
@@ -42,25 +47,29 @@ export default function Layout() {
     nombre: string;
     plan: string;
   } | null>(null);
+  const [courtesyAlert, setCourtesyAlert] = useState<{
+    id: string;
+    nombre: string;
+    nivel: string;
+    tiempoEntrenando: string;
+  } | null>(null);
 
   const isCoach = role === "coach";
-  const isActualAdmin =
-    user?.email?.toLowerCase() === "andirojas0821@gmail.com" ||
-    role === "admin" ||
-    (typeof window !== "undefined" && localStorage.getItem("soul_original_role") === "admin");
+  const isFinance = role === "finance";
+  const isMarketing = role === "marketing";
+  const isAdminOrManagement = role === "admin" || role === "management";
+  const canSeeOperationalAlerts = isAdminOrManagement;
+  const canSeeFinanceAlerts = isAdminOrManagement || isFinance;
+  const roleDef = getRoleDefinition(role);
+  const homePath = getDefaultRouteForRole(role);
 
-  const handleToggleRoleSimulation = () => {
-    if (role === "admin") {
-      try { localStorage.setItem("soul_original_role", "admin"); } catch {}
-      setUser(user, "coach", false);
-    } else {
-      setUser(user, "admin", false);
-    }
-  };
-
-  // Escuchar contador y alertas en tiempo real de nuevas solicitudes (Firestore + SSE + BroadcastChannel + LocalStorage)
+  // Escuchar contador y alertas en tiempo real de nuevas solicitudes (solo Admin / Gestión)
   useEffect(() => {
-    if (isCoach) return;
+    if (!canSeeOperationalAlerts) {
+      setNuevasCount(0);
+      setEnrollmentAlert(null);
+      return;
+    }
     let fsSolicitudes: any[] = [];
     let apiSolicitudes: any[] = [];
     let initialized = false;
@@ -95,7 +104,20 @@ export default function Layout() {
         byId.set(s.id, prev ? { ...prev, ...s } : s);
       });
 
-      const merged = Array.from(byId.values());
+      const isCourtesyRecord = (s: any) => {
+        const obj = String(s?.objetivo || "").toLowerCase();
+        const plan = String(s?.plan || "").toLowerCase();
+        const orig = String(s?.origen || "").toLowerCase();
+        return (
+          obj.includes("cortesía") ||
+          obj.includes("cortesia") ||
+          plan.includes("cortesía") ||
+          plan.includes("cortesia") ||
+          orig === "landing_estilosoul"
+        );
+      };
+
+      const merged = Array.from(byId.values()).filter((s) => !isCourtesyRecord(s));
       const nuevas = merged.filter((s) => s.estado === "Nueva Solicitud");
       setNuevasCount(nuevas.length);
 
@@ -178,11 +200,108 @@ export default function Layout() {
       window.removeEventListener("soul-solicitudes-updated", handleLocalUpdate);
       window.removeEventListener("storage", handleLocalUpdate);
     };
-  }, [isCoach]);
+  }, [canSeeOperationalAlerts]);
 
-  // Escuchar contador en tiempo real de notificaciones de pago (solo para administradores)
+  // Escuchar contador y alertas en tiempo real de Clases de Cortesía (solo Admin / Gestión)
   useEffect(() => {
-    if (isCoach) return;
+    if (!canSeeOperationalAlerts) {
+      setNuevasCortesiasCount(0);
+      setCourtesyAlert(null);
+      return;
+    }
+    let fsCortesias: any[] = [];
+    let initialized = false;
+    const seenIds = new Set<string>();
+
+    const triggerCourtesyNotification = (record: any) => {
+      if (!record || !record.nombre) return;
+      setCourtesyAlert({
+        id: record.id || String(Date.now()),
+        nombre: record.nombre,
+        nivel: record.nivel || "Fundamentación",
+        tiempoEntrenando: record.tiempoEntrenando || ""
+      });
+    };
+
+    const syncCortesiasCount = () => {
+      let localList: any[] = [];
+      try {
+        localList = JSON.parse(localStorage.getItem("soul_local_clases_cortesia") || "[]");
+      } catch {}
+
+      const byId = new Map<string, any>();
+      [...localList, ...fsCortesias].forEach((c) => {
+        if (!c || !c.id) return;
+        const prev = byId.get(c.id);
+        byId.set(c.id, prev ? { ...prev, ...c } : c);
+      });
+
+      const merged = Array.from(byId.values());
+      const pendientes = merged.filter(
+        (c) =>
+          (c.estado || "Pendiente") === "Pendiente" ||
+          (c.estado === "Asistió" && !c.linkInscripcionEnviado)
+      );
+      setNuevasCortesiasCount(pendientes.length);
+
+      if (!initialized) {
+        merged.forEach((c) => seenIds.add(c.id));
+        initialized = true;
+      } else {
+        const brandNew = pendientes.find((c) => !seenIds.has(c.id));
+        merged.forEach((c) => seenIds.add(c.id));
+        if (brandNew) {
+          triggerCourtesyNotification(brandNew);
+        }
+      }
+    };
+
+    syncCortesiasCount();
+
+    let unsubCortesia: (() => void) | null = null;
+    try {
+      unsubCortesia = onSnapshot(
+        collection(db, "clases_cortesia"),
+        (snapshot) => {
+          fsCortesias = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          syncCortesiasCount();
+        },
+        () => {}
+      );
+    } catch {}
+
+    let bcCortesia: BroadcastChannel | null = null;
+    try {
+      bcCortesia = new BroadcastChannel("soul-clases-cortesia");
+      bcCortesia.onmessage = (evt) => {
+        if (evt.data?.type === "new-cortesia" && evt.data.cortesia) {
+          if (!seenIds.has(evt.data.cortesia.id)) {
+            seenIds.add(evt.data.cortesia.id);
+            triggerCourtesyNotification(evt.data.cortesia);
+          }
+        }
+        syncCortesiasCount();
+      };
+    } catch {}
+
+    const handleLocalCortesia = () => syncCortesiasCount();
+    window.addEventListener("soul-cortesias-updated", handleLocalCortesia);
+    window.addEventListener("storage", handleLocalCortesia);
+
+    return () => {
+      if (unsubCortesia) unsubCortesia();
+      if (bcCortesia) bcCortesia.close();
+      window.removeEventListener("soul-cortesias-updated", handleLocalCortesia);
+      window.removeEventListener("storage", handleLocalCortesia);
+    };
+  }, [canSeeOperationalAlerts]);
+
+  // Escuchar contador en tiempo real de notificaciones de pago (Admin, Gestión y Finanzas)
+  useEffect(() => {
+    if (!canSeeFinanceAlerts) {
+      setNuevosPagosCount(0);
+      return;
+    }
     try {
       const unsubNotifs = onSnapshot(
         collection(db, "payment_notifications"),
@@ -199,11 +318,14 @@ export default function Layout() {
       );
       return () => unsubNotifs();
     } catch {}
-  }, [isCoach]);
+  }, [canSeeFinanceAlerts]);
 
-  // Escuchar alertas de stock crítico en tiempo real (solo para administradores)
+  // Escuchar alertas de stock crítico en tiempo real (Admin, Gestión y Finanzas)
   useEffect(() => {
-    if (isCoach) return;
+    if (!canSeeFinanceAlerts) {
+      setLowStockCount(0);
+      return;
+    }
     try {
       const unsubscribe = onSnapshot(
         collection(db, "inventory"),
@@ -221,7 +343,7 @@ export default function Layout() {
       );
       return () => unsubscribe();
     } catch {}
-  }, [isCoach]);
+  }, [canSeeFinanceAlerts]);
 
   // Cerrar el cajón móvil automáticamente al cambiar de ruta
   useEffect(() => {
@@ -231,46 +353,52 @@ export default function Layout() {
   const handleLogout = async () => {
     clearActiveSession();
     try {
+      localStorage.removeItem("soul_original_role");
+    } catch {}
+    try {
       await signOut(auth);
     } catch {}
     setUser(null, null, false);
     navigate("/login");
   };
 
-  const canManageMarketing = role === "admin" || role === "marketing";
-
-  const allNavItems = [
-    { name: "Dashboard", shortName: "Inicio", path: "/dashboard", icon: LayoutDashboard, coachAllowed: true, mobileBottom: true },
-    { name: "Planificador", shortName: "Planificador", path: "/planner", icon: CalendarRange, coachAllowed: true, mobileBottom: true },
-    { name: "Asistencia & Cancha", shortName: "Asistencia", path: "/attendance", icon: UserCog, coachAllowed: true, mobileBottom: true },
-    { name: "Grupos", shortName: "Grupos", path: "/groups", icon: UserPlus, coachAllowed: true, mobileBottom: true },
-    { name: "Deportistas", shortName: "Deportistas", path: "/athletes", icon: Users, coachAllowed: false, mobileBottom: true },
-    { name: "Finanzas", shortName: "Finanzas", path: "/finances", icon: CreditCard, coachAllowed: false, mobileBottom: false },
-    { name: "Torneos", shortName: "Torneos", path: "/tournaments", icon: Trophy, coachAllowed: false, mobileBottom: false },
-    { name: "Solicitudes", shortName: "Solicitudes", path: "/prospects", icon: UserCheck, coachAllowed: false, mobileBottom: false },
-    { name: "Entrenadores", shortName: "Profes", path: "/coaches", icon: Contact, coachAllowed: false, mobileBottom: false },
-    { name: "Notificaciones de Pago", shortName: "Alertas", path: "/payment-notifications", icon: Bell, coachAllowed: false, mobileBottom: false },
-    { name: isCoach ? "Materiales de Cancha" : "Inventario", shortName: isCoach ? "Materiales" : "Inventario", path: "/inventory", icon: Boxes, coachAllowed: true, mobileBottom: true },
-    { name: "Marketing & Web", shortName: "Marketing", path: "/marketing", icon: Megaphone, coachAllowed: false, mobileBottom: false, marketingExclusive: true }
+  const allNavItems: {
+    name: string;
+    shortName: string;
+    path: string;
+    icon: any;
+    allowedRoles: NonNullUserRole[];
+  }[] = [
+    { name: "Dashboard", shortName: "Inicio", path: "/dashboard", icon: LayoutDashboard, allowedRoles: ["admin", "coach", "management"] },
+    { name: "Planificador", shortName: "Planificador", path: "/planner", icon: CalendarRange, allowedRoles: ["admin", "coach", "management"] },
+    { name: "Asistencia & Cancha", shortName: "Asistencia", path: "/attendance", icon: UserCog, allowedRoles: ["admin", "coach", "management"] },
+    { name: "Grupos", shortName: "Grupos", path: "/groups", icon: UserPlus, allowedRoles: ["admin", "coach", "management"] },
+    { name: "Deportistas", shortName: "Deportistas", path: "/athletes", icon: Users, allowedRoles: ["admin", "management"] },
+    { name: "Finanzas", shortName: "Finanzas", path: "/finances", icon: CreditCard, allowedRoles: ["admin", "finance", "management"] },
+    { name: "Notificaciones de Pago", shortName: "Pagos", path: "/payment-notifications", icon: Bell, allowedRoles: ["admin", "finance", "management"] },
+    { name: isCoach ? "Materiales de Cancha" : "Inventario", shortName: isCoach ? "Materiales" : "Inventario", path: "/inventory", icon: Boxes, allowedRoles: ["admin", "finance", "coach", "management"] },
+    { name: "Nuevas Inscripciones", shortName: "Inscripciones", path: "/prospects", icon: UserCheck, allowedRoles: ["admin", "management"] },
+    { name: "Clases de Cortesía", shortName: "Cortesías", path: "/courtesy-classes", icon: CalendarCheck, allowedRoles: ["admin", "management"] },
+    { name: "Entrenadores", shortName: "Profes", path: "/coaches", icon: Contact, allowedRoles: ["admin", "management"] },
+    { name: "Galería de Diseños", shortName: "Diseños", path: "/admin/disenos", icon: Palette, allowedRoles: ["admin", "marketing"] },
+    { name: "Usuarios y Roles", shortName: "Usuarios", path: "/users-roles", icon: ShieldCheck, allowedRoles: ["admin"] }
   ];
 
-  const navItems = allNavItems.filter((item) => {
-    if (isCoach) return item.coachAllowed;
-    if ((item as any).marketingExclusive) return canManageMarketing;
-    return true;
-  });
+  const navItems = allNavItems.filter((item) => (role ? item.allowedRoles.includes(role) : false));
 
-  // Módulos principales para la Barra Inferior Táctil en Celular (máximo 4 + botón "Más" para Admin, o los 3 para Profe)
-  const mobileBottomItems = isCoach
-    ? navItems
-    : [
-        allNavItems[0], // Inicio
-        allNavItems[1], // Asistencia
-        allNavItems[3], // Deportistas
-        allNavItems[4]  // Finanzas
-      ];
+  // Módulos principales para la Barra Inferior Táctil en Celular según el rol
+  const mobileBottomItems =
+    isCoach || isFinance || isMarketing
+      ? navItems
+      : navItems.filter((item) =>
+          ["/dashboard", "/attendance", "/athletes", "/finances"].includes(item.path)
+        );
 
-  const totalAlerts = nuevasCount + lowStockCount;
+  const totalAlerts = isAdminOrManagement
+    ? nuevasCount + nuevasCortesiasCount + lowStockCount
+    : isFinance
+    ? nuevosPagosCount + lowStockCount
+    : 0;
   const activeNavItem = allNavItems.find((item) => item.path === location.pathname);
 
   return (
@@ -279,7 +407,7 @@ export default function Layout() {
           1. BARRA SUPERIOR MÓVIL (Sticky Header en Celulares)
           ===================================================================== */}
       <header className="md:hidden sticky top-0 z-40 flex items-center justify-between px-4 h-14 border-b border-slate-200/80 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shrink-0">
-        <Link to="/dashboard" className="flex items-center gap-2.5">
+        <Link to={homePath} className="flex items-center gap-2.5">
           <img
             src="/logo.png"
             alt="SOUL"
@@ -290,25 +418,12 @@ export default function Layout() {
               SOUL Workspace
             </span>
             <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 uppercase block mt-0.5">
-              {isCoach ? "Modo Entrenador" : "Panel Administrativo"}
+              {roleDef.portalTitle}
             </span>
           </div>
         </Link>
 
         <div className="flex items-center gap-2">
-          {isActualAdmin && (
-            <button
-              type="button"
-              onClick={handleToggleRoleSimulation}
-              className={`text-[10px] font-bold px-2 py-1 rounded-md border transition-all flex items-center gap-1 ${
-                isCoach
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  : "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300"
-              }`}
-            >
-              {isCoach ? "Volver a Admin" : "Ver como Profe"}
-            </button>
-          )}
           <ThemeToggle compact />
           <button
             type="button"
@@ -317,7 +432,7 @@ export default function Layout() {
             className="relative w-9 h-9 rounded-lg flex items-center justify-center border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
           >
             {mobileMenuOpen ? <X className="w-4 h-4 text-indigo-600 dark:text-indigo-400" /> : <Menu className="w-4 h-4 text-slate-600 dark:text-zinc-300" />}
-            {!isCoach && totalAlerts > 0 && !mobileMenuOpen && (
+            {totalAlerts > 0 && !mobileMenuOpen && (
               <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 text-white text-[9px] font-bold tabular-nums flex items-center justify-center">
                 {totalAlerts}
               </span>
@@ -344,7 +459,7 @@ export default function Layout() {
                 <div>
                   <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 leading-tight">Navegación</p>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-                    {isCoach ? "Entrenador de Cancha" : "Administración"}
+                    {roleDef.label}
                   </p>
                 </div>
               </div>
@@ -377,6 +492,11 @@ export default function Layout() {
                         {nuevasCount}
                       </span>
                     )}
+                    {item.path === "/courtesy-classes" && nuevasCortesiasCount > 0 && (
+                      <span className="bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full">
+                        {nuevasCortesiasCount}
+                      </span>
+                    )}
                     {item.path === "/payment-notifications" && nuevosPagosCount > 0 && (
                       <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full">
                         {nuevosPagosCount}
@@ -392,45 +512,51 @@ export default function Layout() {
               })}
             </nav>
 
-            {/* Portales Públicos en Celular */}
-            <div className="py-2.5 border-t border-slate-200/80 dark:border-zinc-800 space-y-1">
-              <p className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider px-3 mb-1">
-                Portales Públicos del Club
-              </p>
-              <Link
-                to="/pagos"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
-              >
-                <span className="flex items-center gap-2">
-                  <CreditCard className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Portal de Pagos Wompi</span>
-                </span>
-                <ExternalLink className="w-3 h-3 text-slate-400" />
-              </Link>
-              <Link
-                to="/inscripcion"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
-              >
-                <span className="flex items-center gap-2">
-                  <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Inscripción & Matrículas</span>
-                </span>
-                <ExternalLink className="w-3 h-3 text-slate-400" />
-              </Link>
-              <Link
-                to="/catalogo"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
-              >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="w-3.5 h-3.5 text-purple-500" />
-                  <span>Catálogo de Diseños Web</span>
-                </span>
-                <ExternalLink className="w-3 h-3 text-slate-400" />
-              </Link>
-            </div>
+            {/* Portales Públicos en Celular (oculto para Finanzas; solo sitio público para Marketing) */}
+            {!isFinance && (
+              <div className="py-2.5 border-t border-slate-200/80 dark:border-zinc-800 space-y-1">
+                <p className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider px-3 mb-1">
+                  {isMarketing ? "Sitio Público" : "Portales Públicos del Club"}
+                </p>
+                <Link
+                  to="/"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
+                >
+                  <span className="flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{isMarketing ? "Ver Sitio Público en Vivo" : "Sitio Público & Pagos"}</span>
+                  </span>
+                  <ExternalLink className="w-3 h-3 text-slate-400" />
+                </Link>
+                {!isMarketing && (
+                  <>
+                    <Link
+                      to="/inscripcion"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
+                    >
+                      <span className="flex items-center gap-2">
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Inscripción & Matrículas</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </Link>
+                    <Link
+                      to="/catalogo"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-indigo-600 dark:hover:text-indigo-400"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+                        <span>Catálogo de Diseños Web</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="pt-3 border-t border-slate-200/80 dark:border-zinc-800 space-y-2.5">
               <ThemeToggle />
@@ -439,8 +565,8 @@ export default function Layout() {
                   <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
                     {user?.displayName || user?.email}
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 capitalize">
-                    {isCoach ? "Profesor" : role || "Admin"}
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                    {roleDef.label}
                   </p>
                 </div>
                 <Button
@@ -474,7 +600,7 @@ export default function Layout() {
                 SOUL Voley
               </span>
               <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mt-1 block">
-                {isCoach ? "Portal Entrenador" : "Panel Administrativo"}
+                {roleDef.portalTitle}
               </span>
             </div>
           </div>
@@ -483,17 +609,10 @@ export default function Layout() {
 
         {/* Badge de Rol */}
         <div className="px-4 pt-4 pb-2 shrink-0">
-          {isCoach ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>Entrenador de Cancha</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200/60 dark:border-indigo-500/20 text-indigo-700 dark:text-indigo-400 text-xs font-medium">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>Administración Central</span>
-            </div>
-          )}
+          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold ${roleDef.badgeClass}`}>
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{roleDef.label}</span>
+          </div>
         </div>
 
         {/* Navegación Desktop */}
@@ -524,6 +643,11 @@ export default function Layout() {
                     {nuevasCount}
                   </span>
                 )}
+                {item.path === "/courtesy-classes" && nuevasCortesiasCount > 0 && (
+                  <span className="bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full">
+                    {nuevasCortesiasCount}
+                  </span>
+                )}
                 {item.path === "/payment-notifications" && nuevosPagosCount > 0 && (
                   <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full">
                     {nuevosPagosCount}
@@ -542,50 +666,56 @@ export default function Layout() {
           })}
         </nav>
 
-        {/* Acceso a Portales Web Públicos */}
-        <div className="px-3 py-2.5 border-t border-slate-200/80 dark:border-zinc-800 shrink-0">
-          <p className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider px-3 mb-1">
-            Portales Públicos del Club
-          </p>
-          <div className="space-y-0.5">
-            <Link
-              to="/pagos"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <CreditCard className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Portal Pagos Wompi</span>
-              </span>
-              <ExternalLink className="w-3 h-3 text-slate-400" />
-            </Link>
-            <Link
-              to="/inscripcion"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Inscripción & Matrículas</span>
-              </span>
-              <ExternalLink className="w-3 h-3 text-slate-400" />
-            </Link>
-            <Link
-              to="/catalogo"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-purple-500" />
-                <span>Catálogo de Diseños</span>
-              </span>
-              <ExternalLink className="w-3 h-3 text-slate-400" />
-            </Link>
+        {/* Acceso a Portales Web Públicos (oculto para Finanzas; solo sitio público para Marketing) */}
+        {!isFinance && (
+          <div className="px-3 py-2.5 border-t border-slate-200/80 dark:border-zinc-800 shrink-0">
+            <p className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider px-3 mb-1">
+              {isMarketing ? "Sitio Público" : "Portales Públicos del Club"}
+            </p>
+            <div className="space-y-0.5">
+              <Link
+                to="/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <Globe className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>{isMarketing ? "Ver Sitio Público en Vivo" : "Sitio Público & Pagos"}</span>
+                </span>
+                <ExternalLink className="w-3 h-3 text-slate-400" />
+              </Link>
+              {!isMarketing && (
+                <>
+                  <Link
+                    to="/inscripcion"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Inscripción & Matrículas</span>
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </Link>
+                  <Link
+                    to="/catalogo"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+                      <span>Catálogo de Diseños</span>
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Footer del Sidebar Desktop */}
         <div className="p-3 border-t border-slate-200/80 dark:border-zinc-800 space-y-2 shrink-0">
@@ -596,8 +726,8 @@ export default function Layout() {
               <p className="text-xs font-semibold truncate text-slate-900 dark:text-zinc-100">
                 {user?.displayName || user?.email}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize font-medium">
-                {isCoach ? "Profesor / Entrenador" : role || "Administrador"}
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
+                {roleDef.label}
               </p>
             </div>
             <Button
@@ -627,31 +757,6 @@ export default function Layout() {
             </span>
           </div>
           <div className="flex items-center gap-3">
-            {isActualAdmin && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleToggleRoleSimulation}
-                className={`h-8 text-xs font-semibold gap-1.5 border transition-all ${
-                  isCoach
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-700/60 hover:bg-emerald-100"
-                    : "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 hover:bg-indigo-100"
-                }`}
-              >
-                {isCoach ? (
-                  <>
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Volver a Modo Administrador</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Ver como Profesor</span>
-                  </>
-                )}
-              </Button>
-            )}
             <span className="text-xs text-slate-500 dark:text-zinc-400 hidden lg:inline">
               {user?.email}
             </span>
@@ -697,8 +802,8 @@ export default function Layout() {
           );
         })}
 
-        {/* Botón "Más Módulos" en la barra inferior cuando es Administrador */}
-        {!isCoach && (
+        {/* Botón "Más Módulos" en la barra inferior solo cuando el rol tiene más módulos ocultos */}
+        {isAdminOrManagement && (
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -718,8 +823,8 @@ export default function Layout() {
           </button>
         )}
       </nav>
-      {/* Notificación Flotante en Tiempo Real para Nuevas Inscripciones */}
-      {!isCoach && enrollmentAlert && (
+      {/* Notificación Flotante en Tiempo Real para Nuevas Inscripciones (solo Admin / Gestión) */}
+      {canSeeOperationalAlerts && enrollmentAlert && (
         <div
           role="status"
           aria-live="polite"
@@ -761,6 +866,56 @@ export default function Layout() {
               onClick={() => setEnrollmentAlert(null)}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 p-1 rounded-lg shrink-0"
               aria-label="Cerrar alerta"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Notificación Flotante en Tiempo Real para Clases de Cortesía (solo Admin / Gestión) */}
+      {canSeeOperationalAlerts && courtesyAlert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-6 left-4 md:left-72 z-50 max-w-sm w-[calc(100%-2rem)] sm:w-96 p-4 rounded-2xl bg-white dark:bg-zinc-900 border-2 border-amber-500/60 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-300"
+        >
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+              <CalendarCheck className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Nueva Clase de Cortesía
+              </p>
+              <p className="text-sm font-bold text-slate-900 dark:text-zinc-100 truncate mt-0.5">
+                {courtesyAlert.nombre}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                {courtesyAlert.nivel}{courtesyAlert.tiempoEntrenando ? ` • ${courtesyAlert.tiempoEntrenando}` : ""}
+              </p>
+              <div className="flex items-center gap-2 mt-2.5">
+                <Link
+                  to="/courtesy-classes"
+                  onClick={() => setCourtesyAlert(null)}
+                  className="inline-flex items-center px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                >
+                  Ver Clases de Cortesía →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setCourtesyAlert(null)}
+                  className="text-xs text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 px-2 py-1"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCourtesyAlert(null)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 p-1 rounded-lg shrink-0"
+              aria-label="Cerrar alerta de cortesía"
             >
               <X className="w-4 h-4" />
             </button>

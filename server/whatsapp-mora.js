@@ -859,6 +859,104 @@ export async function sendMassiveOverdueReminders(options = {}) {
 }
 
 /**
+ * Construye el mensaje de invitación oficial al formulario de inscripción tras tomar la clase de cortesía.
+ */
+export function buildCourtesyEnrollmentMessage({
+  nombre,
+  nivel,
+  tiempoEntrenando,
+  grupoTomado,
+  linkInscripcion
+}) {
+  const safeName = String(nombre || 'Deportista').trim();
+  const resolvedLink = String(linkInscripcion || 'http://localhost:5173/inscripcion').trim();
+  const groupLine = grupoTomado ? ` en el grupo *${grupoTomado}*` : '';
+  const levelLine = nivel
+    ? `\n🎯 *Categoría sugerida:* ${nivel}${tiempoEntrenando ? ` (${tiempoEntrenando})` : ''}`
+    : '';
+
+  return (
+    `🏐 *CLUB DE VOLEIBOL SOUL — #estilosoul*\n\n` +
+    `¡Hola *${safeName}*! Qué alegría haberte tenido en tu clase de cortesía${groupLine}. 🙌\n\n` +
+    `Esperamos que hayas disfrutado el entrenamiento en cancha.${levelLine}\n\n` +
+    `Si deseas continuar tu proceso deportivo y hacer parte oficial de la familia SOUL (inscripción *$120.000 COP* — incluye uniforme y afiliación anual), completa tu ficha de inscripción aquí:\n\n` +
+    `🔗 *Formulario oficial de inscripción:*\n${resolvedLink}\n\n` +
+    `Si tienes alguna duda sobre horarios o planes, escríbenos por este mismo medio. ¡Te esperamos en el próximo entrenamiento! 🏐✨`
+  );
+}
+
+/**
+ * Envía el enlace del formulario de inscripción vía Bot de WhatsApp (Baileys)
+ * a una persona que ya tomó su clase de cortesía.
+ */
+export async function sendCourtesyEnrollmentWhatsApp(payload = {}) {
+  const cortesiaId = payload.cortesiaId || payload.id || '';
+  const nombre = String(payload.nombre || 'Deportista').trim();
+  const rawPhone = payload.telefono || payload.phone || payload.whatsapp || '';
+  const telefono = sanitizePhone(rawPhone);
+
+  if (!telefono || telefono.length < 10) {
+    throw new Error(
+      `El registro de cortesía "${nombre}" no tiene un número de WhatsApp válido (valor actual: "${rawPhone || 'vacío'}" -> sanitizado: "${telefono || 'vacío'}").`
+    );
+  }
+
+  const linkInscripcion = String(
+    payload.linkInscripcion || 'http://localhost:5173/inscripcion'
+  ).trim();
+
+  const message =
+    payload.customMessage && String(payload.customMessage).trim()
+      ? String(payload.customMessage).trim()
+      : buildCourtesyEnrollmentMessage({
+          nombre,
+          nivel: payload.nivel,
+          tiempoEntrenando: payload.tiempoEntrenando,
+          grupoTomado: payload.grupoTomado || payload.assignedGroup,
+          linkInscripcion
+        });
+
+  const botResult = await dispatchToBaileysBot(telefono, message);
+  const sentAtISO = new Date().toISOString();
+
+  if (cortesiaId && !String(cortesiaId).startsWith('cortesia-')) {
+    try {
+      await updateDoc(doc(db, 'clases_cortesia', cortesiaId), {
+        linkInscripcionEnviado: true,
+        linkInscripcionEnviadoAt: sentAtISO,
+        linkInscripcionUrl: linkInscripcion
+      });
+    } catch (_) {}
+  }
+
+  try {
+    fs.appendFileSync(
+      path.join(LOGS_DIR, 'whatsapp-cortesia.jsonl'),
+      JSON.stringify({
+        timestamp: sentAtISO,
+        cortesiaId,
+        nombre,
+        telefono,
+        grupoTomado: payload.grupoTomado || payload.assignedGroup || '',
+        linkInscripcion,
+        botStatus: botResult.status
+      }) + '\n'
+    );
+  } catch (_) {}
+
+  return {
+    success: true,
+    cortesiaId,
+    nombre,
+    telefono,
+    linkInscripcion,
+    sentAt: sentAtISO,
+    mensajeEnviado: message,
+    botResult
+  };
+}
+
+/**
  * Manejador HTTP para los endpoints de Cartera Morosos, Ping y Cobro WhatsApp en `serve-public.js`.
  */
 export async function handleMoraAndWhatsAppRoutes(req, res) {
@@ -981,6 +1079,27 @@ export async function handleMoraAndWhatsAppRoutes(req, res) {
           exitosos: 0,
           fallidos: 0,
           error: err.message || 'Error en envío masivo de mora'
+        })
+      );
+    }
+    return;
+  }
+
+  // 4. POST /api/whatsapp/enviar-inscripcion-cortesia (Envío del link de inscripción tras clase de cortesía)
+  if (req.method === 'POST' && cleanUrl === '/api/whatsapp/enviar-inscripcion-cortesia') {
+    try {
+      const payload = await readJsonBody();
+      const result = await sendCourtesyEnrollmentWhatsApp(payload);
+
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      console.error('❌ [POST /api/whatsapp/enviar-inscripcion-cortesia] Error:', err.message);
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          success: false,
+          error: err.message || 'Error al enviar el enlace de inscripción por el bot de WhatsApp'
         })
       );
     }

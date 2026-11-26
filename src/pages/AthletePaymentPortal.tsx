@@ -1,22 +1,17 @@
 import { useState, useEffect, useMemo } from "react";
 import { db, sendPortalPaymentNotification } from "@/lib/firebase";
-import { 
-  collection, 
-  onSnapshot, 
-  doc, 
-  updateDoc, 
-  addDoc, 
-  serverTimestamp 
-} from "firebase/firestore";
-import { 
-  getPlanDetails, 
-  PRONTO_PAGO_DEADLINE,
+import { collection, onSnapshot } from "firebase/firestore";
+import {
   OFFICIAL_WOMPI_LINK,
   getWompiPaymentLink
 } from "@/lib/plans";
-import { seedAdditionalAthletes, initialAthletes } from "@/lib/seedData";
-import { 
-  requestWompiSignatureFromBackend,
+import {
+  MIN_ATHLETE_SEARCH_CHARS,
+  evaluatePaymentEligibility,
+  searchPublicAthletes,
+  type PublicAthleteLookupItem
+} from "@/lib/athleteLookup";
+import {
   openWompiCheckout
 } from "@/lib/wompi";
 import { formatCurrency } from "@/lib/utils";
@@ -122,14 +117,16 @@ const TOURNAMENT_OPTIONS: TournamentOption[] = [
 ];
 
 export default function AthletePaymentPortal() {
-  const [athletes, setAthletes] = useState<AthleteData[]>([]);
-  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
-  const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
+  const [searchResults, setSearchResults] = useState<PublicAthleteLookupItem[]>([]);
+  const [searchingAthletes, setSearchingAthletes] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [currentAthlete, setCurrentAthlete] = useState<PublicAthleteLookupItem | null>(null);
+  const [transactions] = useState<PaymentTransaction[]>([]);
   const [processingPayment, setProcessingPayment] = useState(false);
   const [paymentSuccessData, setPaymentSuccessData] = useState<any | null>(null);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
-  const [generatedRef, setGeneratedRef] = useState<string>("");
-  const [generatedSignature, setGeneratedSignature] = useState<string>("");
+  const [generatedRef] = useState<string>("");
+  const [generatedSignature] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [nameSearch, setNameSearch] = useState("");
@@ -137,160 +134,58 @@ export default function AthletePaymentPortal() {
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("torneo-1");
   const [customTournamentName, setCustomTournamentName] = useState("");
   const [customTournamentAmount, setCustomTournamentAmount] = useState<string>("");
-  const [checkoutType, setCheckoutType] = useState<"mensualidad" | "torneo">("mensualidad");
+  const [checkoutType] = useState<"mensualidad" | "torneo">("mensualidad");
   const [dbTournaments, setDbTournaments] = useState<TournamentOption[]>([]);
 
-  // Cargar deportistas en tiempo real
+  // Búsqueda privada bajo demanda (NUNCA descarga ni lista todos los afiliados)
   useEffect(() => {
-    const KNOWN_DOCS: Record<string, string> = {
-      "andi rojas": "1093496820",
-      "andi": "1093496820",
-      "carlos ramírez": "1023456789",
-      "carlos ramirez": "1023456789",
-      "sofía martínez": "1098765432",
-      "sofia martinez": "1098765432",
-      "diego gómez": "1014567890",
-      "diego gomez": "1014567890",
-      "valentina torres": "1032654987",
-      "andrés silva": "1019876543",
-      "andres silva": "1019876543",
-      "mariana restrepo": "1028765432",
-      "juan pablo castaño": "1017894561",
-      "juan pablo castano": "1017894561",
-      "camila andrea vargas": "1034567812",
-      "camila vargas": "1034567812",
-      "santiago mendoza": "1021987654",
-      "isabella morales": "1012345678",
-      "mateo hernández": "1035678901",
-      "mateo hernandez": "1035678901",
-      "gabriela rincón": "1024567891",
-      "gabriela rincon": "1024567891",
-      "sebastián quintero": "1016789012",
-      "sebastian quintero": "1016789012",
-      "lucía fernández": "1025678912",
-      "lucia fernandez": "1025678912",
-      "samuel david ospina": "1013456789",
-      "samuel ospina": "1013456789",
-      "valeria duarte": "1031245678",
-      "nicolás bermúdez": "1026789123",
-      "nicolas bermudez": "1026789123"
-    };
+    const trimmed = nameSearch.trim();
+    const selectedLabel = currentAthlete
+      ? currentAthlete.maskedDocument
+        ? `${currentAthlete.name} (${currentAthlete.maskedDocument})`
+        : currentAthlete.name
+      : "";
 
-    const unsub = onSnapshot(collection(db, "athletes"), (snap) => {
-      // Sincronizar automáticamente en Firestore si hay pocos registros
-      if (snap.size < 15) {
-        seedAdditionalAthletes().catch(() => {});
-      }
+    if (trimmed.length < MIN_ATHLETE_SEARCH_CHARS) {
+      setSearchResults([]);
+      setSearchingAthletes(false);
+      setHasSearched(false);
+      return;
+    }
 
-      const list: AthleteData[] = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        const rawDoc = data.documento || data.numeroIdentidad || data.cedula || data.identificacion || data.idNumber;
-        const nameKey = (data.name || "").toLowerCase().trim();
-        const docNum = rawDoc ? String(rawDoc).trim() : (KNOWN_DOCS[nameKey] || "");
+    if (currentAthlete && trimmed === selectedLabel) {
+      return;
+    }
 
-        list.push({
-          id: d.id,
-          name: data.name || "Sin Nombre",
-          documento: docNum,
-          age: data.age,
-          category: data.category,
-          group: data.group,
-          email: data.email || "deportista@soul.com",
-          phone: data.phone || "3001234567",
-          plan: data.plan || "Plan Alfa",
-          status: data.status || "Activo",
-          financialStatus: (data.financialStatus as FinancialStatus) || (data.status === "Inactivo" ? "En mora" : "Al día"),
-          lastPaymentDate: data.lastPaymentDate,
-          lastPaymentReference: data.lastPaymentReference,
-          amountDue: data.amountDue || 0
-        });
-      });
-
-      // Asegurar que todos los 17 deportistas estén presentes
-      const existingDocs = new Set(list.map((a) => a.documento).filter(Boolean));
-      const existingNames = new Set(list.map((a) => a.name.toLowerCase().trim()));
-
-      initialAthletes.forEach((item, idx) => {
-        const docKey = String(item.documento).trim();
-        const nameKey = item.name.toLowerCase().trim();
-        if (!existingDocs.has(docKey) && !existingNames.has(nameKey)) {
-          list.push({
-            id: `seed-ath-${idx}-${item.documento}`,
-            name: item.name,
-            documento: item.documento,
-            age: item.age,
-            category: item.category,
-            group: item.group,
-            email: item.email,
-            phone: item.phone,
-            plan: item.plan,
-            status: item.status as any,
-            financialStatus: item.financialStatus as any,
-            lastPaymentDate: (item as any).lastPaymentDate,
-            lastPaymentReference: (item as any).lastPaymentReference,
-            amountDue: 0
-          });
+    const controller = new AbortController();
+    setSearchingAthletes(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await searchPublicAthletes(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setSearchResults(matches);
+          setHasSearched(true);
         }
-      });
-
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      setAthletes(list);
-      if (list.length > 0 && !selectedAthleteId) {
-        setSelectedAthleteId(list[0].id);
+      } catch {
+        if (!controller.signal.aborted) {
+          setSearchResults([]);
+          setHasSearched(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchingAthletes(false);
+        }
       }
-    }, (err) => {
-      console.error("Error cargando atletas, usando plantilla completa:", err);
-      const fallbackList: AthleteData[] = initialAthletes.map((item, idx) => ({
-        id: `offline-${idx}-${item.documento}`,
-        name: item.name,
-        documento: item.documento,
-        age: item.age,
-        category: item.category,
-        group: item.group,
-        email: item.email,
-        phone: item.phone,
-        plan: item.plan,
-        status: item.status as any,
-        financialStatus: item.financialStatus as any,
-        lastPaymentDate: (item as any).lastPaymentDate,
-        lastPaymentReference: (item as any).lastPaymentReference,
-        amountDue: 0
-      }));
-      fallbackList.sort((a, b) => a.name.localeCompare(b.name));
-      setAthletes(fallbackList);
-    });
+    }, 240);
 
-    return () => unsub();
-  }, []);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [nameSearch, currentAthlete]);
 
-  // Cargar transacciones de la colección finances
+  // Escuchar únicamente torneos públicos
   useEffect(() => {
-    const unsubFinances = onSnapshot(collection(db, "finances"), (snap) => {
-      const txs: PaymentTransaction[] = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        txs.push({
-          id: d.id,
-          txCode: data.txCode || d.id.slice(0, 8).toUpperCase(),
-          date: data.date || "Reciente",
-          athlete: data.athlete || "Deportista",
-          athleteId: data.athleteId,
-          type: data.type || "income",
-          amount: Number(data.amount) || 0,
-          status: data.status === "completed" ? "completed" : data.status === "declined" ? "declined" : "pending",
-          concept: data.concept || "Mensualidad",
-          paymentMethod: data.paymentMethod || "Wompi / PSE",
-          wompiReference: data.wompiReference || data.reference || data.txCode,
-          wompiTxId: data.wompiTxId
-        });
-      });
-      setTransactions(txs);
-    }, (err) => {
-      console.error("Error cargando finanzas:", err);
-    });
-
-    // Escuchar colección de torneos en tiempo real
     const unsubTournaments = onSnapshot(collection(db, "tournaments"), (snapshot) => {
       const list: TournamentOption[] = [];
       snapshot.forEach((docSnap) => {
@@ -313,46 +208,26 @@ export default function AthletePaymentPortal() {
     });
 
     return () => {
-      unsubFinances();
       unsubTournaments();
     };
   }, []);
 
   const [showSuggestions, setShowSuggestions] = useState(false);
 
-  // Atletas filtrados por lo que el usuario escribe (nombre o número de identidad)
-  const filteredAthletes = useMemo(() => {
-    if (!nameSearch.trim()) return [];
-    const term = nameSearch.toLowerCase().trim();
-    return athletes.filter((a) => {
-      const nameMatch = a.name.toLowerCase().includes(term);
-      const docMatch = a.documento ? a.documento.toLowerCase().includes(term) : false;
-      return nameMatch || docMatch;
-    });
-  }, [athletes, nameSearch]);
-
-  // Atleta seleccionado actualmente
-  const currentAthlete = useMemo(() => {
-    return athletes.find((a) => a.id === selectedAthleteId) || null;
-  }, [athletes, selectedAthleteId]);
-
   // Lista combinada de torneos disponibles
   const tournamentList = useMemo(() => {
     return dbTournaments.length > 0 ? dbTournaments : TOURNAMENT_OPTIONS;
   }, [dbTournaments]);
 
-  // Información del plan del atleta
-  const planDetails = useMemo(() => {
-    return getPlanDetails(currentAthlete?.plan || "Plan Alfa");
-  }, [currentAthlete?.plan]);
+  // Regla única de negocio según estado de cuenta (Al día -> bloqueado, En mora -> SIN Pronto Pago)
+  const paymentEligibility = useMemo(
+    () => evaluatePaymentEligibility(currentAthlete),
+    [currentAthlete]
+  );
 
-  // Cálculo de tarifa según fecha (Pronto pago hasta el 5 del mes)
-  const currentDay = new Date().getDate();
-  const isProntoPago = currentDay <= 5;
-  const currentFee = useMemo(() => {
-    if (!planDetails) return 135000;
-    return isProntoPago ? planDetails.prontoPagoPrice : planDetails.normalPrice;
-  }, [planDetails, isProntoPago]);
+  const planDetails = paymentEligibility.planInfo;
+  const isProntoPago = paymentEligibility.canUseProntoPago;
+  const currentFee = paymentEligibility.payableAmount;
 
   // Torneo seleccionado actualmente y cálculo de precio
   const currentTournament = useMemo(() => {
@@ -387,7 +262,7 @@ export default function AthletePaymentPortal() {
 
   // Redirección directa en segunda pestaña al checkout de Wompi para Mensualidades + Notificación para revisión
   const handleInitiatePayment = async () => {
-    if (!currentAthlete) return;
+    if (!currentAthlete || !paymentEligibility.canPayMonthly || currentFee <= 0) return;
     const link = getWompiPaymentLink(currentAthlete.plan) || OFFICIAL_WOMPI_LINK;
     const openedWindow = window.open(link, "_blank");
     if (openedWindow) {
@@ -398,7 +273,7 @@ export default function AthletePaymentPortal() {
         athleteName: currentAthlete.name,
         athleteId: currentAthlete.id,
         amount: currentFee,
-        concept: `Mensualidad - ${currentAthlete.plan}`,
+        concept: `Mensualidad - ${currentAthlete.plan} (${currentAthlete.financialStatus})`,
         paymentMethod: "Nequi / Wompi (Por revisar)",
         source: "athlete_payment_portal"
       });
@@ -453,9 +328,9 @@ export default function AthletePaymentPortal() {
         amountInCents: amountInCents,
         signatureIntegrity: generatedSignature,
         customerData: {
-          email: currentAthlete.email || "deportista@soul.com",
+          email: "deportista@soul.com",
           fullName: currentAthlete.name,
-          phoneNumber: currentAthlete.phone || "3001234567"
+          phoneNumber: "3000000000"
         },
         onSuccess: async (tx) => {
           await handlePaymentApproved({
@@ -517,7 +392,7 @@ export default function AthletePaymentPortal() {
     setProcessingPayment(false);
   };
 
-  // Acción cuando un pago se aprueba
+  // Acción cuando un pago se aprueba (envía notificación para validación segura por tesorería; no escribe directamente en finanzas desde cliente público)
   const handlePaymentApproved = async (data: {
     reference: string;
     amount: number;
@@ -528,44 +403,13 @@ export default function AthletePaymentPortal() {
     athleteId: string;
   }) => {
     try {
-      // 1. Si es mensualidad, actualizar estado del atleta a "Al día"
-      if (!data.isTournament) {
-        const athleteRef = doc(db, "athletes", data.athleteId);
-        await updateDoc(athleteRef, {
-          financialStatus: "Al día",
-          lastPaymentDate: new Date().toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }),
-          lastPaymentReference: data.reference,
-          updatedAt: serverTimestamp()
-        });
-      }
-
-      // 2. Registrar en la colección finances
-      await addDoc(collection(db, "finances"), {
-        txCode: data.reference,
-        date: new Date().toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }),
-        athlete: data.athleteName,
-        athleteId: data.athleteId,
-        type: "income",
-        amount: data.amount,
-        status: "completed",
-        concept: data.concept,
-        paymentMethod: "Wompi (Widget)",
-        wompiReference: data.reference,
-        wompiTxId: data.wompiId,
-        createdAt: serverTimestamp()
-      });
-
-      // 3. Registrar en payment_notifications para alertar al panel administrativo
-      await addDoc(collection(db, "payment_notifications"), {
+      await sendPortalPaymentNotification({
         athleteName: data.athleteName,
         athleteId: data.athleteId,
         amount: data.amount,
         concept: data.concept,
         paymentMethod: "Wompi",
-        reference: data.reference,
-        status: "APPROVED",
-        read: false,
-        createdAt: serverTimestamp()
+        source: "athlete_payment_portal"
       });
 
       setPaymentSuccessData({
@@ -575,7 +419,7 @@ export default function AthletePaymentPortal() {
         plan: data.concept
       });
     } catch (e) {
-      console.error("Error actualizando base de datos tras pago:", e);
+      console.error("Error enviando confirmación de pago:", e);
     }
   };
 
@@ -654,10 +498,11 @@ export default function AthletePaymentPortal() {
             <Search className="w-4 h-4 text-purple-400 shrink-0" />
             <input
               type="text"
-              placeholder="Buscar por nombre o N° de identidad..."
+              placeholder="Buscar por nombre o N° de identidad (mín. 3 letras)..."
               value={nameSearch}
               onChange={(e) => {
                 setNameSearch(e.target.value);
+                if (currentAthlete) setCurrentAthlete(null);
                 setShowSuggestions(true);
               }}
               onFocus={() => setShowSuggestions(true)}
@@ -669,7 +514,9 @@ export default function AthletePaymentPortal() {
                 onClick={() => {
                   setNameSearch("");
                   setShowSuggestions(false);
-                  setSelectedAthleteId("");
+                  setCurrentAthlete(null);
+                  setSearchResults([]);
+                  setHasSearched(false);
                   setPaymentSuccessData(null);
                 }}
                 className="text-zinc-400 hover:text-white text-xs px-1"
@@ -680,28 +527,37 @@ export default function AthletePaymentPortal() {
             )}
           </div>
 
-          {/* Menú Flotante de Resultados de Búsqueda (Solo visible al escribir) */}
-          {showSuggestions && nameSearch.trim().length > 0 && (
+          {/* Menú Flotante de Resultados de Búsqueda (Privado: mínimo 3 caracteres, jamás muestra la lista completa) */}
+          {showSuggestions && !currentAthlete && (
             <div className="absolute top-full left-0 right-0 mt-1.5 bg-[#140b20] border border-purple-500/40 rounded-xl shadow-2xl z-50 max-h-60 overflow-y-auto">
-              {filteredAthletes.length === 0 ? (
+              {nameSearch.trim().length < MIN_ATHLETE_SEARCH_CHARS ? (
+                <div className="p-3 text-xs text-zinc-400 text-center">
+                  Escribe al menos {MIN_ATHLETE_SEARCH_CHARS} caracteres de tu nombre o documento.
+                </div>
+              ) : searchingAthletes ? (
+                <div className="p-3 text-xs text-zinc-400 text-center">
+                  Buscando coincidencias...
+                </div>
+              ) : hasSearched && searchResults.length === 0 ? (
                 <div className="p-3 text-xs text-zinc-400 text-center">
                   No se encontró ningún deportista con ese nombre o número de identidad.
                 </div>
               ) : (
-                filteredAthletes.map((a) => (
+                searchResults.map((a) => (
                   <div
                     key={a.id}
                     onClick={() => {
-                      setSelectedAthleteId(a.id);
-                      setNameSearch(a.documento ? `${a.name} (${a.documento})` : a.name);
+                      setCurrentAthlete(a);
+                      setNameSearch(a.maskedDocument ? `${a.name} (${a.maskedDocument})` : a.name);
+                      setSearchResults([]);
                       setShowSuggestions(false);
                       setPaymentSuccessData(null);
                     }}
                     className="p-3 hover:bg-purple-900/30 cursor-pointer border-b border-white/5 last:border-b-0 flex items-center justify-between text-xs transition-colors"
                   >
                     <span className="font-semibold text-white">{a.name}</span>
-                    {a.documento && (
-                      <span className="font-mono text-zinc-400 text-[11px]">Doc: {a.documento}</span>
+                    {a.maskedDocument && (
+                      <span className="font-mono text-zinc-400 text-[11px]">Doc: {a.maskedDocument}</span>
                     )}
                   </div>
                 ))
@@ -793,9 +649,9 @@ export default function AthletePaymentPortal() {
                     {currentAthlete ? (
                       <>
                         {currentAthlete.name}
-                        {currentAthlete.documento && (
+                        {currentAthlete.maskedDocument && (
                           <span className="text-xs font-mono font-normal text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700/60">
-                            Doc: {currentAthlete.documento}
+                            Doc: {currentAthlete.maskedDocument}
                           </span>
                         )}
                         <span className="text-sm font-normal text-zinc-400">({currentAthlete.category} • {currentAthlete.group})</span>
@@ -845,19 +701,29 @@ export default function AthletePaymentPortal() {
                   {/* Valor de Mensualidad */}
                   <div className="bg-[#191029]/70 border border-[#2e1d44] p-4 rounded-xl flex flex-col justify-between">
                     <div>
-                      <span className="text-xs text-zinc-400 font-medium">Valor de Mensualidad</span>
+                      <span className="text-xs text-zinc-400 font-medium">
+                        {paymentEligibility.isUpToDate ? "Saldo Pendiente" : "Total a Pagar"}
+                      </span>
                       <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-2xl font-black text-white">{formatCurrency(currentFee)}</span>
+                        <span className="text-2xl font-black text-white">
+                          {paymentEligibility.isUpToDate ? "$0" : formatCurrency(currentFee)}
+                        </span>
                       </div>
                       <p className="text-[11px] text-zinc-400 mt-0.5">
-                        {isProntoPago ? "✨ Tarifa con Pronto Pago" : "Tarifa estándar del mes"}
+                        {paymentEligibility.isUpToDate
+                          ? "Mensualidad actual cubierta"
+                          : paymentEligibility.isOverdue
+                          ? "Tarifa plena por mora (sin descuento de pronto pago)"
+                          : "Saldo restante del periodo"}
                       </p>
                     </div>
-                    <div className="mt-3">
-                      <span className="text-[11px] text-emerald-400 font-medium">
-                        Pronto pago: {formatCurrency(planDetails?.prontoPagoPrice || 135000)} (hasta el 5)
-                      </span>
-                    </div>
+                    {!paymentEligibility.isOverdue && !paymentEligibility.isUpToDate && (
+                      <div className="mt-3">
+                        <span className="text-[11px] text-amber-300 font-medium">
+                          Abonado: {formatCurrency(currentAthlete.valorAbonado)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Próximo Vencimiento / Fecha */}
@@ -885,38 +751,46 @@ export default function AthletePaymentPortal() {
 
                 {/* Aviso Explicativo del Estado */}
                 <div className={`p-4 rounded-xl border flex items-start gap-3 ${
-                  currentAthlete.financialStatus === 'En mora'
-                    ? 'bg-rose-950/30 border-rose-500/30 text-rose-300'
+                  paymentEligibility.isOverdue
+                    ? 'bg-rose-950/30 border-rose-500/30 text-rose-200'
+                    : paymentEligibility.isUpToDate
+                    ? 'bg-emerald-950/30 border-emerald-500/35 text-emerald-200'
                     : 'bg-purple-950/20 border-purple-500/20 text-zinc-300'
                 }`}>
                   <StatusIcon className={`w-5 h-5 shrink-0 mt-0.5 ${
-                    currentAthlete.financialStatus === 'En mora' ? 'text-rose-400' : 'text-purple-400'
+                    paymentEligibility.isOverdue
+                      ? 'text-rose-400'
+                      : paymentEligibility.isUpToDate
+                      ? 'text-emerald-400'
+                      : 'text-purple-400'
                   }`} />
                   <div className="text-xs space-y-1">
-                    <p className="font-semibold">{financialStatusBadge.desc}</p>
-                    <p className="text-zinc-400">
-                      {PRONTO_PAGO_DEADLINE}. Puedes pagar con tarjetas crédito/débito, PSE, Nequi o Bancolombia directamente por Wompi.
+                    <p className="font-semibold">{paymentEligibility.statusHeadline}</p>
+                    <p className="opacity-85 leading-relaxed">
+                      {paymentEligibility.statusExplanation}
                     </p>
                   </div>
                 </div>
 
-                {/* Botón Principal de Pago */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-                  <div className="text-xs text-zinc-400 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>Transacción segura y encriptada por Wompi Bancolombia</span>
-                  </div>
+                {/* Botón Principal de Pago (Oculto cuando el deportista está Al día) */}
+                {paymentEligibility.canPayMonthly && (
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+                    <div className="text-xs text-zinc-400 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <span>Transacción segura y encriptada por Wompi Bancolombia</span>
+                    </div>
 
-                  <Button
-                    size="lg"
-                    onClick={handleInitiatePayment}
-                    disabled={processingPayment}
-                    className="w-full sm:w-auto bg-gradient-to-r from-rose-700 via-purple-700 to-indigo-700 hover:from-rose-600 hover:via-purple-600 hover:to-indigo-600 text-white font-bold px-8 shadow-[0_0_25px_rgba(147,51,234,0.45)] border border-purple-400/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                  >
-                    <CreditCard className="w-5 h-5 mr-2" />
-                    {processingPayment ? "Iniciando Wompi..." : `Pagar Mensualidad (${formatCurrency(currentFee)})`}
-                  </Button>
-                </div>
+                    <Button
+                      size="lg"
+                      onClick={handleInitiatePayment}
+                      disabled={processingPayment}
+                      className="w-full sm:w-auto bg-gradient-to-r from-rose-700 via-purple-700 to-indigo-700 hover:from-rose-600 hover:via-purple-600 hover:to-indigo-600 text-white font-bold px-8 shadow-[0_0_25px_rgba(147,51,234,0.45)] border border-purple-400/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                    >
+                      <CreditCard className="w-5 h-5 mr-2" />
+                      {processingPayment ? "Iniciando Wompi..." : `Pagar Mensualidad (${formatCurrency(currentFee)})`}
+                    </Button>
+                  </div>
+                )}
 
               </CardContent>
             ) : (
@@ -1048,7 +922,7 @@ export default function AthletePaymentPortal() {
                 <div className="flex justify-between text-zinc-400">
                   <span>Documento:</span>
                   <span className="font-mono text-purple-300">
-                    {currentAthlete?.documento || "---"}
+                    {currentAthlete?.maskedDocument || "---"}
                   </span>
                 </div>
                 <div className="border-t border-[#2d1c47] pt-2 flex justify-between items-baseline font-bold">

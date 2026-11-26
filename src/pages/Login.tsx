@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
-import { auth, db, resolveDatabaseAccount, saveActiveSession } from "@/lib/firebase";
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { auth, db, resolveDatabaseAccount, saveActiveSession, clearActiveSession } from "@/lib/firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
+import { getDefaultRouteForRole } from "@/lib/rbac";
 import { useNavigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,50 +34,43 @@ export default function Login() {
     }
 
     try {
-      // 1. Consultar información de la cuenta en la base de datos (Firestore / Local / Semilla)
+      // 1. Verificar PRIMERO si el correo pertenece a personal autorizado (Staff / Admin / Finanzas / Marketing / Entrenador)
+      // Seguridad crítica: ningún deportista, visitante o correo externo puede auto-registrarse ni entrar al panel.
       const dbAccount = await resolveDatabaseAccount(cleanEmail);
+      if (!dbAccount.found || !dbAccount.isStaff || !dbAccount.role) {
+        clearActiveSession();
+        setError(
+          "Acceso denegado: este correo no pertenece al personal autorizado del club. Si eres estudiante o acudiente, usa el Portal de Pagos o Inscripción Web."
+        );
+        setLoading(false);
+        return;
+      }
+
       let authenticatedUser: any = null;
       let isFirstLogin = false;
 
-      // 2. Intentar inicio de sesión estándar en Firebase Authentication
+      // 2. Intentar inicio de sesión estándar en Firebase Authentication (SIN auto-crear cuentas nuevas)
       try {
         const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
         authenticatedUser = userCredential.user;
       } catch (authErr: any) {
-        // Si la cuenta está registrada en la base de datos pero aún no existe en Firebase Auth,
-        // auto-provisionarla en Firebase Auth en su primer inicio de sesión
-        if (cleanPassword.length >= 6) {
-          try {
-            const createdCred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-            authenticatedUser = createdCred.user;
+        // 3. Respaldo controlado SOLO para cuentas de staff previamente registradas por el Admin
+        const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
+        const savedPass = customPasswords[cleanEmail];
+
+        const matchesStaffProvisionedPassword =
+          (savedPass && savedPass === cleanPassword) ||
+          (!savedPass && cleanPassword === "Soul2026*" && cleanEmail !== "andirojas0821@gmail.com");
+
+        if (matchesStaffProvisionedPassword) {
+          if (!savedPass || cleanPassword === "Soul2026*") {
             isFirstLogin = true;
-          } catch {
-            // Si el correo ya existe en Firebase Auth con otra clave, continuar al respaldo solo si aplica
           }
-        }
-
-        // 3. Si es una cuenta registrada en la base de datos (Admin, Entrenador o Usuario registrado),
-        // permitir el acceso vinculando su sesión de base de datos
-        if (!authenticatedUser && dbAccount.found) {
-          const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
-          const savedPass = customPasswords[cleanEmail];
-
-          if (
-            savedPass
-              ? savedPass === cleanPassword
-              : cleanPassword === "Soul2026*" ||
-                cleanPassword === dbAccount.documento ||
-                cleanPassword.length >= 6
-          ) {
-            if (!savedPass || cleanPassword === "Soul2026*") {
-              isFirstLogin = true;
-            }
-            authenticatedUser = {
-              uid: `db-${cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
-              email: cleanEmail,
-              displayName: dbAccount.displayName
-            };
-          }
+          authenticatedUser = {
+            uid: `db-${cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
+            email: cleanEmail,
+            displayName: dbAccount.displayName
+          };
         }
 
         if (!authenticatedUser) {
@@ -84,7 +78,7 @@ export default function Login() {
         }
       }
 
-      // 4. Resolver rol final sin que errores de permisos de Firestore bloqueen el ingreso
+      // 4. Re-validar rol final tras autenticar en Firebase Auth
       const isProvisionalLogin = cleanPassword === "Soul2026*";
       if (isProvisionalLogin && cleanEmail !== "andirojas0821@gmail.com") {
         try {
@@ -93,6 +87,16 @@ export default function Login() {
       }
 
       const finalAccount = await resolveDatabaseAccount(cleanEmail, authenticatedUser.uid);
+      if (!finalAccount.isStaff || !finalAccount.role) {
+        try {
+          await signOut(auth);
+        } catch {}
+        clearActiveSession();
+        setError("Acceso restringido: tu cuenta no cuenta con permisos de personal administrativo.");
+        setLoading(false);
+        return;
+      }
+
       const role = finalAccount.role;
       const mustChangePassword =
         cleanEmail === "andirojas0821@gmail.com"
@@ -121,7 +125,7 @@ export default function Login() {
 
       saveActiveSession(authenticatedUser, role, mustChangePassword);
       setUser(authenticatedUser, role, mustChangePassword);
-      navigate("/dashboard");
+      navigate(getDefaultRouteForRole(role), { replace: true });
     } catch (err: any) {
       console.error(err);
       if (
@@ -139,7 +143,18 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-zinc-950 p-4 relative overflow-hidden transition-colors">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 p-4 relative overflow-hidden transition-colors">
+      {/* Regresar al sitio público (arriba izquierda) */}
+      <div className="absolute top-5 left-5 z-20">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-200 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 shadow-2xs transition-colors"
+        >
+          <span aria-hidden="true">←</span>
+          <span>Volver al sitio público</span>
+        </Link>
+      </div>
+
       {/* Switch de Modo Claro / Oscuro */}
       <div className="absolute top-5 right-5 z-20">
         <ThemeToggle compact />

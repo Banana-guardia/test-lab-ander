@@ -155,7 +155,22 @@ export default function Prospects() {
         byKey.set(key, prev ? { ...prev, ...s } : s);
       });
 
-      const merged = Array.from(byKey.values()).sort((a, b) => {
+      const isCourtesyRecord = (s: Solicitud) => {
+        const obj = (s.objetivo || "").toLowerCase();
+        const plan = (s.plan || "").toLowerCase();
+        const orig = (s.origen || "").toLowerCase();
+        return (
+          obj.includes("cortesía") ||
+          obj.includes("cortesia") ||
+          plan.includes("cortesía") ||
+          plan.includes("cortesia") ||
+          orig === "landing_estilosoul"
+        );
+      };
+
+      const merged = Array.from(byKey.values())
+        .filter((s) => !isCourtesyRecord(s))
+        .sort((a, b) => {
         const tA = a.fecha_creacion?.toMillis
           ? a.fecha_creacion.toMillis()
           : (a as any).fecha_creacion_iso
@@ -468,7 +483,7 @@ export default function Prospects() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight">Gestión de Solicitudes e Inscripciones</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight">Nuevas Inscripciones</h1>
             {totalNuevas > 0 && (
               <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20 tabular-nums">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -477,16 +492,24 @@ export default function Prospects() {
             )}
           </div>
           <p className="text-slate-500 dark:text-zinc-400 mt-1 text-xs sm:text-sm">
-            Aquí puedes validar toda la información del formulario de inscripción (EPS, alergias, acudientes, talla y documentos adjuntos) antes de aprobar al deportista.
+            Aquí puedes validar únicamente las fichas formales de inscripción (EPS, alergias, acudientes, talla y documentos adjuntos). Las clases de cortesía se gestionan en su propio módulo.
           </p>
         </div>
 
-        <Link to="/inscripcion" target="_blank">
-          <Button className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white text-xs font-semibold rounded-lg gap-1.5 shadow-sm">
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Abrir Formulario de Inscripción</span>
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/courtesy-classes">
+            <Button variant="outline" className="text-xs font-semibold rounded-lg gap-1.5 border-slate-200 dark:border-zinc-700">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Ver Clases de Cortesía</span>
+            </Button>
+          </Link>
+          <Link to="/inscripcion" target="_blank">
+            <Button className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white text-xs font-semibold rounded-lg gap-1.5 shadow-sm">
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Abrir Formulario de Inscripción</span>
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Tarjetas de Métricas */}

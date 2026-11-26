@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { db } from "@/lib/firebase";
+import { db, createCoachAuthUser } from "@/lib/firebase";
 import {
   collection,
   onSnapshot,
@@ -11,8 +11,14 @@ import {
   query,
   where
 } from "firebase/firestore";
-import { createCoachAuthUser } from "@/lib/firebase";
 import { useAuthStore } from "@/store/authStore";
+import {
+  ASSIGNABLE_ROLES,
+  ROLE_DEFINITIONS,
+  normalizeUserRole,
+  type AssignableRole,
+  type NonNullUserRole
+} from "@/lib/rbac";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -29,47 +35,85 @@ import {
   Mail,
   X,
   Search,
-  Sparkles,
-  Eye
+  Sparkles
 } from "lucide-react";
-
-export type SystemRole = "admin" | "management" | "coach";
 
 export interface SystemUser {
   id: string;
   uid?: string;
   email: string;
   displayName: string;
-  role: SystemRole;
+  role: NonNullUserRole;
   mustChangePassword?: boolean;
   coachDocId?: string;
   createdAt?: any;
   updatedAt?: any;
 }
 
-const ROLE_INFO: Record<SystemRole, { label: string; badgeClass: string; desc: string; modules: string[] }> = {
-  admin: {
-    label: "👑 Administrador Total",
-    badgeClass: "bg-pink-500/20 text-pink-300 border-pink-500/40",
-    desc: "Acceso total a finanzas, deportistas, usuarios, inventario y configuración.",
-    modules: ["Todos los 11 módulos del sistema + Gestión de Roles"]
-  },
-  management: {
-    label: "💼 Coordinación / Gestión",
-    badgeClass: "bg-amber-500/20 text-amber-300 border-amber-500/40",
-    desc: "Acceso administrativo a inscripciones, cartera, grupos, entrenadores e inventario.",
-    modules: ["Dashboard", "Solicitudes", "Deportistas", "Planes", "Pagos", "Grupos", "Entrenadores", "Asistencia", "Finanzas", "Inventario"]
-  },
-  coach: {
-    label: "🏐 Entrenador de Cancha",
-    badgeClass: "bg-purple-500/20 text-purple-300 border-purple-500/40",
-    desc: "Vista restringida y protegida. Solo ve sus horas, grupos y toma de asistencia (sin datos financieros ni teléfonos de alumnos).",
-    modules: ["Mi Resumen de Cancha (Dashboard Profe)", "Grupos (Solo Nombre y Grupo)", "Asistencia & Mis Horas Dictadas"]
+const LOCAL_USERS_KEY = "soul_local_users";
+const LOCAL_PASSWORDS_KEY = "soul_user_passwords";
+
+function readLocalUsers(): SystemUser[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((u: any) => u && u.email)
+      .map((u: any) => {
+        const cleanEmail = String(u.email).trim().toLowerCase();
+        return {
+          id: u.id || `local_${cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
+          uid: u.uid,
+          email: cleanEmail,
+          displayName: u.displayName || u.name || cleanEmail.split("@")[0],
+          role: normalizeUserRole(u.role, "coach"),
+          mustChangePassword: Boolean(u.mustChangePassword)
+        };
+      });
+  } catch {
+    return [];
   }
-};
+}
+
+function upsertLocalUser(userObj: {
+  id?: string;
+  uid?: string;
+  email: string;
+  displayName: string;
+  role: NonNullUserRole;
+  mustChangePassword: boolean;
+}) {
+  try {
+    const cleanEmail = userObj.email.trim().toLowerCase();
+    const existing = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
+    const filtered = Array.isArray(existing)
+      ? existing.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail)
+      : [];
+    filtered.push({
+      id: userObj.id || userObj.uid || cleanEmail.replace(/[^a-zA-Z0-9]/g, "_"),
+      uid: userObj.uid,
+      email: cleanEmail,
+      displayName: userObj.displayName,
+      role: userObj.role,
+      mustChangePassword: userObj.mustChangePassword
+    });
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(filtered));
+  } catch {}
+}
+
+function removeLocalUser(email: string) {
+  try {
+    const cleanEmail = email.trim().toLowerCase();
+    const existing = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "[]");
+    if (!Array.isArray(existing)) return;
+    const filtered = existing.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail);
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(filtered));
+  } catch {}
+}
 
 export default function UsersRoles() {
-  const { user: currentUser, role: currentRole, setUser } = useAuthStore();
+  const { user: currentUser, role: currentRole } = useAuthStore();
+
   const [users, setUsers] = useState<SystemUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -78,115 +122,201 @@ export default function UsersRoles() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Formulario para crear nuevo usuario en Firebase Authentication + Firestore
   const [formData, setFormData] = useState({
     displayName: "",
     email: "",
     password: "Soul2026*",
-    role: "coach" as SystemRole,
+    role: "finance" as AssignableRole,
     mustChangePassword: true
   });
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
   };
 
-  // Escuchar colección 'users' en tiempo real y asegurar que el admin actual esté registrado
-  useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, "users"), async (snapshot) => {
-      const list: SystemUser[] = [];
-      let currentAdminFound = false;
+  const mergeAllUsers = (fsUsers: SystemUser[], coachUsers: SystemUser[]): SystemUser[] => {
+    const byEmail = new Map<string, SystemUser>();
 
-      snapshot.forEach((docSnap) => {
-        const d = docSnap.data();
-        if (currentUser && (docSnap.id === currentUser.uid || d.email === currentUser.email)) {
-          currentAdminFound = true;
-        }
-        list.push({
-          id: docSnap.id,
-          uid: d.uid || docSnap.id,
-          email: d.email || "Sin correo",
-          displayName: d.displayName || d.name || (d.email ? d.email.split("@")[0] : "Usuario SOUL"),
-          role: (d.role as SystemRole) || (d.email === "andirojas0821@gmail.com" ? "admin" : "coach"),
-          mustChangePassword: !!d.mustChangePassword,
-          coachDocId: d.coachDocId,
-          createdAt: d.createdAt,
-          updatedAt: d.updatedAt
-        });
-      });
-
-      // Si el usuario actual de Firebase Auth no aparece aún en la colección users, registrarlo automáticamente
-      if (currentUser && !currentAdminFound) {
-        const defaultRole: SystemRole = currentUser.email === "andirojas0821@gmail.com" ? "admin" : "coach";
-        try {
-          await setDoc(doc(db, "users", currentUser.uid), {
-            uid: currentUser.uid,
-            email: currentUser.email,
-            displayName: currentUser.displayName || "Administrador Principal SOUL",
-            role: defaultRole,
-            mustChangePassword: false,
-            createdAt: serverTimestamp()
-          }, { merge: true });
-        } catch (e) {
-          console.error("Error auto-registrando usuario actual:", e);
-        }
+    // Prioridad: Firestore -> localStorage -> coaches
+    fsUsers.forEach((u) => byEmail.set(u.email.toLowerCase().trim(), u));
+    readLocalUsers().forEach((lu) => {
+      const key = lu.email.toLowerCase().trim();
+      if (!byEmail.has(key)) {
+        byEmail.set(key, lu);
       }
+    });
+    coachUsers.forEach((cu) => {
+      const key = cu.email.toLowerCase().trim();
+      if (!byEmail.has(key)) {
+        byEmail.set(key, cu);
+      }
+    });
 
-      // También sincronizar entrenadores de la colección 'coaches' que tengan correo pero no estén en 'users'
+    if (currentUser?.email) {
+      const key = currentUser.email.toLowerCase().trim();
+      if (!byEmail.has(key)) {
+        byEmail.set(key, {
+          id: currentUser.uid,
+          uid: currentUser.uid,
+          email: key,
+          displayName: currentUser.displayName || "Administrador Principal SOUL",
+          role: key === "andirojas0821@gmail.com" ? "admin" : normalizeUserRole(currentRole, "admin"),
+          mustChangePassword: false
+        });
+      }
+    }
+
+    const order: Record<NonNullUserRole, number> = {
+      admin: 0,
+      finance: 1,
+      marketing: 2,
+      coach: 3,
+      management: 4
+    };
+
+    return Array.from(byEmail.values()).sort((a, b) => {
+      const diff = (order[a.role] ?? 9) - (order[b.role] ?? 9);
+      if (diff !== 0) return diff;
+      return (a.displayName || "").localeCompare(b.displayName || "");
+    });
+  };
+
+  // Escuchar colección 'users' en tiempo real + respaldo local y coaches
+  useEffect(() => {
+    let latestFsUsers: SystemUser[] = [];
+    let latestCoachUsers: SystemUser[] = [];
+
+    const refreshMerged = () => {
+      setUsers(mergeAllUsers(latestFsUsers, latestCoachUsers));
+      setLoading(false);
+    };
+
+    const loadCoaches = async () => {
       try {
         const coachesSnap = await getDocs(collection(db, "coaches"));
-        const existingEmails = new Set(list.map((u) => u.email.toLowerCase().trim()));
+        const list: SystemUser[] = [];
         coachesSnap.forEach((cDoc) => {
           const cData = cDoc.data();
           const cEmail = (cData.email || "").trim().toLowerCase();
-          if (cEmail && !existingEmails.has(cEmail)) {
-            existingEmails.add(cEmail);
+          if (cEmail) {
             list.push({
               id: `coach_${cDoc.id}`,
-              email: cData.email,
-              displayName: cData.name || cData.email.split("@")[0],
+              email: cEmail,
+              displayName: cData.name || cEmail.split("@")[0],
               role: "coach",
               mustChangePassword: true,
               coachDocId: cDoc.id
             });
           }
         });
-      } catch {}
+        latestCoachUsers = list;
+        refreshMerged();
+      } catch {
+        refreshMerged();
+      }
+    };
 
-      list.sort((a, b) => {
-        if (a.role === "admin" && b.role !== "admin") return -1;
-        if (a.role !== "admin" && b.role === "admin") return 1;
-        return (a.displayName || "").localeCompare(b.displayName || "");
-      });
+    loadCoaches();
 
-      setUsers(list);
-      setLoading(false);
-    });
+    const unsubscribe = onSnapshot(
+      collection(db, "users"),
+      async (snapshot) => {
+        const list: SystemUser[] = [];
+        let currentFound = false;
+
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const cleanEmail = String(d.email || "").trim().toLowerCase();
+          if (currentUser && (docSnap.id === currentUser.uid || cleanEmail === currentUser.email?.toLowerCase())) {
+            currentFound = true;
+          }
+          list.push({
+            id: docSnap.id,
+            uid: d.uid || docSnap.id,
+            email: cleanEmail || "sin-correo@soul.com",
+            displayName: d.displayName || d.name || (cleanEmail ? cleanEmail.split("@")[0] : "Usuario SOUL"),
+            role: normalizeUserRole(d.role, cleanEmail === "andirojas0821@gmail.com" ? "admin" : "coach"),
+            mustChangePassword: Boolean(d.mustChangePassword),
+            coachDocId: d.coachDocId,
+            createdAt: d.createdAt,
+            updatedAt: d.updatedAt
+          });
+        });
+
+        if (currentUser && !currentFound && currentUser.email) {
+          const defaultRole: NonNullUserRole =
+            currentUser.email.toLowerCase() === "andirojas0821@gmail.com" ? "admin" : normalizeUserRole(currentRole, "admin");
+          try {
+            await setDoc(
+              doc(db, "users", currentUser.uid),
+              {
+                uid: currentUser.uid,
+                email: currentUser.email.toLowerCase(),
+                displayName: currentUser.displayName || "Administrador Principal SOUL",
+                role: defaultRole,
+                mustChangePassword: false,
+                createdAt: serverTimestamp()
+              },
+              { merge: true }
+            );
+          } catch {}
+        }
+
+        latestFsUsers = list;
+        refreshMerged();
+      },
+      () => {
+        refreshMerged();
+      }
+    );
 
     return () => unsubscribe();
-  }, [currentUser]);
+  }, [currentUser, currentRole]);
 
   // Cambiar rol de un usuario en tiempo real
-  const handleRoleChange = async (targetUser: SystemUser, newRole: SystemRole) => {
+  const handleRoleChange = async (targetUser: SystemUser, newRole: AssignableRole) => {
+    const cleanEmail = targetUser.email.trim().toLowerCase();
+    if (cleanEmail === "andirojas0821@gmail.com" && newRole !== "admin") {
+      showToast("El administrador propietario principal siempre conserva el rol Administrador Total.");
+      return;
+    }
+
     try {
       setUpdatingId(targetUser.id);
+      const docId =
+        targetUser.id.startsWith("coach_") || targetUser.id.startsWith("local_")
+          ? cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")
+          : targetUser.id;
 
-      // Si era un registro virtual de coach, crear documento formal en 'users'
-      const docId = targetUser.id.startsWith("coach_") ? targetUser.email.replace(/[^a-zA-Z0-9]/g, "_") : targetUser.id;
-
-      await setDoc(doc(db, "users", docId), {
+      upsertLocalUser({
+        id: docId,
         uid: targetUser.uid || docId,
-        email: targetUser.email,
+        email: cleanEmail,
         displayName: targetUser.displayName,
         role: newRole,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        mustChangePassword: Boolean(targetUser.mustChangePassword)
+      });
 
-      showToast(`Rol de ${targetUser.displayName} actualizado a "${ROLE_INFO[newRole].label}"`);
-    } catch (err) {
-      console.error("Error al cambiar rol:", err);
-      alert("No se pudo actualizar el rol en Firestore.");
+      setUsers((prev) => prev.map((u) => (u.email === cleanEmail ? { ...u, role: newRole } : u)));
+
+      try {
+        await setDoc(
+          doc(db, "users", docId),
+          {
+            uid: targetUser.uid || docId,
+            email: cleanEmail,
+            displayName: targetUser.displayName,
+            role: newRole,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn("Rol guardado en respaldo local (Firestore no disponible):", err);
+      }
+
+      showToast(`Rol de ${targetUser.displayName} actualizado a "${ROLE_DEFINITIONS[newRole].label}".`);
     } finally {
       setUpdatingId(null);
     }
@@ -198,7 +328,10 @@ export default function UsersRoles() {
       setUpdatingId(targetUser.id);
       const nextState = !targetUser.mustChangePassword;
       const cleanEmail = targetUser.email.trim().toLowerCase();
-      const docId = targetUser.id.startsWith("coach_") ? cleanEmail.replace(/[^a-zA-Z0-9]/g, "_") : targetUser.id;
+      const docId =
+        targetUser.id.startsWith("coach_") || targetUser.id.startsWith("local_")
+          ? cleanEmail.replace(/[^a-zA-Z0-9]/g, "_")
+          : targetUser.id;
 
       try {
         if (nextState) {
@@ -206,40 +339,46 @@ export default function UsersRoles() {
         } else {
           localStorage.setItem(`soul_password_changed_${cleanEmail}`, "true");
         }
-        const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
-        const filtered = Array.isArray(localUsers)
-          ? localUsers.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail)
-          : [];
-        filtered.push({
-          email: cleanEmail,
-          displayName: targetUser.displayName,
-          role: targetUser.role,
-          mustChangePassword: nextState
-        });
-        localStorage.setItem("soul_local_users", JSON.stringify(filtered));
       } catch {}
 
-      await setDoc(doc(db, "users", docId), {
+      upsertLocalUser({
+        id: docId,
+        uid: targetUser.uid || docId,
         email: cleanEmail,
         displayName: targetUser.displayName,
         role: targetUser.role,
-        mustChangePassword: nextState,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        mustChangePassword: nextState
+      });
+
+      setUsers((prev) =>
+        prev.map((u) => (u.email === cleanEmail ? { ...u, mustChangePassword: nextState } : u))
+      );
+
+      try {
+        await setDoc(
+          doc(db, "users", docId),
+          {
+            email: cleanEmail,
+            displayName: targetUser.displayName,
+            role: targetUser.role,
+            mustChangePassword: nextState,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      } catch {}
 
       showToast(
         nextState
-          ? `Se exigirá cambio de contraseña a ${targetUser.displayName} en su próximo ingreso.`
+          ? `Se exigirá cambio de clave a ${targetUser.displayName} al ingresar.`
           : `Se desactivó el cambio obligatorio de clave para ${targetUser.displayName}.`
       );
-    } catch (err) {
-      console.error("Error al actualizar estado de contraseña:", err);
     } finally {
       setUpdatingId(null);
     }
   };
 
-  // Crear usuario en Firebase Authentication + Asignar Rol en Firestore
+  // Crear usuario en Firebase Authentication + Asignar Rol en Firestore + Respaldo Local
   const handleCreateUserWithRole = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = formData.email.trim().toLowerCase();
@@ -248,342 +387,282 @@ export default function UsersRoles() {
 
     if (!cleanEmail || !cleanName) return;
     if (cleanPass.length < 6) {
-      alert("La contraseña en Firebase Authentication debe tener mínimo 6 caracteres.");
+      alert("La contraseña debe tener mínimo 6 caracteres.");
       return;
     }
 
     try {
       setSubmitting(true);
-      let newUid = "";
+      let newUid = cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
 
       try {
-        // 1. Crear el usuario directamente en Firebase Authentication sin cerrar la sesión actual
         newUid = await createCoachAuthUser(cleanEmail, cleanPass);
       } catch (authErr: any) {
-        // Si el usuario ya lo creaste manualmente en la consola de Firebase Authentication, vinculamos su correo
-        console.warn("Aviso de Firebase Auth:", authErr.message);
-        const existingQ = query(collection(db, "users"), where("email", "==", cleanEmail));
-        const existingSnap = await getDocs(existingQ);
-        if (!existingSnap.empty) {
-          newUid = existingSnap.docs[0].id;
-        } else {
-          newUid = cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
-        }
+        console.warn("Aviso de Firebase Auth:", authErr?.message);
+        try {
+          const existingQ = query(collection(db, "users"), where("email", "==", cleanEmail));
+          const existingSnap = await getDocs(existingQ);
+          if (!existingSnap.empty) {
+            newUid = existingSnap.docs[0].id;
+          }
+        } catch {}
       }
 
-      // 2. Guardar documento en colección 'users' con el rol elegido y respaldo local
+      // Guardar respaldo local de usuario y clave inicial para login inmediato
       try {
         if (formData.mustChangePassword) {
           localStorage.removeItem(`soul_password_changed_${cleanEmail}`);
+        } else {
+          localStorage.setItem(`soul_password_changed_${cleanEmail}`, "true");
         }
-        const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
-        const filtered = Array.isArray(localUsers)
-          ? localUsers.filter((u: any) => (u.email || "").trim().toLowerCase() !== cleanEmail)
-          : [];
-        filtered.push({
-          email: cleanEmail,
-          displayName: cleanName,
-          role: formData.role,
-          mustChangePassword: formData.mustChangePassword
-        });
-        localStorage.setItem("soul_local_users", JSON.stringify(filtered));
+        const customPasswords = JSON.parse(localStorage.getItem(LOCAL_PASSWORDS_KEY) || "{}");
+        customPasswords[cleanEmail] = cleanPass;
+        localStorage.setItem(LOCAL_PASSWORDS_KEY, JSON.stringify(customPasswords));
       } catch {}
 
-      await setDoc(doc(db, "users", newUid), {
+      upsertLocalUser({
+        id: newUid,
         uid: newUid,
         email: cleanEmail,
         displayName: cleanName,
         role: formData.role,
-        mustChangePassword: formData.mustChangePassword,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        mustChangePassword: formData.mustChangePassword
+      });
 
-      // 3. Si el rol es entrenador ('coach'), asegurar que también aparezca en el directorio de Entrenadores
-      if (formData.role === "coach") {
-        const coachesQ = query(collection(db, "coaches"), where("email", "==", cleanEmail));
-        const coachesSnap = await getDocs(coachesQ);
-        if (coachesSnap.empty) {
-          await setDoc(doc(collection(db, "coaches")), {
-            name: cleanName,
-            role: "Entrenador Principal",
+      try {
+        await setDoc(
+          doc(db, "users", newUid),
+          {
+            uid: newUid,
             email: cleanEmail,
-            phone: "",
-            groups: ["Selección A"],
-            createdAt: serverTimestamp()
-          });
+            displayName: cleanName,
+            role: formData.role,
+            mustChangePassword: formData.mustChangePassword,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        // Si el rol es entrenador, reflejar también en directorio de entrenadores
+        if (formData.role === "coach") {
+          const coachesQ = query(collection(db, "coaches"), where("email", "==", cleanEmail));
+          const coachesSnap = await getDocs(coachesQ);
+          if (coachesSnap.empty) {
+            await setDoc(doc(collection(db, "coaches")), {
+              name: cleanName,
+              role: "Entrenador Principal",
+              email: cleanEmail,
+              phone: "",
+              groups: ["Selección A"],
+              createdAt: serverTimestamp()
+            });
+          }
         }
+      } catch (fsErr) {
+        console.warn("Usuario guardado localmente (Firestore sin permisos de escritura):", fsErr);
       }
 
-      showToast(`Usuario "${cleanName}" (${cleanEmail}) configurado con rol ${ROLE_INFO[formData.role].label}`);
+      setUsers((prev) =>
+        mergeAllUsers(
+          [
+            ...prev.filter((u) => u.email.toLowerCase() !== cleanEmail),
+            {
+              id: newUid,
+              uid: newUid,
+              email: cleanEmail,
+              displayName: cleanName,
+              role: formData.role,
+              mustChangePassword: formData.mustChangePassword
+            }
+          ],
+          []
+        )
+      );
+
+      showToast(
+        `Usuario "${cleanName}" (${cleanEmail}) creado con rol ${ROLE_DEFINITIONS[formData.role].label}.`
+      );
       setFormData({
         displayName: "",
         email: "",
         password: "Soul2026*",
-        role: "coach",
+        role: "finance",
         mustChangePassword: true
       });
       setIsModalOpen(false);
     } catch (err: any) {
       console.error("Error creando usuario:", err);
-      alert("Error al registrar usuario: " + (err.message || "Verifica la consola."));
+      alert("Error al registrar usuario: " + (err?.message || "Verifica la consola."));
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Eliminar perfil de rol de Firestore
+  // Eliminar perfil de usuario
   const handleDeleteUserRole = async (targetUser: SystemUser) => {
-    if (targetUser.email === "andirojas0821@gmail.com") {
+    const cleanEmail = targetUser.email.toLowerCase();
+    if (cleanEmail === "andirojas0821@gmail.com") {
       alert("No puedes eliminar al Administrador Principal del sistema.");
       return;
     }
-    if (!confirm(`¿Quitar el perfil de acceso de ${targetUser.displayName} (${targetUser.email})?`)) return;
+    if (!confirm(`¿Quitar el acceso de ${targetUser.displayName} (${targetUser.email})?`)) return;
+
+    removeLocalUser(cleanEmail);
+    setUsers((prev) => prev.filter((u) => u.email.toLowerCase() !== cleanEmail));
 
     try {
       await deleteDoc(doc(db, "users", targetUser.id));
-      showToast(`Perfil de ${targetUser.displayName} eliminado.`);
-    } catch (err) {
-      console.error("Error eliminando perfil:", err);
-    }
+    } catch {}
+
+    showToast(`Perfil de ${targetUser.displayName} eliminado.`);
   };
 
-  // Simulador de Vista en Vivo para que el Admin pruebe cómo se ve cada rol
-  const handlePreviewRole = (previewRole: SystemRole) => {
-    if (!currentUser) return;
-    setUser(currentUser, previewRole, false);
-    showToast(`Vista cambiada a: ${ROLE_INFO[previewRole].label}`);
-  };
-
-  const filteredUsers = users.filter(
-    (u) =>
-      u.displayName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.role.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredUsers = users.filter((u) => {
+    const q = searchTerm.toLowerCase();
+    const roleLabel = ROLE_DEFINITIONS[u.role]?.label.toLowerCase() || "";
+    return (
+      u.displayName.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.role.toLowerCase().includes(q) ||
+      roleLabel.includes(q)
+    );
+  });
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto pb-12">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Toast Flotante */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-950/95 border border-emerald-500/50 text-emerald-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold animate-in slide-in-from-bottom-5">
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-50 bg-emerald-950 border border-emerald-500/50 text-emerald-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold animate-in slide-in-from-bottom-5"
+        >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
       {/* Encabezado Principal */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[#241a2e] pb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-pink-500/15 border border-pink-500/30 text-pink-400">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold text-white tracking-tight">
-                Usuarios & Control de Roles (RBAC)
-              </h1>
-              <p className="text-zinc-400 text-sm mt-0.5">
-                Vincula los correos de <strong className="text-purple-300">Firebase Authentication</strong> y asigna qué información puede ver cada perfil.
-              </p>
-            </div>
+      <div className="agy-card p-5 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 shrink-0">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-zinc-100 tracking-tight">
+              Usuarios y Control de Roles
+            </h1>
+            <p className="text-slate-600 dark:text-zinc-400 text-sm mt-0.5">
+              Crea cuentas para tu equipo y asigna permisos estrictos por rol (<strong>Administrador</strong>,{" "}
+              <strong>Finanzas</strong>, <strong>Marketing</strong> o <strong>Entrenador</strong>).
+            </p>
           </div>
         </div>
 
         <Button
           onClick={() => setIsModalOpen(true)}
-          className="bg-gradient-to-r from-[#7e1236] to-[#581c87] hover:from-[#961742] hover:to-[#6b21a8] text-white border border-purple-500/40 shadow-[0_0_20px_rgba(168,85,247,0.3)] font-semibold"
+          className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
         >
-          <UserPlus className="w-4 h-4 mr-2 text-purple-300" />
-          Crear / Vincular Usuario con Rol
+          <UserPlus className="w-4 h-4 mr-2" />
+          Crear Usuario con Rol
         </Button>
       </div>
 
-      {/* Tarjeta de Simulador de Vista en Vivo para el Administrador */}
-      <div className="bg-gradient-to-r from-purple-950/50 via-[#150c21] to-[#120c19] border border-purple-500/35 rounded-2xl p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-lg">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-300">
-            <Eye className="w-4 h-4 text-purple-400" />
-            <span>Simulador de Separación de Información en Vivo</span>
-          </div>
-          <p className="text-xs text-zinc-300 max-w-2xl">
-            ¿Quieres comprobar ahora mismo qué ve un <strong className="text-white">Entrenador</strong> frente a un <strong className="text-white">Administrador</strong>? Cambia tu vista activa con un clic (puedes volver a Administrador desde el menú lateral en cualquier momento):
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            size="sm"
-            variant={currentRole === "admin" ? "default" : "outline"}
-            onClick={() => handlePreviewRole("admin")}
-            className={
-              currentRole === "admin"
-                ? "bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold"
-                : "border-pink-500/30 text-pink-300 hover:bg-pink-950/40 text-xs"
-            }
-          >
-            👑 Vista Admin (Completa)
-          </Button>
-          <Button
-            size="sm"
-            variant={currentRole === "management" ? "default" : "outline"}
-            onClick={() => handlePreviewRole("management")}
-            className={
-              currentRole === "management"
-                ? "bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"
-                : "border-amber-500/30 text-amber-300 hover:bg-amber-950/40 text-xs"
-            }
-          >
-            💼 Vista Coordinación
-          </Button>
-          <Button
-            size="sm"
-            variant={currentRole === "coach" ? "default" : "outline"}
-            onClick={() => handlePreviewRole("coach")}
-            className={
-              currentRole === "coach"
-                ? "bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold"
-                : "border-purple-500/30 text-purple-300 hover:bg-purple-950/40 text-xs"
-            }
-          >
-            🏐 Probar Vista Entrenador (Restringida)
-          </Button>
-        </div>
-      </div>
-
-      {/* Tarjetas Explicativas de Matriz de Permisos por Rol */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {(["admin", "management", "coach"] as SystemRole[]).map((rKey) => {
-          const info = ROLE_INFO[rKey];
-          const count = users.filter((u) => u.role === rKey).length;
-          return (
-            <div
-              key={rKey}
-              className="bg-[#120c19]/80 border border-[#2b1e36] rounded-xl p-5 flex flex-col justify-between space-y-3"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <Badge variant="outline" className={`${info.badgeClass} text-xs font-bold px-2.5 py-0.5`}>
-                    {info.label}
-                  </Badge>
-                  <span className="text-xs font-mono text-zinc-400">
-                    {count} {count === 1 ? "usuario" : "usuarios"}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">{info.desc}</p>
-              </div>
-
-              <div className="pt-3 border-t border-[#24192d]">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1.5">
-                  Módulos Autorizados:
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {info.modules.map((m) => (
-                    <span
-                      key={m}
-                      className="text-[11px] bg-[#070709] border border-[#2b1e36] text-zinc-300 px-2 py-0.5 rounded"
-                    >
-                      {m}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
       {/* Tabla de Usuarios y Selector Directo de Rol */}
-      <div className="bg-[#120c19]/70 border border-[#2b1e36] rounded-xl backdrop-blur-sm overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-[#2b1e36] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="agy-card overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-purple-400/70" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
-              placeholder="Buscar por correo, nombre o rol..."
+              placeholder="Buscar por nombre, correo o rol..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 bg-[#070709]/80 border-[#2b1e36] text-white text-xs"
+              className="pl-9 text-xs"
             />
           </div>
-          <div className="text-xs text-zinc-400 flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+          <div className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
             <span>Cambia el rol en el desplegable para aplicar permisos al instante</span>
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <Table>
-            <TableHeader className="bg-[#170f20]/90">
-              <TableRow className="border-[#2b1e36] hover:bg-transparent">
-                <TableHead className="text-zinc-400">Usuario / Nombre</TableHead>
-                <TableHead className="text-zinc-400">Correo (Firebase Auth)</TableHead>
-                <TableHead className="text-zinc-400">Rol Asignado (Separación de Datos)</TableHead>
-                <TableHead className="text-zinc-400">Seguridad de Clave</TableHead>
-                <TableHead className="text-right text-zinc-400">Acciones</TableHead>
+            <TableHeader className="bg-slate-50 dark:bg-zinc-800/60">
+              <TableRow className="border-slate-200 dark:border-zinc-800">
+                <TableHead>Usuario / Nombre</TableHead>
+                <TableHead>Correo (Login)</TableHead>
+                <TableHead>Rol Asignado</TableHead>
+                <TableHead>Seguridad de Clave</TableHead>
+                <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-zinc-400">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-purple-400" />
+                  <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                     Cargando usuarios registrados...
                   </TableCell>
                 </TableRow>
               ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-12 text-zinc-400">
-                    <Users className="w-8 h-8 mx-auto mb-2 text-zinc-600" />
+                  <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                    <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
                     No se encontraron usuarios.
                   </TableCell>
                 </TableRow>
               ) : (
                 filteredUsers.map((u) => {
                   const isMainAdmin = u.email.toLowerCase() === "andirojas0821@gmail.com";
+                  const roleDef = ROLE_DEFINITIONS[u.role] || ROLE_DEFINITIONS.coach;
+                  const selectValue: AssignableRole = ASSIGNABLE_ROLES.includes(u.role as AssignableRole)
+                    ? (u.role as AssignableRole)
+                    : "admin";
                   return (
-                    <TableRow key={u.id} className="border-[#24192d] hover:bg-purple-950/20 transition-colors">
+                    <TableRow
+                      key={u.id}
+                      className="border-slate-200/80 dark:border-zinc-800 hover:bg-slate-50/70 dark:hover:bg-zinc-800/40"
+                    >
                       <TableCell>
-                        <div className="font-bold text-white text-sm flex items-center gap-2">
+                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-sm flex items-center gap-2">
                           <span>{u.displayName}</span>
                           {isMainAdmin && (
-                            <Badge className="bg-pink-500/20 text-pink-300 border-pink-500/40 text-[10px]">
+                            <Badge variant="outline" className={`${ROLE_DEFINITIONS.admin.badgeClass} text-[10px]`}>
                               Propietario
                             </Badge>
                           )}
                         </div>
-                        <span className="text-[11px] text-zinc-500 font-mono">
-                          UID: {u.uid ? u.uid.slice(0, 12) + "..." : "Vinculado por Email"}
+                        <span className="text-[11px] text-slate-400 dark:text-zinc-500 font-mono">
+                          {u.uid ? `UID: ${u.uid.slice(0, 14)}...` : "Vinculado por correo"}
                         </span>
                       </TableCell>
 
                       <TableCell>
-                        <div className="flex items-center gap-1.5 text-xs text-zinc-200 font-mono">
-                          <Mail className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                        <div className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-zinc-300 font-mono">
+                          <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                           <span>{u.email}</span>
                         </div>
                       </TableCell>
 
                       <TableCell>
                         <select
-                          value={u.role}
-                          disabled={updatingId === u.id}
-                          onChange={(e) => handleRoleChange(u, e.target.value as SystemRole)}
-                          className={`text-xs font-bold rounded-lg px-3 py-1.5 border outline-none cursor-pointer transition-all ${
-                            u.role === "admin"
-                              ? "bg-pink-500/15 text-pink-300 border-pink-500/40"
-                              : u.role === "management"
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                              : "bg-purple-500/15 text-purple-300 border-purple-500/40"
-                          }`}
+                          value={selectValue}
+                          disabled={updatingId === u.id || isMainAdmin}
+                          onChange={(e) => handleRoleChange(u, e.target.value as AssignableRole)}
+                          className={`text-xs font-bold rounded-lg px-3 py-1.5 border outline-none cursor-pointer transition-all ${roleDef.badgeClass} disabled:opacity-75 disabled:cursor-not-allowed`}
                         >
-                          <option value="admin" className="bg-[#120c19] text-pink-300 font-bold">
-                            👑 Administrador Total (Todo el sistema)
+                          <option value="admin" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Administrador Total (Todos los módulos)
                           </option>
-                          <option value="management" className="bg-[#120c19] text-amber-300 font-bold">
-                            💼 Coordinación / Gestión Administrativa
+                          <option value="finance" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Finanzas (Solo Inventario, Pagos y Finanzas)
                           </option>
-                          <option value="coach" className="bg-[#120c19] text-purple-300 font-bold">
-                            🏐 Entrenador de Cancha (Solo Asistencia, Grupos y Horas)
+                          <option value="marketing" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Marketing (Solo Galería y Editor de Diseños)
+                          </option>
+                          <option value="coach" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Entrenador (Cancha, Asistencia y Grupos)
                           </option>
                         </select>
                       </TableCell>
@@ -592,18 +671,18 @@ export default function UsersRoles() {
                         {u.mustChangePassword ? (
                           <Badge
                             variant="outline"
-                            className="bg-amber-500/15 text-amber-300 border-amber-500/40 text-[11px]"
+                            className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40 text-[11px]"
                           >
                             <KeyRound className="w-3 h-3 mr-1" />
-                            Pedirá cambiar clave al entrar
+                            Pedirá cambiar clave
                           </Badge>
                         ) : (
                           <Badge
                             variant="outline"
-                            className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[11px]"
+                            className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px]"
                           >
                             <CheckCircle2 className="w-3 h-3 mr-1" />
-                            Clave personal activa
+                            Clave activa
                           </Badge>
                         )}
                       </TableCell>
@@ -614,11 +693,11 @@ export default function UsersRoles() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleToggleForcePassword(u)}
-                            className="h-7 px-2.5 text-[11px] border-purple-500/30 text-purple-300 hover:bg-purple-950/40"
+                            className="h-7 px-2.5 text-[11px]"
                             title="Exigir o quitar cambio obligatorio de contraseña en su próximo login"
                           >
                             <KeyRound className="w-3 h-3 mr-1" />
-                            {u.mustChangePassword ? "Quitar aviso clave" : "Exigir nueva clave"}
+                            {u.mustChangePassword ? "Quitar aviso" : "Exigir clave"}
                           </Button>
 
                           {!isMainAdmin && (
@@ -626,7 +705,7 @@ export default function UsersRoles() {
                               size="icon"
                               variant="ghost"
                               onClick={() => handleDeleteUserRole(u)}
-                              className="h-7 w-7 text-zinc-400 hover:text-red-400 hover:bg-red-500/10"
+                              className="h-7 w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                               title="Eliminar perfil"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -643,25 +722,28 @@ export default function UsersRoles() {
         </div>
       </div>
 
-      {/* Modal para Crear / Vincular Usuario de Firebase Auth con Rol */}
+      {/* Modal para Crear / Vincular Usuario con Rol */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#120c19] border border-purple-500/40 rounded-2xl w-full max-w-lg p-6 shadow-[0_0_50px_rgba(168,85,247,0.25)] relative space-y-4">
-            <div className="flex items-center justify-between border-b border-[#24192d] pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6 shadow-2xl relative space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-purple-500/20 text-purple-300">
+                <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-white">Crear o Vincular Usuario con Rol</h3>
-                  <p className="text-xs text-zinc-400">
-                    Crea la cuenta en Firebase Authentication o asigna rol a un correo existente
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+                    Crear Usuario con Rol
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Crea la cuenta y define exactamente qué módulos puede abrir.
                   </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800"
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -669,19 +751,20 @@ export default function UsersRoles() {
 
             <form onSubmit={handleCreateUserWithRole} className="space-y-4 text-xs">
               <div>
-                <label className="text-zinc-300 font-semibold block mb-1">Nombre Completo *</label>
+                <label className="text-slate-700 dark:text-zinc-300 font-semibold block mb-1">
+                  Nombre Completo *
+                </label>
                 <Input
                   required
-                  placeholder="Ej: Profesor Carlos Díaz / Coordinadora Laura"
+                  placeholder="Ej: Laura Gómez (Finanzas) / Camila Ruiz (Marketing)"
                   value={formData.displayName}
                   onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
-                  className="bg-[#070709] border-[#2b1e36] text-white"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-zinc-300 font-semibold block mb-1">
+                  <label className="text-slate-700 dark:text-zinc-300 font-semibold block mb-1">
                     Correo Electrónico (Login) *
                   </label>
                   <Input
@@ -690,12 +773,11 @@ export default function UsersRoles() {
                     placeholder="usuario@soul.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="bg-[#070709] border-[#2b1e36] text-white"
                   />
                 </div>
 
                 <div>
-                  <label className="text-zinc-300 font-semibold block mb-1">
+                  <label className="text-slate-700 dark:text-zinc-300 font-semibold block mb-1">
                     Contraseña Inicial *
                   </label>
                   <Input
@@ -703,18 +785,18 @@ export default function UsersRoles() {
                     type="text"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="bg-[#070709] border-[#2b1e36] text-pink-300 font-mono font-bold"
+                    className="font-mono font-bold"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-zinc-300 font-semibold block mb-1.5">
+                <label className="text-slate-700 dark:text-zinc-300 font-semibold block mb-1.5">
                   Selecciona el Rol y Nivel de Acceso *
                 </label>
                 <div className="space-y-2">
-                  {(["coach", "management", "admin"] as SystemRole[]).map((rOpt) => {
-                    const info = ROLE_INFO[rOpt];
+                  {ASSIGNABLE_ROLES.map((rOpt) => {
+                    const info = ROLE_DEFINITIONS[rOpt];
                     const selected = formData.role === rOpt;
                     return (
                       <div
@@ -722,60 +804,55 @@ export default function UsersRoles() {
                         onClick={() => setFormData({ ...formData, role: rOpt })}
                         className={`p-3 rounded-xl border cursor-pointer transition-all ${
                           selected
-                            ? "bg-purple-950/40 border-purple-500/60 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
-                            : "bg-[#070709] border-[#24192d] hover:border-zinc-700"
+                            ? "bg-indigo-50/80 dark:bg-indigo-500/15 border-indigo-500 ring-1 ring-indigo-500"
+                            : "bg-slate-50/60 dark:bg-zinc-950/60 border-slate-200 dark:border-zinc-800 hover:border-indigo-300"
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white text-xs">{info.label}</span>
-                          {selected && <CheckCircle2 className="w-4 h-4 text-purple-400" />}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-zinc-100 text-xs">
+                            {info.label}
+                          </span>
+                          {selected && <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
                         </div>
-                        <p className="text-[11px] text-zinc-400 mt-1">{info.desc}</p>
+                        <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                          {info.description}
+                        </p>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#070709] border border-[#2b1e36] cursor-pointer">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-950/60 border border-slate-200 dark:border-zinc-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.mustChangePassword}
                   onChange={(e) => setFormData({ ...formData, mustChangePassword: e.target.checked })}
-                  className="rounded border-purple-500"
+                  className="rounded border-indigo-500"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-white block">
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100 block">
                     Exigir cambio de contraseña en su primer inicio de sesión
                   </span>
-                  <span className="text-[11px] text-zinc-400">
-                    Cuando ingrese con "{formData.password}", el sistema le pedirá crear su propia clave privada.
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Al ingresar con "{formData.password}", se le pedirá definir su clave personal.
                   </span>
                 </div>
               </label>
 
-              <div className="p-3 bg-purple-950/30 border border-purple-500/30 rounded-xl flex items-start gap-2 text-[11px] text-purple-200">
-                <Lock className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+              <div className="p-3 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/30 rounded-xl flex items-start gap-2 text-[11px] text-indigo-900 dark:text-indigo-200">
+                <Lock className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
                 <span>
-                  Si ya habías agregado este correo manualmente en el panel de <strong>Firebase Authentication</strong>, el sistema lo detectará automáticamente y le vinculará este rol sin duplicarlo.
+                  Si el correo ya existe en <strong>Firebase Authentication</strong>, se vinculará automáticamente con este rol sin duplicarlo.
                 </span>
               </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-[#24192d]">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setIsModalOpen(false)}
-                  className="text-zinc-400 hover:text-white"
-                >
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-zinc-800">
+                <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>
                   Cancelar
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-gradient-to-r from-[#7e1236] to-[#581c87] hover:from-[#961742] hover:to-[#6b21a8] text-white"
-                >
-                  {submitting ? "Guardando en Firebase..." : "Guardar Usuario y Rol"}
+                <Button type="submit" disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                  {submitting ? "Guardando..." : "Guardar Usuario y Rol"}
                 </Button>
               </div>
             </form>

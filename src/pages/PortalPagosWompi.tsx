@@ -1,30 +1,25 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { db, mergeAthletesData, sendPortalPaymentNotification } from "@/lib/firebase";
-import { collection, onSnapshot, doc, updateDoc, serverTimestamp, addDoc } from "firebase/firestore";
+import { Link, useLocation } from "react-router-dom";
+import { db, sendPortalPaymentNotification } from "@/lib/firebase";
+import { collection, onSnapshot, doc, serverTimestamp, addDoc } from "firebase/firestore";
+import { PLANES_PAGO } from "@/lib/plans";
 import {
-  PAYMENT_PLANS,
-  PLANES_PAGO,
-  getPlanDetails,
-  getWompiPaymentLink,
-  normalizePlanKey,
-  isBasicPlan,
-  type PaymentPlanInfo
-} from "@/lib/plans";
-import { buildOverdueMessagePreview, sanitizeColombianPhone } from "@/lib/whatsappMoraService";
+  MIN_ATHLETE_SEARCH_CHARS,
+  evaluatePaymentEligibility,
+  searchPublicAthletes,
+  type PublicAthleteLookupItem
+} from "@/lib/athleteLookup";
 import { formatCurrency } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   CreditCard,
   ExternalLink,
-  Send,
   Search,
   CheckCircle2,
   AlertTriangle,
   UserCheck,
   MessageSquare,
-  Sparkles,
   Check,
   Users,
   Calendar,
@@ -34,9 +29,22 @@ import {
   HeartHandshake,
   Trophy,
   MapPin,
-  ArrowRight
+  ArrowRight,
+  Clock,
+  Info,
+  X,
+  Navigation,
+  Ticket,
+  Sparkles,
+  ShieldCheck
 } from "lucide-react";
-import { seedAdditionalAthletes, initialAthletes } from "@/lib/seedData";
+import { useSiteTheme, useThemeAssets } from "@/context/ThemeContext";
+import {
+  SeasonalBackdrop,
+  SeasonalLogoCrown,
+  SeasonalTopFrame,
+  getSeasonalHeroTagline
+} from "@/components/SeasonalDecorations";
 
 export interface AthletePaymentRecord {
   id: string;
@@ -71,8 +79,9 @@ const DEFAULT_PUBLIC_TOURNAMENTS: PublicTournamentItem[] = [
   {
     id: "torneo-1",
     name: "Copa Élite Interclubes Bogotá 2026",
-    categoryTag: "🏆 Copa Élite Interclubes",
-    description: "Categoría Selección & Mayores • Coliseo El Salitre • Incluye planillaje, carnetización de liga y arbitraje oficial.",
+    categoryTag: "Copa Élite Interclubes",
+    description:
+      "Categoría Selección & Mayores • Coliseo El Salitre • Incluye planillaje, carnetización de liga y arbitraje oficial.",
     price: 65000,
     wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
     active: true,
@@ -82,8 +91,9 @@ const DEFAULT_PUBLIC_TOURNAMENTS: PublicTournamentItem[] = [
   {
     id: "torneo-2",
     name: "Torneo Departamental de Voleibol Cundinamarca",
-    categoryTag: "⚡ Liga & Departamental",
-    description: "Categoría Juvenil • Fase clasificatoria y cuadrangulares finales • Incluye seguro deportivo de competencia.",
+    categoryTag: "Liga & Departamental",
+    description:
+      "Categoría Juvenil • Fase clasificatoria y cuadrangulares finales • Incluye seguro deportivo de competencia.",
     price: 85000,
     wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
     active: true,
@@ -93,76 +103,84 @@ const DEFAULT_PUBLIC_TOURNAMENTS: PublicTournamentItem[] = [
   {
     id: "torneo-3",
     name: "Festival Formativo de Voleibol SOUL",
-    categoryTag: "🌱 Festival Formativo",
-    description: "Categorías Formativas • Canchas Sede Norte • Incluye medalla de participación, carnet de evento e hidratación.",
+    categoryTag: "Festival Formativo",
+    description:
+      "Categorías Formativas • Parque del Country Sur • Incluye medalla de participación, carnet de evento e hidratación.",
     price: 45000,
     wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
     active: true,
     date: "25 Abr 2026",
-    sede: "Canchas Sede Norte"
+    sede: "Parque del Country Sur"
   }
 ];
 
 interface ScheduleItem {
-  color: "yellow" | "pink" | "blue" | "green" | "orange" | "purple" | "white";
+  levelTag: string;
   time: string;
   category: string;
 }
 
 interface DaySchedule {
   day: string;
+  shortRange: string;
   items: ScheduleItem[];
 }
 
 const SCHEDULES: DaySchedule[] = [
   {
     day: "LUNES",
+    shortRange: "4:00 PM – 8:00 PM",
     items: [
-      { color: "yellow", time: "4:00 PM – 5:30 PM", category: "INICIACIÓN MIXTA" },
-      { color: "pink", time: "5:30 PM – 7:00 PM", category: "FUNDAMENTACIÓN U15" },
-      { color: "blue", time: "7:00 PM – 8:00 PM", category: "ESPECIALIZACIÓN" }
+      { levelTag: "Iniciación", time: "4:00 PM – 5:30 PM", category: "INICIACIÓN MIXTA" },
+      { levelTag: "Base", time: "5:30 PM – 7:00 PM", category: "FUNDAMENTACIÓN U15" },
+      { levelTag: "Avanzado", time: "7:00 PM – 8:00 PM", category: "ESPECIALIZACIÓN" }
     ]
   },
   {
     day: "MARTES",
+    shortRange: "5:00 PM – 10:00 PM",
     items: [
-      { color: "pink", time: "5:00 PM – 7:00 PM", category: "INFANTIL FEMENINO U15" },
-      { color: "blue", time: "7:00 PM – 8:30 PM", category: "TECNIFICACIÓN MASCULINA" },
-      { color: "green", time: "8:30 PM – 10:00 PM", category: "MAYORES MASCULINOS" }
+      { levelTag: "Femenino", time: "5:00 PM – 7:00 PM", category: "INFANTIL FEMENINO U15" },
+      { levelTag: "Masculino", time: "7:00 PM – 8:30 PM", category: "TECNIFICACIÓN MASCULINA" },
+      { levelTag: "Mayores", time: "8:30 PM – 10:00 PM", category: "MAYORES MASCULINOS" }
     ]
   },
   {
     day: "MIÉRCOLES",
+    shortRange: "4:00 PM – 10:00 PM",
     items: [
-      { color: "orange", time: "4:00 PM – 5:30 PM", category: "INICIACIÓN MIXTA" },
-      { color: "pink", time: "5:00 PM – 7:00 PM", category: "TECNIFICACIÓN FEMENINA" },
-      { color: "yellow", time: "5:30 PM – 7:00 PM", category: "FUNDAMENTACIÓN U15" },
-      { color: "purple", time: "6:30 PM – 8:30 PM", category: "MENORES Y JUVENIL FEMENINO U17" },
-      { color: "pink", time: "8:00 PM – 10:00 PM", category: "SUB-21 Y MAYORES FEMENINO" }
+      { levelTag: "Iniciación", time: "4:00 PM – 5:30 PM", category: "INICIACIÓN MIXTA" },
+      { levelTag: "Femenino", time: "5:00 PM – 7:00 PM", category: "TECNIFICACIÓN FEMENINA" },
+      { levelTag: "Base", time: "5:30 PM – 7:00 PM", category: "FUNDAMENTACIÓN U15" },
+      { levelTag: "Juvenil", time: "6:30 PM – 8:30 PM", category: "MENORES Y JUVENIL FEMENINO U17" },
+      { levelTag: "Mayores", time: "8:00 PM – 10:00 PM", category: "SUB-21 Y MAYORES FEMENINO" }
     ]
   },
   {
     day: "JUEVES",
+    shortRange: "5:00 PM – 10:00 PM",
     items: [
-      { color: "pink", time: "5:00 PM – 7:00 PM", category: "INFANTIL FEMENINO U15" },
-      { color: "blue", time: "7:00 PM – 8:30 PM", category: "TECNIFICACIÓN MASCULINA" },
-      { color: "green", time: "8:30 PM – 10:00 PM", category: "MAYORES MASCULINOS" }
+      { levelTag: "Femenino", time: "5:00 PM – 7:00 PM", category: "INFANTIL FEMENINO U15" },
+      { levelTag: "Masculino", time: "7:00 PM – 8:30 PM", category: "TECNIFICACIÓN MASCULINA" },
+      { levelTag: "Mayores", time: "8:30 PM – 10:00 PM", category: "MAYORES MASCULINOS" }
     ]
   },
   {
     day: "VIERNES",
+    shortRange: "5:00 PM – 10:00 PM",
     items: [
-      { color: "pink", time: "5:00 PM – 7:00 PM", category: "TECNIFICACIÓN FEMENINA" },
-      { color: "purple", time: "6:30 PM – 8:30 PM", category: "MENORES Y JUVENIL FEMENINO U17" },
-      { color: "pink", time: "8:00 PM – 10:00 PM", category: "SUB-21 Y MAYORES FEMENINO" }
+      { levelTag: "Femenino", time: "5:00 PM – 7:00 PM", category: "TECNIFICACIÓN FEMENINA" },
+      { levelTag: "Juvenil", time: "6:30 PM – 8:30 PM", category: "MENORES Y JUVENIL FEMENINO U17" },
+      { levelTag: "Mayores", time: "8:00 PM – 10:00 PM", category: "SUB-21 Y MAYORES FEMENINO" }
     ]
   },
   {
     day: "SÁBADO Y DOMINGO",
+    shortRange: "7:00 AM – 12:00 PM",
     items: [
-      { color: "yellow", time: "7:00 AM – 9:00 AM", category: "FUNDAMENTACIÓN SUB-18" },
-      { color: "white", time: "9:00 AM – 10:30 AM", category: "FUNDAMENTACIÓN 2 MIXTA" },
-      { color: "orange", time: "10:30 AM – 12:00 PM", category: "INICIACIÓN 2" }
+      { levelTag: "Base", time: "7:00 AM – 9:00 AM", category: "FUNDAMENTACIÓN SUB-18" },
+      { levelTag: "Mixto", time: "9:00 AM – 10:30 AM", category: "FUNDAMENTACIÓN 2 MIXTA" },
+      { levelTag: "Iniciación", time: "10:30 AM – 12:00 PM", category: "INICIACIÓN 2" }
     ]
   }
 ];
@@ -221,78 +239,333 @@ const PRICE_LIST = [
   }
 ];
 
-export type SpaceKey = "hero" | "horarios" | "precios" | "pagos" | "contacto";
+export type SpaceKey = "hero" | "informacion" | "horarios" | "precios" | "pagos" | "ubicacion" | "contacto";
 
-const SPACES_NAV: { id: SpaceKey; label: string; shortLabel: string }[] = [
-  { id: "hero", label: "1. El Club", shortLabel: "El Club" },
-  { id: "horarios", label: "2. Horarios", shortLabel: "Horarios" },
-  { id: "precios", label: "3. Precios y Planes", shortLabel: "Precios" },
-  { id: "pagos", label: "4. Portal de Pagos", shortLabel: "Pagos" },
-  { id: "contacto", label: "5. Contacto", shortLabel: "Contacto" }
+const VALID_SPACES: SpaceKey[] = [
+  "hero",
+  "informacion",
+  "horarios",
+  "precios",
+  "pagos",
+  "ubicacion",
+  "contacto"
 ];
 
-function resolveInitialSpace(): SpaceKey {
-  if (typeof window === "undefined") return "hero";
-  const hash = window.location.hash.replace("#", "").toLowerCase();
-  if (hash === "hero" || hash === "horarios" || hash === "precios" || hash === "pagos" || hash === "contacto") {
-    return hash as SpaceKey;
-  }
-  if (window.location.pathname.includes("portal-pagos")) {
-    return "pagos";
-  }
-  return "hero";
+const SPACES_NAV: { id: SpaceKey; label: string; shortLabel: string }[] = [
+  { id: "hero", label: "Inicio", shortLabel: "Inicio" },
+  { id: "informacion", label: "Información", shortLabel: "Info" },
+  { id: "horarios", label: "Horarios", shortLabel: "Horarios" },
+  { id: "precios", label: "Precios", shortLabel: "Precios" },
+  { id: "pagos", label: "Pagos", shortLabel: "Pagos" },
+  { id: "ubicacion", label: "Ubicación", shortLabel: "Mapa" },
+  { id: "contacto", label: "Contacto", shortLabel: "Redes" }
+];
+
+const WHATSAPP_CLUB_NUMBER = "573054353865";
+const WHATSAPP_DISPLAY = "305 435 3865";
+
+/** Palabra de marca "SOUL" siempre estilizada en cursiva (italic) */
+function SoulWord({ className = "" }: { className?: string }) {
+  return (
+    <span className={`italic font-sport font-black tracking-wide inline-block ${className}`}>
+      SOUL
+    </span>
+  );
 }
 
+type PillVariant = "purple" | "black" | "gold";
 
+interface PillCardProps {
+  variant: PillVariant;
+  weekday: string;
+  dayNumber: string;
+  month: string;
+  title: string;
+  modality: string;
+  ageOrDetail: string;
+  location?: string;
+  priceLabel: string;
+  onAction: () => void;
+}
 
-export default function PortalPagosWompi() {
-  // Vista activa independiente (cada espacio en su propia vista aislada sin tener que bajar por toda la página)
-  const [activeSpace, setActiveSpace] = useState<SpaceKey>(resolveInitialSpace);
+/** Tarjeta horizontal en formato píldora (3 variantes alternadas: Morado, Negro/Dorado y Dorado Metálico) */
+function PillEventCard({
+  variant,
+  weekday,
+  dayNumber,
+  month,
+  title,
+  modality,
+  ageOrDetail,
+  location,
+  priceLabel,
+  onAction
+}: PillCardProps) {
+  const styles =
+    variant === "purple"
+      ? {
+          card: "soul-pill-purple border border-[color:rgb(var(--color-primary-rgb)/0.55)] hover:border-[var(--color-accent)] text-[var(--color-on-primary)] shadow-[0_14px_38px_rgba(0,0,0,0.55)] hover:shadow-[0_18px_46px_rgb(var(--color-primary-rgb)/0.45)]",
+          circle: "bg-black/45 border-2 border-[var(--color-accent)] text-white shadow-[inset_0_0_18px_rgb(var(--color-accent-rgb)/0.2)]",
+          weekday: "text-[var(--color-accent)]",
+          number: "text-white",
+          month: "text-white/80",
+          title: "text-[var(--color-on-primary)]",
+          metaText: "text-[var(--color-on-primary)]/90",
+          metaIcon: "text-[var(--color-accent)]",
+          priceBtn:
+            "soul-gold-gradient text-[var(--color-on-accent)] border border-white/40 shadow-[0_6px_22px_rgb(var(--color-accent-rgb)/0.4)]"
+        }
+      : variant === "black"
+      ? {
+          card: "soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.6)] hover:border-[var(--color-accent)] text-[var(--color-text-primary)] shadow-[0_14px_38px_rgba(0,0,0,0.68)] hover:shadow-[0_18px_44px_rgb(var(--color-accent-rgb)/0.28)]",
+          circle: "bg-black/65 border-2 border-[var(--color-accent)] text-white shadow-[inset_0_0_16px_rgb(var(--color-accent-rgb)/0.18)]",
+          weekday: "text-[var(--color-accent)]",
+          number: "text-white",
+          month: "text-[var(--color-text-secondary)]",
+          title: "text-[var(--color-text-primary)]",
+          metaText: "text-[var(--color-text-secondary)]",
+          metaIcon: "text-[var(--color-accent)]",
+          priceBtn:
+            "soul-pill-purple text-[var(--color-on-primary)] border border-[color:rgb(var(--color-accent-rgb)/0.7)] shadow-[0_6px_22px_rgb(var(--color-primary-rgb)/0.45)]"
+        }
+      : {
+          card: "soul-pill-gold border border-white/55 hover:border-white text-[var(--color-on-accent)] shadow-[0_14px_38px_rgba(0,0,0,0.52)] hover:shadow-[0_18px_44px_rgb(var(--color-accent-rgb)/0.42)]",
+          circle: "bg-[#140E05] border-2 border-white/70 text-[var(--color-accent)] shadow-[inset_0_0_16px_rgb(var(--color-accent-rgb)/0.22)]",
+          weekday: "text-[var(--color-accent)]",
+          number: "text-white",
+          month: "text-[var(--color-accent)]/90",
+          title: "text-[var(--color-on-accent)]",
+          metaText: "text-[var(--color-on-accent)]/85",
+          metaIcon: "text-[var(--color-on-accent)]",
+          priceBtn:
+            "bg-[#120F0B] hover:bg-[#231D15] text-[var(--color-accent)] border border-[#120F0B] shadow-[0_6px_20px_rgba(0,0,0,0.38)]"
+        };
 
-  // Sub-pestaña dentro del Portal de Pagos: "mensualidades" | "torneos"
+  return (
+    <div
+      className={`group relative rounded-[30px] sm:rounded-full px-4 py-4 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-5 transition-all duration-300 hover:-translate-y-1 ${styles.card}`}
+    >
+      {/* Izquierda: Insignia circular de fecha */}
+      <div
+        className={`w-20 h-20 sm:w-[86px] sm:h-[86px] rounded-full flex flex-col items-center justify-center shrink-0 leading-none ${styles.circle}`}
+      >
+        <span className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.16em] ${styles.weekday}`}>
+          {weekday}
+        </span>
+        <span className={`font-sport font-black text-3xl sm:text-[34px] leading-none my-0.5 ${styles.number}`}>
+          {dayNumber}
+        </span>
+        <span className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.16em] ${styles.month}`}>
+          {month}
+        </span>
+      </div>
+
+      {/* Centro: Título en negrita/mayúsculas + fila con iconos y datos clave */}
+      <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5 px-1">
+        <h3
+          className={`font-sport font-black uppercase tracking-wide text-2xl sm:text-[28px] leading-[1.02] ${styles.title}`}
+        >
+          {title}
+        </h3>
+        <div
+          className={`flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs sm:text-sm font-semibold ${styles.metaText}`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Flame className={`w-3.5 h-3.5 shrink-0 ${styles.metaIcon}`} />
+            <span>{modality}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Users className={`w-3.5 h-3.5 shrink-0 ${styles.metaIcon}`} />
+            <span>{ageOrDetail}</span>
+          </span>
+          {location && (
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className={`w-3.5 h-3.5 shrink-0 ${styles.metaIcon}`} />
+              <span>{location}</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Derecha: Botón / etiqueta píldora de alto contraste para el precio */}
+      <button
+        type="button"
+        onClick={onAction}
+        className={`w-full sm:w-auto shrink-0 rounded-full px-6 py-3 sm:py-3.5 font-extrabold text-base sm:text-lg tracking-wide inline-flex items-center justify-center gap-2 transition-all duration-200 hover:scale-[1.03] active:scale-[0.99] ${styles.priceBtn}`}
+      >
+        <Ticket className="w-4 h-4 shrink-0" />
+        <span>{priceLabel}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Marca oficial "estilosoul" escrita siempre en letra cursiva elegante y legible */
+function EstiloSoul({
+  withHash = false,
+  className = ""
+}: {
+  withHash?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={`font-estilosoul inline-block normal-case ${className}`}>
+      {withHash ? "#estilosoul" : "estilosoul"}
+    </span>
+  );
+}
+
+/** Íconos SVG planos y limpios para redes sociales (WhatsApp, Instagram, TikTok y Facebook) */
+function WhatsAppIcon({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.01c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.14.11-1.84-.11-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.6-.37.8-.37.2 0 .4 0 .58.01.19.01.44-.07.69.53.25.61.86 2.1.94 2.25.08.15.13.33.02.53-.1.2-.15.33-.3.5-.15.17-.32.39-.45.52-.15.15-.31.31-.13.61.18.3.79 1.3 1.7 2.11 1.17 1.04 2.15 1.37 2.45 1.52.3.15.48.13.66-.08.18-.2.76-.89.96-1.19.2-.3.4-.25.68-.15.28.1 1.77.84 2.07.99.3.15.5.22.58.35.07.12.07.72-.17 1.4z" />
+    </svg>
+  );
+}
+
+function InstagramIcon({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M7.75 2h8.5A5.75 5.75 0 0 1 22 7.75v8.5A5.75 5.75 0 0 1 16.25 22h-8.5A5.75 5.75 0 0 1 2 16.25v-8.5A5.75 5.75 0 0 1 7.75 2zm0 1.8A3.95 3.95 0 0 0 3.8 7.75v8.5a3.95 3.95 0 0 0 3.95 3.95h8.5a3.95 3.95 0 0 0 3.95-3.95v-8.5a3.95 3.95 0 0 0-3.95-3.95h-8.5zm9.5 1.45a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 1.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z" />
+    </svg>
+  );
+}
+
+function TikTokIcon({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1.04-.1z" />
+    </svg>
+  );
+}
+
+function FacebookIcon({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M13.5 22v-8.2h2.76l.41-3.2H13.5V8.56c0-.93.26-1.56 1.59-1.56h1.7V4.14c-.3-.04-1.3-.14-2.48-.14-2.46 0-4.14 1.5-4.14 4.25v2.35H7.4v3.2h2.77V22h3.33z" />
+    </svg>
+  );
+}
+
+const SOCIAL_LINKS = [
+  {
+    name: "WhatsApp",
+    handle: WHATSAPP_DISPLAY,
+    href: `https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(
+      "Hola estilosoul, quiero recibir información sobre inscripciones y clases de voleibol."
+    )}`,
+    icon: WhatsAppIcon
+  },
+  {
+    name: "Instagram",
+    handle: "@soulvolleyball_",
+    href: "https://www.instagram.com/soulvolleyball_?utm_source=ig_web_button_share_sheet&fqnt=ZDNlZDc0MzIxNw==",
+    icon: InstagramIcon
+  },
+  {
+    name: "TikTok",
+    handle: "@clubsoulvolleyball",
+    href: "https://www.tiktok.com/@clubsoulvolleyball?is_from_webapp=1&sender_device=pc",
+    icon: TikTokIcon
+  },
+  {
+    name: "Facebook",
+    handle: "Club SOUL Volleyball",
+    href: "https://tr.ee/EkF52jLKUu",
+    icon: FacebookIcon
+  }
+];
+
+function resolveInitialSpace(forcedInitialSpace?: SpaceKey): SpaceKey {
+  if (typeof window === "undefined") return forcedInitialSpace || "hero";
+  const pathLower = window.location.pathname.toLowerCase();
+  // Acceso directo garantizado cuando se entra por /pagos o /portal-pagos
+  if (
+    forcedInitialSpace === "pagos" ||
+    pathLower === "/pagos" ||
+    pathLower.startsWith("/pagos/") ||
+    pathLower.includes("portal-pagos")
+  ) {
+    return "pagos";
+  }
+  const hash = window.location.hash.replace("#", "").toLowerCase();
+  if (VALID_SPACES.includes(hash as SpaceKey)) {
+    return hash as SpaceKey;
+  }
+  return forcedInitialSpace || "hero";
+}
+
+export default function PortalPagosWompi({ initialSpace }: { initialSpace?: SpaceKey } = {}) {
+  const location = useLocation();
+  const { activeTheme, isPreviewMode, clearPreview, activateTheme } = useSiteTheme();
+  const themeAssets = useThemeAssets();
+  const [activeSpace, setActiveSpace] = useState<SpaceKey>(() => resolveInitialSpace(initialSpace));
   const [paymentSubTab, setPaymentSubTab] = useState<"mensualidades" | "torneos">("mensualidades");
 
-  const [athletes, setAthletes] = useState<AthletePaymentRecord[]>([]);
-  const [loadingAthletes, setLoadingAthletes] = useState<boolean>(true);
+  // Búsqueda privada bajo demanda: SIEMPRE inicia vacía (jamás se descarga ni lista la base de afiliados)
+  const [searchResults, setSearchResults] = useState<PublicAthleteLookupItem[]>([]);
+  const [searchingAthletes, setSearchingAthletes] = useState<boolean>(false);
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [showDropdown, setShowDropdown] = useState<boolean>(false);
-  const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
+  const [selectedAthlete, setSelectedAthlete] = useState<PublicAthleteLookupItem | null>(null);
 
-  // Torneos activos desde Firestore / LocalStorage
   const [tournaments, setTournaments] = useState<PublicTournamentItem[]>(DEFAULT_PUBLIC_TOURNAMENTS);
+  const [, setCustomPlanesLinks] = useState<Record<string, string>>(PLANES_PAGO);
 
-  // Enlaces de Wompi dinámicos (Firestore configuracion/planes_pago con fallback a PLANES_PAGO local)
-  const [customPlanesLinks, setCustomPlanesLinks] = useState<Record<string, string>>(PLANES_PAGO);
-
-  // Plan seleccionado para pago (por defecto "basico")
-  const [selectedPlanKey, setSelectedPlanKey] = useState<string>("basico");
-
-  // Estado de copiado de mensaje
-  const [copiedMessage, setCopiedMessage] = useState<boolean>(false);
-
-  // Estado de alerta/notificación
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error" | "info";
     title: string;
     description: string;
   } | null>(null);
 
-  // Función para cambiar de espacio independiente y subir al inicio
+const COURTESY_TRAINING_TIME_OPTIONS = [
+  { value: "0 a 6 meses", label: "0 a 6 meses — Fundamentación", nivel: "Fundamentación" },
+  { value: "6 meses a 1 año", label: "6 meses a 1 año — Tecnificación", nivel: "Tecnificación" },
+  { value: "1 año a 1.5 años", label: "1 año a 1.5 años — Perfeccionamiento", nivel: "Perfeccionamiento" },
+  { value: "1.5 a 2 años", label: "1.5 a 2 años — Selección Juvenil", nivel: "Selección Juvenil" }
+] as const;
+
+  // Modal de Agendar Clase de Cortesía
+  const [courtesyModalOpen, setCourtesyModalOpen] = useState<boolean>(false);
+  const [courtesySaving, setCourtesySaving] = useState<boolean>(false);
+  const [courtesySaved, setCourtesySaved] = useState<boolean>(false);
+  const [courtesyForm, setCourtesyForm] = useState({
+    nombre: "",
+    telefono: "",
+    edad: "",
+    tiempoEntrenando: "0 a 6 meses",
+    nivel: "Fundamentación",
+    diaPreferido: "Lunes / Miércoles (Tarde)"
+  });
+
   const navigateToSpace = (space: SpaceKey) => {
     setActiveSpace(space);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `#${space}`);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     }
   };
 
-  // Escuchar cambios en el hash de la URL (por si el usuario usa enlaces con #horarios, #precios, #pagos, etc.)
+  useEffect(() => {
+    const pathLower = location.pathname.toLowerCase();
+    if (
+      initialSpace === "pagos" ||
+      pathLower === "/pagos" ||
+      pathLower.startsWith("/pagos/") ||
+      pathLower.includes("portal-pagos")
+    ) {
+      setActiveSpace("pagos");
+    }
+  }, [initialSpace, location.pathname]);
+
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace("#", "").toLowerCase();
-      if (hash === "hero" || hash === "horarios" || hash === "precios" || hash === "pagos" || hash === "contacto") {
+      if (VALID_SPACES.includes(hash as SpaceKey)) {
         setActiveSpace(hash as SpaceKey);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: "auto" });
       }
     };
     window.addEventListener("hashchange", handleHashChange);
@@ -335,7 +608,7 @@ export default function PortalPagosWompi() {
           list.push({
             id: docSnap.id,
             name: d.name || "Torneo SOUL",
-            categoryTag: d.categoryTag || "🏆 Torneo Oficial",
+            categoryTag: d.categoryTag || "Torneo Oficial",
             description: d.description || "Evento competitivo oficial del Club de Voleibol SOUL.",
             price: Number(d.price || 65000),
             wompiLink: d.wompiLink || "https://checkout.nequi.wompi.co/l/xAbkDK",
@@ -367,139 +640,72 @@ export default function PortalPagosWompi() {
     return () => unsubTournaments();
   }, []);
 
-  // 2. Suscripción a deportistas en Firestore + Sincronización con cambios del Panel Administrativo
+  // 2. Búsqueda privada y filtrada en servidor/base de datos (SOLO cuando el usuario escribe >= 3 caracteres)
   useEffect(() => {
-    let latestFirestoreRaw: any[] = [];
+    const trimmed = searchTerm.trim();
+    const selectedLabel = selectedAthlete
+      ? selectedAthlete.maskedDocument
+        ? `${selectedAthlete.name} (${selectedAthlete.maskedDocument})`
+        : selectedAthlete.name
+      : "";
 
-    const buildPaymentRecords = () => {
-      const unified = mergeAthletesData(latestFirestoreRaw);
-      const rows: AthletePaymentRecord[] = unified.map((data) => {
-        const planInfo = getPlanDetails(data.plan || "Plan Alfa");
-        const planPrice = planInfo?.normalPrice || 150000;
+    if (trimmed.length < MIN_ATHLETE_SEARCH_CHARS) {
+      setSearchResults([]);
+      setSearchingAthletes(false);
+      setHasSearched(false);
+      return;
+    }
 
-        const rawStatus = String(data.financialStatus || "").trim();
-        const estadoPago = String(data.estado_pago || "").toLowerCase().trim();
+    if (selectedAthlete && trimmed === selectedLabel) {
+      return;
+    }
 
-        let finStatus: "Al día" | "Pago parcial" | "En mora" = "Al día";
-        if (rawStatus === "Pago parcial" || estadoPago === "pago_parcial") {
-          finStatus = "Pago parcial";
-        } else if (rawStatus === "En mora" || estadoPago === "en_mora" || estadoPago === "pendiente") {
-          finStatus = "En mora";
+    const controller = new AbortController();
+    setSearchingAthletes(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await searchPublicAthletes(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setSearchResults(matches);
+          setHasSearched(true);
         }
-
-        const valorPendiente =
-          data.valorPendiente !== undefined && data.valorPendiente !== null && Number(data.valorPendiente) > 0
-            ? Number(data.valorPendiente)
-            : planPrice;
-
-        return {
-          id: data.id,
-          name: data.name || data.nombres || "Deportista SOUL",
-          documento: String(data.documento || "").trim(),
-          email: data.email || "deportista@soulvolley.com",
-          phone: String(data.telefono || data.phone || "").trim(),
-          plan: data.plan || "Plan Alfa",
-          group: data.group || "General",
-          category: data.category || "Formativo",
-          financialStatus: finStatus,
-          estadoPago: estadoPago || (finStatus === "Al día" ? "al_dia" : "en_mora"),
-          valorPendiente,
-          valorAbonado: Number(data.valorAbonado || 0),
-          lastPaymentDate: data.lastPaymentDate,
-          lastPaymentReference: data.lastPaymentReference
-        };
-      });
-
-      rows.sort((a, b) => a.name.localeCompare(b.name));
-      setAthletes(rows);
-      setLoadingAthletes(false);
-    };
-
-    const unsubscribe = onSnapshot(
-      collection(db, "athletes"),
-      (snapshot) => {
-        if (snapshot.size < 15) {
-          seedAdditionalAthletes().catch(() => {});
+      } catch {
+        if (!controller.signal.aborted) {
+          setSearchResults([]);
+          setHasSearched(true);
         }
-        const raw: any[] = [];
-        snapshot.forEach((docSnap) => {
-          raw.push({ id: docSnap.id, ...docSnap.data() });
-        });
-        latestFirestoreRaw = raw;
-        buildPaymentRecords();
-      },
-      () => {
-        buildPaymentRecords();
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchingAthletes(false);
+        }
       }
-    );
-
-    window.addEventListener("soul-athletes-updated", buildPaymentRecords);
-    window.addEventListener("storage", buildPaymentRecords);
+    }, 240);
 
     return () => {
-      unsubscribe();
-      window.removeEventListener("soul-athletes-updated", buildPaymentRecords);
-      window.removeEventListener("storage", buildPaymentRecords);
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [searchTerm, selectedAthlete]);
 
-  const selectedAthlete = useMemo(
-    () => athletes.find((a) => a.id === selectedAthleteId) || null,
-    [athletes, selectedAthleteId]
-  );
-
-  // Sincronizar el plan activo cuando cambia el deportista seleccionado
-  const handleSelectAthlete = (athlete: AthletePaymentRecord) => {
-    setSelectedAthleteId(athlete.id);
-    setSearchTerm(athlete.documento ? `${athlete.name} (${athlete.documento})` : athlete.name);
+  const handleSelectAthlete = (athlete: PublicAthleteLookupItem) => {
+    setSelectedAthlete(athlete);
+    setSearchTerm(athlete.maskedDocument ? `${athlete.name} (${athlete.maskedDocument})` : athlete.name);
+    setSearchResults([]);
     setShowDropdown(false);
     setStatusMessage(null);
-
-    const key = normalizePlanKey(athlete.plan);
-    setSelectedPlanKey(key);
   };
 
-  const filteredAthletes = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return athletes;
-    return athletes.filter(
-      (a) =>
-        a.name.toLowerCase().includes(q) ||
-        (a.documento && a.documento.toLowerCase().includes(q)) ||
-        (a.plan && a.plan.toLowerCase().includes(q)) ||
-        (a.group && a.group.toLowerCase().includes(q))
-    );
-  }, [athletes, searchTerm]);
+  // Regla única de elegibilidad y monto seguro (Al día -> bloqueado, En mora -> SIN Pronto Pago)
+  const paymentEligibility = useMemo(
+    () => evaluatePaymentEligibility(selectedAthlete),
+    [selectedAthlete]
+  );
 
-  // Plan activo anclado al deportista
-  const currentPlanInfo: PaymentPlanInfo | null = useMemo(() => {
-    return (
-      getPlanDetails(selectedAthlete?.plan || "Plan Básico") ||
-      PAYMENT_PLANS.find((p) => p.id === selectedPlanKey) ||
-      PAYMENT_PLANS[0]
-    );
-  }, [selectedPlanKey, selectedAthlete]);
+  const currentPlanInfo = paymentEligibility.planInfo;
+  const totalAmount: number = paymentEligibility.payableAmount;
 
-  // Modalidad de tarifa (Pronto Pago hasta el día 5 por defecto, o seleccionable al pagar)
-  const [useProntoPago, setUseProntoPago] = useState<boolean>(() => new Date().getDate() <= 5);
-
-  // Valor numérico total sin formato (ej. 95000) según el plan anclado del deportista
-  const totalAmount: number = useMemo(() => {
-    if (!currentPlanInfo) return 95000;
-    return useProntoPago ? currentPlanInfo.prontoPagoPrice : currentPlanInfo.normalPrice;
-  }, [currentPlanInfo, useProntoPago]);
-
-  // Enlace oficial único de Nequi / Wompi VPOS
   const OFFICIAL_NEQUI_WOMPI_URL = "https://checkout.nequi.wompi.co/l/VPOS_1Bc0Ii";
 
-  const isPlanBasico = useMemo(() => {
-    const planToCheck = selectedAthlete ? selectedAthlete.plan : selectedPlanKey;
-    return isBasicPlan(planToCheck);
-  }, [selectedAthlete, selectedPlanKey]);
-
-  const activeWompiLink = OFFICIAL_NEQUI_WOMPI_URL;
-
-  // Estado del Modal de Confirmación Pre-Redirección (#EstiloSoul)
   const [paymentModalData, setPaymentModalData] = useState<{
     open: boolean;
     amount: number;
@@ -509,7 +715,6 @@ export default function PortalPagosWompi() {
     notificationRef?: string;
   } | null>(null);
 
-  // Copiado automático sin formato (solo dígitos, ej. "95000") con fallback document.execCommand('copy')
   const copyPlainAmountToClipboard = async (rawAmount: number): Promise<boolean> => {
     const plainDigits = String(Math.round(Number(rawAmount) || 0)).replace(/[^0-9]/g, "");
     try {
@@ -518,7 +723,7 @@ export default function PortalPagosWompi() {
         return true;
       }
     } catch {
-      // Fallback para navegadores móviles que restrinjan navigator.clipboard
+      // Fallback para navegadores móviles
     }
 
     try {
@@ -541,34 +746,29 @@ export default function PortalPagosWompi() {
     }
   };
 
-  // Mensaje de WhatsApp adaptado
-  const generatedWhatsAppMessage = useMemo(() => {
-    if (!selectedAthlete) return "";
-    const isPartial = selectedAthlete.financialStatus === "Pago parcial";
-    return buildOverdueMessagePreview({
-      nombres: selectedAthlete.name,
-      plan: selectedAthlete.plan,
-      valorPendiente: selectedAthlete.valorPendiente,
-      valorAbonado: selectedAthlete.valorAbonado,
-      esPagoParcial: isPartial
-    });
-  }, [selectedAthlete]);
-
-  // Copiar mensaje completo
-  const handleCopyMessage = () => {
-    if (!generatedWhatsAppMessage) return;
-    navigator.clipboard.writeText(generatedWhatsAppMessage);
-    setCopiedMessage(true);
-    setTimeout(() => setCopiedMessage(false), 2500);
-  };
-
-  // Acción al dar clic en "Pagar": abre Wompi en una segunda pestaña, copia el monto y envía notificación para revisión
   const handleOpenWompi = async (customAmount?: number, customLabel?: string, customUrl?: string) => {
-    const amountToCopy = typeof customAmount === "number" ? customAmount : totalAmount;
-    const label = customLabel || (selectedAthlete ? `${selectedAthlete.plan} (${useProntoPago ? "Pronto Pago" : "Tarifa Normal"})` : "Mensualidad SOUL");
+    const isMonthlyPayment = typeof customAmount !== "number";
+    // Validación estricta de negocio: bloquear pagos de mensualidad si está Al día o monto <= 0
+    if (isMonthlyPayment && (!selectedAthlete || !paymentEligibility.canPayMonthly || totalAmount <= 0)) {
+      setStatusMessage({
+        type: "info",
+        title: "No tienes mensualidades pendientes por pagar",
+        description:
+          "Tu estado de cuenta figura Al día. Si deseas confirmar una fecha de corte o abono futuro, contáctanos por WhatsApp."
+      });
+      return;
+    }
+
+    const amountToCopy = isMonthlyPayment ? paymentEligibility.payableAmount : customAmount;
+    const label =
+      customLabel ||
+      (selectedAthlete
+        ? `${selectedAthlete.plan} — ${selectedAthlete.financialStatus} (${
+            paymentEligibility.canUseProntoPago ? "Pronto Pago" : "Tarifa Plena / Saldo Pendiente"
+          })`
+        : "Mensualidad SOUL");
     const targetUrl = customUrl || OFFICIAL_NEQUI_WOMPI_URL;
 
-    // Abrir la pasarela de pago en una segunda pestaña sin navegar fuera de la pestaña actual
     const openedWindow = window.open(targetUrl, "_blank");
     if (openedWindow) {
       openedWindow.opener = null;
@@ -579,7 +779,7 @@ export default function PortalPagosWompi() {
     let notificationRef: string | undefined;
     try {
       const res = await sendPortalPaymentNotification({
-        athleteName: selectedAthlete?.name || (searchTerm.trim() ? searchTerm.trim() : "Deportista / Visitante Web"),
+        athleteName: selectedAthlete?.name || "Deportista / Visitante Web",
         athleteId: selectedAthlete?.id || "",
         amount: amountToCopy,
         concept: label,
@@ -601,142 +801,435 @@ export default function PortalPagosWompi() {
     });
   };
 
-  // Enviar recordatorio vía WhatsApp al número del alumno
-  const handleSendViaWhatsAppWeb = () => {
+  // Botón claro de WhatsApp dirigido siempre a la tesorería oficial del Club SOUL (jamás al teléfono del estudiante)
+  const handleContactClubWhatsApp = () => {
     if (!selectedAthlete) return;
-    const cleanPhone = sanitizeColombianPhone(selectedAthlete.phone);
-    if (!cleanPhone) {
-      alert("El deportista no tiene un teléfono celular válido registrado.");
-      return;
-    }
-    const encoded = encodeURIComponent(generatedWhatsAppMessage);
-    const waUrl = `https://wa.me/${cleanPhone}?text=${encoded}`;
-    window.open(waUrl, "_blank");
+    const msg = paymentEligibility.isUpToDate
+      ? `Hola Club SOUL, soy ${selectedAthlete.name} (Plan ${selectedAthlete.plan}). Consulté mi cuenta en el Portal de Pagos y aparezco "Al día"; quisiera realizar una consulta sobre mi estado o paz y salvo.`
+      : `Hola Club SOUL, soy ${selectedAthlete.name} (Plan ${selectedAthlete.plan}, estado: ${selectedAthlete.financialStatus}). Adjunto comprobante / consulto el pago de mi saldo pendiente por ${formatCurrency(
+          paymentEligibility.payableAmount
+        )} COP para su verificación.`;
+
+    const opened = window.open(
+      `https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(msg)}`,
+      "_blank"
+    );
+    if (opened) opened.opener = null;
   };
 
-  // Marcar como Pagado manualmente en Firestore
-  const handleMarkAsPaid = async () => {
-    if (!selectedAthlete) return;
-    if (!confirm(`¿Confirmas marcar a ${selectedAthlete.name} como "Al día" en Firestore?`)) return;
+  // Guardar solicitud de Clase de Cortesía en su colección independiente (`clases_cortesia`)
+  const handleSubmitCourtesy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!courtesyForm.nombre.trim() || !courtesyForm.telefono.trim()) return;
+
+    setCourtesySaving(true);
+    const createdIso = new Date().toISOString();
+    const localId = `cortesia-${Date.now()}`;
+    const baseData = {
+      nombre: courtesyForm.nombre.trim(),
+      telefono: courtesyForm.telefono.trim(),
+      edad: courtesyForm.edad ? Number(courtesyForm.edad) : null,
+      tiempoEntrenando: courtesyForm.tiempoEntrenando,
+      nivel: courtesyForm.nivel,
+      diaPreferido: courtesyForm.diaPreferido,
+      sede: "Parque del Country Sur",
+      estado: "Pendiente",
+      origen: "landing_estilosoul",
+      fecha_creacion_iso: createdIso
+    };
+
+    let savedId = localId;
+    try {
+      const docRef = await addDoc(collection(db, "clases_cortesia"), {
+        ...baseData,
+        fecha_creacion: serverTimestamp()
+      });
+      savedId = docRef.id;
+    } catch (err) {
+      console.warn("Guardando clase de cortesía en respaldo local:", err);
+    }
+
+    const recordForLocal = { ...baseData, id: savedId, fecha_creacion: createdIso };
+    try {
+      const existing = JSON.parse(localStorage.getItem("soul_local_clases_cortesia") || "[]");
+      const deduped = existing.filter((r: any) => r?.id !== savedId);
+      deduped.unshift(recordForLocal);
+      localStorage.setItem("soul_local_clases_cortesia", JSON.stringify(deduped));
+      window.dispatchEvent(new Event("soul-cortesias-updated"));
+    } catch {
+      // ignore storage errors
+    }
 
     try {
-      const athleteRef = doc(db, "athletes", selectedAthlete.id);
-      const todayFormatted = new Date().toLocaleDateString("es-CO", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric"
-      });
-      const txCode = `SOUL-RECIBO-${Date.now().toString().slice(-6)}`;
-
-      await updateDoc(athleteRef, {
-        financialStatus: "Al día",
-        estado_pago: "al_dia",
-        valorPendiente: 0,
-        lastPaymentDate: todayFormatted,
-        lastPaymentReference: txCode,
-        updatedAt: serverTimestamp()
-      });
-
-      // Registrar ingreso en finances
-      await addDoc(collection(db, "finances"), {
-        txCode,
-        date: todayFormatted,
-        athlete: selectedAthlete.name,
-        athleteId: selectedAthlete.id,
-        type: "income",
-        amount: currentPlanInfo?.normalPrice || 120000,
-        status: "completed",
-        concept: `Mensualidad - ${selectedAthlete.plan}`,
-        paymentMethod: isPlanBasico ? "Wompi" : "Transferencia / Efectivo",
-        wompiReference: txCode,
-        createdAt: serverTimestamp()
-      });
-
-      setStatusMessage({
-        type: "success",
-        title: "¡Estado actualizado exitosamente!",
-        description: `${selectedAthlete.name} ahora figura Al día y se registró el ingreso en Finanzas.`
-      });
-    } catch (err: any) {
-      console.error("Error al actualizar estado en Firestore:", err);
-      setStatusMessage({
-        type: "error",
-        title: "Error al actualizar",
-        description: err?.message || "No se pudo actualizar el registro en Firestore."
-      });
+      const bc = new BroadcastChannel("soul-clases-cortesia");
+      bc.postMessage({ type: "new-cortesia", cortesia: recordForLocal });
+      bc.close();
+    } catch {
+      // ignore BroadcastChannel errors
     }
+
+    setCourtesySaving(false);
+    setCourtesySaved(true);
   };
 
-  // Helper para pintar el punto de color en los horarios con tonos vivos y resplandor
-  const renderDot = (color: ScheduleItem["color"]) => {
-    switch (color) {
-      case "yellow":
-        return <span className="w-3.5 h-3.5 rounded-full bg-yellow-400 shrink-0 shadow-[0_0_12px_rgba(250,204,21,0.9)]" />;
-      case "pink":
-        return <span className="w-3.5 h-3.5 rounded-full bg-pink-500 shrink-0 shadow-[0_0_12px_rgba(236,72,153,0.9)]" />;
-      case "blue":
-        return <span className="w-3.5 h-3.5 rounded-full bg-cyan-400 shrink-0 shadow-[0_0_12px_rgba(34,211,238,0.9)]" />;
-      case "green":
-        return <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_12px_rgba(52,211,153,0.9)]" />;
-      case "orange":
-        return <span className="w-3.5 h-3.5 rounded-full bg-orange-500 shrink-0 shadow-[0_0_12px_rgba(249,115,22,0.9)]" />;
-      case "purple":
-        return <span className="w-3.5 h-3.5 rounded-full bg-fuchsia-500 shrink-0 shadow-[0_0_12px_rgba(217,70,239,0.9)]" />;
-      case "white":
-      default:
-        return <span className="w-3.5 h-3.5 rounded-full bg-white shrink-0 shadow-[0_0_12px_rgba(255,255,255,0.9)]" />;
-    }
-  };
+  const courtesyWhatsAppHref = useMemo(() => {
+    const msg = [
+      "Hola #estilosoul, quiero agendar mi clase de cortesía gratuita.",
+      courtesyForm.nombre ? `Nombre: ${courtesyForm.nombre}` : "",
+      courtesyForm.edad ? `Edad: ${courtesyForm.edad} años` : "",
+      `Tiempo entrenando: ${courtesyForm.tiempoEntrenando} (${courtesyForm.nivel})`,
+      `Horario preferido: ${courtesyForm.diaPreferido}`
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return `https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(msg)}`;
+  }, [courtesyForm]);
+
+  /** Bloque reutilizable de Redes Sociales oficiales (WhatsApp, Instagram, TikTok, Facebook) */
+  const renderSocialLinksGrid = () => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full">
+      {SOCIAL_LINKS.map((social, idx) => {
+        const Icon = social.icon;
+        const variantClass =
+          idx % 3 === 0
+            ? "soul-pill-purple border border-purple-300/35 hover:border-[var(--color-accent)] text-white"
+            : idx % 3 === 1
+            ? "soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.6)] hover:border-[#FAE495] text-white"
+            : "soul-pill-gold border border-[#FFF3C4]/80 hover:border-white text-[#140C02]";
+        const isGold = idx % 3 === 2;
+        return (
+          <a
+            key={social.name}
+            href={social.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex items-center gap-4 px-5 py-4 rounded-full shadow-[0_12px_30px_rgba(0,0,0,0.45)] transition-all duration-300 hover:-translate-y-1 group ${variantClass}`}
+          >
+            <div
+              className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 border ${
+                isGold
+                  ? "bg-[#140E05] text-[var(--color-accent)] border-[#FFF3C4]/60"
+                  : "bg-[#120D1B]/80 text-[var(--color-accent)] border-[color:rgb(var(--color-accent-rgb)/0.5)]"
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+            </div>
+            <div className="text-left min-w-0">
+              <span className="block font-sport font-black uppercase text-xl tracking-wide leading-none">
+                {social.name}
+              </span>
+              <span
+                className={`block text-xs sm:text-sm font-semibold truncate mt-1 ${
+                  isGold ? "text-[#2A1B05]" : "text-zinc-300"
+                }`}
+              >
+                {social.handle}
+              </span>
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  );
+
+  /** Bloque reutilizable de Ubicación y Mapa */
+  const renderLocationBlock = () => (
+    <div
+      id="ubicacion-club"
+      className="rounded-[32px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.55)] shadow-[0_20px_50px_rgba(0,0,0,0.65)] overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+    >
+      {/* Datos de Ubicación */}
+      <div className="lg:col-span-5 p-7 sm:p-10 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-[color:rgb(var(--color-accent-rgb)/0.3)] text-left">
+        <div className="space-y-5">
+          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest">
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Sede Oficial • Cancha</span>
+          </span>
+
+          <h3 className="font-sport font-black uppercase text-4xl sm:text-5xl text-white tracking-tight leading-[0.95]">
+            Entrena con <SoulWord className="text-[var(--color-accent)]" /> en Bogotá
+          </h3>
+
+          <p className="text-base sm:text-lg text-zinc-300 leading-relaxed">
+            Contamos con canchas reglamentarias de voleibol de piso con acceso rápido y zonas de parqueo para deportistas y familias.
+          </p>
+
+          <div className="space-y-3.5 pt-2">
+            <div className="flex items-start gap-4 p-4 rounded-2xl bg-[#1A1426]/80 border border-purple-400/25">
+              <MapPin className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-base text-white">
+                  Sede Principal • Parque del Country Sur
+                </p>
+                <p className="text-sm text-zinc-300 mt-0.5">
+                  Carrera 10C con Calle 31 Sur (cerca a estación TransMilenio Country Sur), Bogotá D.C., Colombia
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-4 p-4 rounded-2xl bg-[#1A1426]/80 border border-purple-400/25">
+              <Clock className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-base text-white">Horarios de Atención y Cancha</p>
+                <p className="text-sm text-zinc-300 mt-0.5">
+                  Lun a Vie: 4:00 PM – 10:00 PM • Sáb y Dom: 7:00 AM – 12:00 PM
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-4 p-4 rounded-2xl bg-[#1A1426]/80 border border-purple-400/25">
+              <Phone className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-base text-white">Línea Directa y WhatsApp</p>
+                <p className="text-sm text-zinc-300 mt-0.5">+57 {WHATSAPP_DISPLAY}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          <a
+            href="https://www.google.com/maps/search/?api=1&query=Parque+Country+Sur+Bogota+Colombia"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold text-base shadow-[0_6px_20px_rgba(212,175,55,0.35)] transition-transform hover:-translate-y-0.5"
+          >
+            <Navigation className="w-4 h-4" />
+            <span>Abrir Google Maps</span>
+          </a>
+
+          <a
+            href={`https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(
+              "Hola estilosoul, ¿me compartes la ubicación exacta de la cancha para hoy?"
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.6)] text-[var(--color-accent)] hover:bg-purple-900 font-bold text-base transition-colors"
+          >
+            <span>Cómo llegar</span>
+            <ExternalLink className="w-4 h-4" />
+          </a>
+        </div>
+      </div>
+
+      {/* Mapa Interactivo Embebido */}
+      <div className="lg:col-span-7 flex flex-col bg-[#120E1A] min-h-[360px] lg:min-h-[460px]">
+        <iframe
+          title="Mapa de Ubicación Club de Voleibol SOUL - Parque del Country Sur, Bogotá"
+          src="https://maps.google.com/maps?q=Parque%20Country%20Sur%20Bogota%20Colombia&t=&z=16&ie=UTF8&iwloc=&output=embed"
+          className="w-full flex-1 min-h-[340px] border-0"
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+        />
+        <div className="px-6 py-4 bg-[#0D0A14] border-t border-[color:rgb(var(--color-accent-rgb)/0.3)] flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-300">
+          <span className="font-semibold text-white">
+            Parque del Country Sur — Bogotá D.C., Colombia
+          </span>
+          <EstiloSoul withHash className="text-xl text-[var(--color-accent)]" />
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div
-      className="w-full min-h-screen flex flex-col text-white selection:bg-amber-400 selection:text-black relative"
+      data-theme-effect={activeTheme.decorationEffect || "none"}
+      className="font-landing w-full min-h-screen flex flex-col relative overflow-x-hidden"
       style={{
-        backgroundImage: "url('/bg-soul-official.jpg')",
-        backgroundSize: "cover",
-        backgroundPosition: "center center",
-        backgroundRepeat: "no-repeat",
-        backgroundAttachment: "fixed"
+        backgroundColor: "var(--color-background)",
+        color: "var(--color-text-primary)"
       }}
     >
-      {/* Fondo Oficial SOUL a Pantalla Completa, Fijo y Centrado */}
-      <div
-        className="fixed inset-0 pointer-events-none z-0"
-        style={{
-          backgroundImage: "url('/bg-soul-official.jpg')",
-          backgroundSize: "cover",
-          backgroundPosition: "center center",
-          backgroundRepeat: "no-repeat",
-          backgroundAttachment: "fixed"
-        }}
-      />
+      {/* Atmósfera Dinámica: Color de fondo + Escena Editorial o Textura del tema + Bokeh + Grano fino */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, color-mix(in srgb, var(--color-background) 92%, var(--color-primary)) 0%, var(--color-background) 55%, color-mix(in srgb, var(--color-background) 88%, var(--color-secondary)) 100%)"
+          }}
+        />
+        {themeAssets.backgroundPatternUrl && (() => {
+          const patternLower = themeAssets.backgroundPatternUrl.toLowerCase();
+          const isSvgPattern = patternLower.includes(".svg");
+          const isSeasonalEditorial =
+            patternLower.includes("navidad-backdrop") || patternLower.includes("halloween-backdrop");
+
+          return (
+            <>
+              <div
+                className={`absolute inset-0 ${
+                  isSeasonalEditorial
+                    ? "opacity-80"
+                    : isSvgPattern
+                    ? "opacity-45"
+                    : "opacity-30 mix-blend-luminosity"
+                }`}
+                style={{
+                  backgroundImage: `url('${themeAssets.backgroundPatternUrl}')`,
+                  backgroundSize: isSvgPattern ? "170px 170px" : "cover",
+                  backgroundPosition: "center top",
+                  backgroundRepeat: isSvgPattern ? "repeat" : "no-repeat"
+                }}
+              />
+              {/* Viñeta central sutil para que el arte editorial brille en los bordes y el texto central mantenga 100% legibilidad */}
+              {isSeasonalEditorial && (
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      "radial-gradient(ellipse at 50% 44%, rgb(var(--color-background-rgb) / 0.62) 0%, rgb(var(--color-background-rgb) / 0.25) 55%, rgb(var(--color-background-rgb) / 0.45) 100%)"
+                  }}
+                />
+              )}
+            </>
+          );
+        })()}
+        {/* Bokeh ambiental desenfocado impulsado por los colores del tema */}
+        <div
+          className="absolute -top-28 -left-24 w-[440px] h-[440px] rounded-full blur-[130px]"
+          style={{ backgroundColor: "rgb(var(--color-primary-rgb) / 0.28)" }}
+        />
+        <div
+          className="absolute top-[28%] -right-24 w-[420px] h-[420px] rounded-full blur-[130px]"
+          style={{ backgroundColor: "rgb(var(--color-accent-rgb) / 0.18)" }}
+        />
+        <div
+          className="absolute bottom-[-120px] left-[22%] w-[460px] h-[460px] rounded-full blur-[140px]"
+          style={{ backgroundColor: "rgb(var(--color-primary-rgb) / 0.22)" }}
+        />
+        <div
+          className="absolute top-[55%] left-[10%] w-[240px] h-[240px] rounded-full blur-[100px]"
+          style={{ backgroundColor: "rgb(var(--color-accent-rgb) / 0.12)" }}
+        />
+        {/* Textura sutil de grano fino */}
+        <div className="absolute inset-0 soul-grain-overlay opacity-45 mix-blend-overlay" />
+      </div>
+
+      {/* Decoración ambiental animada de temporada (Nieve / Halloween / Torneo / Año Nuevo) */}
+      <SeasonalBackdrop effect={activeTheme.decorationEffect} />
+
+      {/* BARRA DE MODO VISTA PREVIA POR URL (?previewTheme=ID) */}
+      {isPreviewMode && (
+        <div
+          className="relative z-[60] px-4 py-2.5 border-b border-white/25 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-center gap-3 shadow-lg"
+          style={{
+            backgroundColor: "var(--color-accent)",
+            color: "var(--color-on-accent)"
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>
+              Modo Vista Previa activo: <strong>{activeTheme.name}</strong> (aún no publicado para visitantes)
+            </span>
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await activateTheme(activeTheme.id);
+                clearPreview();
+              }}
+              className="px-3 py-1 rounded-full bg-black text-white hover:bg-zinc-800 text-xs font-extrabold uppercase tracking-wider transition-colors"
+            >
+              Activar ahora
+            </button>
+            <Link
+              to="/admin/disenos"
+              className="px-3 py-1 rounded-full bg-white/85 text-black hover:bg-white text-xs font-extrabold uppercase tracking-wider transition-colors"
+            >
+              Volver al catálogo
+            </Link>
+            <button
+              type="button"
+              onClick={clearPreview}
+              className="px-2.5 py-1 rounded-full border border-black/30 hover:bg-black/10 text-xs font-bold transition-colors"
+            >
+              Salir
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
-          BARRA DE NAVEGACIÓN SUPERIOR — SELECTOR DE ESPACIOS INDEPENDIENTES
+          BARRA DE NAVEGACIÓN SUPERIOR — BOTONES EN ACENTO DORADO + "SOUL" CURSIVA
           ========================================================================= */}
-      <header className="sticky top-0 z-50 bg-[#120206]/92 backdrop-blur-xl border-b border-amber-400/35 px-4 sm:px-8 py-3 shadow-[0_4px_30px_rgba(0,0,0,0.6)]">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
-          {/* Logo e Identidad */}
+      <header
+        className="sticky top-0 z-50 backdrop-blur-xl border-b shadow-[0_8px_32px_rgba(0,0,0,0.55)]"
+        style={{
+          backgroundColor: "rgb(var(--color-background-rgb) / 0.88)",
+          borderColor: "rgb(var(--color-accent-rgb) / 0.42)",
+          color: "var(--color-text-primary)"
+        }}
+      >
+        {/* Franja superior izquierda: Acceso directo al Login del Staff / Admin */}
+        <div
+          className="border-b"
+          style={{
+            backgroundColor: "rgb(var(--color-background-rgb) / 0.72)",
+            borderColor: "rgb(var(--color-accent-rgb) / 0.2)"
+          }}
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center justify-start">
+            <Link
+              to="/login"
+              className="group inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_16px_rgb(var(--color-accent-rgb)/0.35)]"
+              style={{
+                backgroundColor: "rgb(var(--color-surface-rgb) / 0.88)",
+                borderColor: "rgb(var(--color-accent-rgb) / 0.55)",
+                color: "var(--color-text-primary)"
+              }}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+              <span className="opacity-90">¿Eres parte del staff?</span>
+              <span className="font-extrabold uppercase tracking-wider text-[var(--color-accent)] group-hover:underline underline-offset-2">
+                Inicia sesión
+              </span>
+            </Link>
+          </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row items-center justify-between gap-3.5">
+          {/* Logo e Identidad con "SOUL" en cursiva */}
           <button
             type="button"
             onClick={() => navigateToSpace("hero")}
-            className="flex items-center gap-3 group text-left"
+            className="flex items-center gap-3 text-left shrink-0"
           >
-            <div className="w-10 h-10 rounded-full border-2 border-amber-400 p-0.5 bg-black/60 overflow-hidden shadow-[0_0_16px_rgba(245,158,11,0.5)] transition-transform group-hover:scale-105">
-              <img src="/logo.png" alt="Club SOUL" className="w-full h-full object-contain rounded-full" />
+            <div
+              className="w-12 h-12 rounded-full border-2 p-0.5 overflow-hidden shrink-0"
+              style={{
+                borderColor: "var(--color-accent)",
+                backgroundColor: "var(--color-surface)",
+                boxShadow: "0 0 18px rgb(var(--color-accent-rgb) / 0.32)"
+              }}
+            >
+              <img
+                src={themeAssets.logoUrl}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                }}
+                alt="Club SOUL"
+                className="w-full h-full object-contain rounded-full"
+              />
             </div>
             <div>
-              <span className="font-black text-lg tracking-wider text-white">
-                SOUL <span className="bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 bg-clip-text text-transparent">VOLEY</span>
+              <span className="font-sport font-black text-2xl sm:text-3xl tracking-wider uppercase block leading-none text-[var(--color-text-primary)]">
+                <SoulWord className="text-[var(--color-accent)]" />{" "}
+                <span className="opacity-95">VOLEY</span>
               </span>
-              <span className="block text-[10px] text-amber-200/80 font-bold uppercase tracking-widest">
-                #EstiloSoul • Voleibol de Piso
+              <span className="block mt-0.5 text-[var(--color-accent)]">
+                <EstiloSoul withHash className="text-lg leading-none" />
               </span>
             </div>
           </button>
 
-          {/* Pestañas de Espacios Independientes */}
-          <nav className="flex flex-wrap items-center justify-center gap-1.5 bg-[#1e0309]/90 p-1.5 rounded-2xl border border-amber-400/30 shadow-inner">
+          {/* Navegación Principal — Botones Dorados / Acento Metálico */}
+          <nav
+            aria-label="Navegación principal"
+            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
+          >
             {SPACES_NAV.map((item) => {
               const isActive = activeSpace === item.id;
               return (
@@ -744,10 +1237,10 @@ export default function PortalPagosWompi() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateToSpace(item.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all duration-200 ${
                     isActive
-                      ? "bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 shadow-[0_0_20px_rgba(245,158,11,0.5)] scale-[1.02]"
-                      : "text-zinc-200 hover:text-amber-200 hover:bg-[#320611]"
+                      ? "soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 shadow-[0_0_22px_rgb(var(--color-accent-rgb)/0.45)]"
+                      : "bg-[color:rgb(var(--color-surface-rgb)/0.88)] border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] hover:border-white/80 hover:bg-[color:rgb(var(--color-accent-rgb)/0.2)]"
                   }`}
                 >
                   <span className="hidden sm:inline">{item.label}</span>
@@ -757,208 +1250,589 @@ export default function PortalPagosWompi() {
             })}
           </nav>
 
-          {/* CTA Rápido a Pagos */}
-          <div className="hidden lg:flex items-center gap-3">
+          {/* CTA Rápidos en Cabecera en Acento Metálico */}
+          <div className="hidden xl:flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => navigateToSpace("pagos")}
-              className="px-4 py-2 rounded-xl border border-amber-400/70 bg-gradient-to-r from-[#2c050f] to-[#1c0309] text-amber-200 hover:bg-gradient-to-r hover:from-amber-400 hover:to-amber-500 hover:text-zinc-950 font-black text-xs tracking-wider uppercase transition-all shadow-[0_0_15px_rgba(245,158,11,0.25)]"
+              onClick={() => {
+                setCourtesySaved(false);
+                setCourtesyModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.8)] bg-[color:rgb(var(--color-surface-rgb)/0.9)] text-[var(--color-accent)] hover:bg-[color:rgb(var(--color-accent-rgb)/0.2)] font-extrabold text-xs uppercase tracking-wider transition-colors"
             >
-              Ir a Pagar
+              Cortesía
             </button>
+            <Link
+              to="/inscripcion"
+              className="px-5 py-2 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-xs uppercase tracking-wider shadow-[0_4px_18px_rgb(var(--color-accent-rgb)/0.38)] transition-transform hover:-translate-y-0.5"
+            >
+              Inscríbete
+            </Link>
           </div>
         </div>
       </header>
 
+      {/* Marco superior temático (guirnalda de luces navideñas / telarañas de Halloween) */}
+      <SeasonalTopFrame effect={activeTheme.decorationEffect} />
+
       {/* =========================================================================
-          CONTENEDOR PRINCIPAL DE VISTA AISLADA (UN SOLO ESPACIO A LA VEZ)
+          CONTENIDO PRINCIPAL
           ========================================================================= */}
-      <main className="flex-1 flex flex-col">
-        
+      <main className="flex-1 flex flex-col relative z-10">
         {/* -----------------------------------------------------------------------
-            ESPACIO 1 — HERO & IDENTIDAD INSTITUCIONAL (VISTA EXCLUSIVA)
+            ESPACIO 1 — INICIO: ESCUDO PROTAGONISTA + LISTA DE TARJETAS PÍLDORA (3 VARIANTES)
             ----------------------------------------------------------------------- */}
         {activeSpace === "hero" && (
           <section
             id="hero"
-            className="flex-1 min-h-[calc(100vh-76px)] py-16 sm:py-24 flex flex-col justify-center items-center text-center relative bg-black/20 overflow-hidden px-4 animate-in fade-in duration-300"
+            className="flex-1 py-12 sm:py-16 px-4 sm:px-8 flex flex-col justify-center items-center"
           >
-            <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center">
-              {/* Badge con borde dorado brillante */}
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border-2 border-amber-400/80 bg-gradient-to-r from-rose-950/90 to-[#2c050f]/90 text-amber-300 text-xs font-black tracking-widest uppercase mb-6 shadow-[0_0_20px_rgba(245,158,11,0.35)]">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(250,204,21,0.9)]" />
-                VOLEIBOL DE PISO
+            <div className="max-w-5xl mx-auto w-full flex flex-col items-center text-center">
+              {/* Cinta Superior Luminosa */}
+              <div
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full border text-xs sm:text-sm font-extrabold tracking-widest uppercase mb-7"
+                style={{
+                  backgroundColor: "rgb(var(--color-surface-rgb) / 0.88)",
+                  borderColor: "rgb(var(--color-accent-rgb) / 0.6)",
+                  color: "var(--color-accent)",
+                  boxShadow: "0 0 24px rgb(var(--color-accent-rgb) / 0.18)"
+                }}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>{getSeasonalHeroTagline(activeTheme.decorationEffect, activeTheme.name)}</span>
               </div>
 
-              {/* Emblema Oficial SOUL */}
-              <div className="relative mb-6">
-                <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-full border-2 border-amber-400 p-2 shadow-[0_0_30px_rgba(245,158,11,0.4)] bg-gradient-to-b from-[#3d0612] via-[#24040b] to-[#140206] flex items-center justify-center transform hover:scale-105 transition-all">
-                  <img src="/logo.png" alt="Emblema Oficial Club SOUL" className="w-full h-full object-contain rounded-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)]" />
+              {/* Emblema Oficial del Club como Protagonista (+ Corona/Gorro 3D y Medallón de Temporada) */}
+              <div
+                className={`mb-6 relative inline-flex items-center justify-center ${
+                  activeTheme.decorationEffect === "christmas"
+                    ? "mt-10 sm:mt-12"
+                    : activeTheme.decorationEffect === "halloween"
+                    ? "mt-12 sm:mt-14"
+                    : ""
+                }`}
+              >
+                <SeasonalLogoCrown effect={activeTheme.decorationEffect} />
+                <div
+                  className="w-36 h-36 sm:w-44 sm:h-44 rounded-full border-2 p-2.5 flex items-center justify-center"
+                  style={{
+                    borderColor: "var(--color-accent)",
+                    background:
+                      "linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 55%, #000000) 0%, var(--color-background) 100%)",
+                    boxShadow: "0 0 45px rgb(var(--color-accent-rgb) / 0.34)"
+                  }}
+                >
+                  <img
+                    src={themeAssets.logoUrl}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                    }}
+                    alt="Emblema Oficial Club de Voleibol SOUL"
+                    className="w-full h-full object-contain rounded-full"
+                  />
                 </div>
+                {themeAssets.badgeOrDecorationUrl && (
+                  <div
+                    className="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 bg-black/80 absolute -bottom-2 -right-4 shadow-[0_10px_28px_rgba(0,0,0,0.82)] z-20"
+                    style={{
+                      borderColor: "var(--color-accent)",
+                      boxShadow: "0 0 22px rgb(var(--color-accent-rgb) / 0.42)"
+                    }}
+                  >
+                    <img
+                      src={themeAssets.badgeOrDecorationUrl}
+                      alt={`Medallón ${activeTheme.name}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Título Principal */}
-              <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight uppercase leading-tight drop-shadow-md">
+              {/* Título Principal con "SOUL" en cursiva */}
+              <h1 className="font-sport font-black uppercase text-5xl sm:text-7xl lg:text-8xl tracking-tight leading-[0.92] text-[var(--color-text-primary)]">
                 CLUB DE VOLEIBOL{" "}
-                <span className="bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 bg-clip-text text-transparent drop-shadow-[0_2px_20px_rgba(245,158,11,0.5)]">
-                  SOUL
-                </span>
+                <SoulWord className="text-[var(--color-accent)]" />
               </h1>
 
-              {/* Lema Oficial */}
-              <p className="text-lg sm:text-2xl font-bold text-amber-100 italic max-w-2xl mt-4 drop-shadow">
-                "Libertad para ser tu mejor versión."
-              </p>
-
-              {/* 3 Pilares del Club */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-7 w-full max-w-4xl mt-10">
-                <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-b from-[#280510]/90 to-[#180308]/90 border border-amber-400/40 backdrop-blur-md text-center hover:border-amber-400 hover:shadow-[0_0_35px_rgba(245,158,11,0.4)] transition-all transform hover:-translate-y-1">
-                  <div className="w-14 h-14 mx-auto rounded-xl bg-gradient-to-br from-amber-400/25 to-rose-600/25 border border-amber-400/60 flex items-center justify-center text-amber-300 mb-4 shadow-[0_0_18px_rgba(245,158,11,0.35)]">
-                    <Flame className="w-7 h-7 text-amber-300" />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-amber-300 uppercase tracking-wider">DISCIPLINA</h3>
-                  <p className="text-sm text-zinc-100 mt-2 font-medium leading-relaxed">Superación y constancia en cada sesión de juego.</p>
-                </div>
-
-                <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-b from-[#280510]/90 to-[#180308]/90 border border-amber-400/40 backdrop-blur-md text-center hover:border-amber-400 hover:shadow-[0_0_35px_rgba(245,158,11,0.4)] transition-all transform hover:-translate-y-1">
-                  <div className="w-14 h-14 mx-auto rounded-xl bg-gradient-to-br from-amber-400/25 to-rose-600/25 border border-amber-400/60 flex items-center justify-center text-amber-300 mb-4 shadow-[0_0_18px_rgba(245,158,11,0.35)]">
-                    <HeartHandshake className="w-7 h-7 text-amber-300" />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-amber-300 uppercase tracking-wider">PERTENENCIA</h3>
-                  <p className="text-sm text-zinc-100 mt-2 font-medium leading-relaxed">Unión y orgullo de familia dentro y fuera del campo.</p>
-                </div>
-
-                <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-b from-[#280510]/90 to-[#180308]/90 border border-amber-400/40 backdrop-blur-md text-center hover:border-amber-400 hover:shadow-[0_0_35px_rgba(245,158,11,0.4)] transition-all transform hover:-translate-y-1">
-                  <div className="w-14 h-14 mx-auto rounded-xl bg-gradient-to-br from-amber-400/25 to-rose-600/25 border border-amber-400/60 flex items-center justify-center text-amber-300 mb-4 shadow-[0_0_18px_rgba(245,158,11,0.35)]">
-                    <Award className="w-7 h-7 text-amber-300" />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-amber-300 uppercase tracking-wider">DESARROLLO INTEGRAL</h3>
-                  <p className="text-sm text-zinc-100 mt-2 font-medium leading-relaxed">Formación técnica, física y de valores deportivos.</p>
-                </div>
+              {/* Firma Oficial en Cursiva */}
+              <div className="mt-2.5">
+                <EstiloSoul withHash className="text-4xl sm:text-5xl text-[var(--color-accent)] leading-none" />
               </div>
 
-              {/* Botones para abrir cada espacio en su propia vista */}
-              <div className="flex flex-wrap items-center justify-center gap-4 mt-10">
+              {/* Lema Oficial */}
+              <p className="text-lg sm:text-2xl font-semibold text-[var(--color-text-secondary)] mt-4 max-w-2xl">
+                “Libertad para ser tu mejor versión.”
+              </p>
+
+              {/* Llamados a la Acción Principales */}
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3.5 w-full sm:w-auto mt-7">
+                <Link
+                  to="/inscripcion"
+                  className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-base sm:text-lg tracking-wide uppercase shadow-[0_8px_28px_rgb(var(--color-accent-rgb)/0.4)] transition-transform hover:-translate-y-0.5"
+                >
+                  <span>Inscríbete</span>
+                  <ArrowRight className="w-5 h-5" />
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourtesySaved(false);
+                    setCourtesyModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full soul-pill-purple border border-[color:rgb(var(--color-accent-rgb)/0.55)] hover:border-[var(--color-accent)] text-[var(--color-on-primary)] font-extrabold text-base sm:text-lg tracking-wide uppercase shadow-[0_8px_26px_rgb(var(--color-primary-rgb)/0.38)] transition-transform hover:-translate-y-0.5"
+                >
+                  <Calendar className="w-5 h-5 text-[var(--color-accent)]" />
+                  <span>Agenda tu cortesía</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => navigateToSpace("horarios")}
-                  className="px-6 py-3.5 rounded-xl bg-[#24040b] border-2 border-amber-400/70 text-amber-200 hover:bg-[#380612] hover:border-amber-300 hover:text-white font-black text-sm tracking-wider uppercase transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.2)] transform hover:scale-105"
+                  className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[color:rgb(var(--color-surface-rgb)/0.9)] border border-[color:rgb(var(--color-accent-rgb)/0.6)] text-[var(--color-accent)] hover:border-white/80 font-extrabold text-base sm:text-lg tracking-wide uppercase transition-transform hover:-translate-y-0.5"
                 >
-                  <Calendar className="w-4 h-4 text-amber-400" />
+                  <Clock className="w-5 h-5" />
                   <span>Ver Horarios</span>
                 </button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigateToSpace("precios")}
-                  className="px-6 py-3.5 rounded-xl bg-[#24040b] border-2 border-amber-400/70 text-amber-200 hover:bg-[#380612] hover:border-amber-300 hover:text-white font-black text-sm tracking-wider uppercase transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.2)] transform hover:scale-105"
+              {/* Banner Hero Opcional del Tema Activo (si Marketing cargó heroBannerUrl) */}
+              {themeAssets.heroBannerUrl && (
+                <div
+                  className="w-full max-w-4xl mt-10 rounded-[28px] overflow-hidden border shadow-[0_18px_45px_rgba(0,0,0,0.55)] relative"
+                  style={{ borderColor: "rgb(var(--color-accent-rgb) / 0.55)" }}
                 >
-                  <span>Lista de Precios</span>
-                  <ArrowRight className="w-4 h-4 text-amber-400" />
-                </button>
+                  <img
+                    src={themeAssets.heroBannerUrl}
+                    alt={`Banner de campaña ${activeTheme.name}`}
+                    className="w-full h-52 sm:h-72 object-cover object-center"
+                  />
+                  <div
+                    className="absolute inset-x-0 bottom-0 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left"
+                    style={{
+                      background:
+                        "linear-gradient(180deg, transparent 0%, rgb(var(--color-background-rgb) / 0.92) 85%)"
+                    }}
+                  >
+                    <span className="font-sport font-black uppercase text-xl sm:text-2xl text-white tracking-wide">
+                      Campaña Activa • <span className="text-[var(--color-accent)]">{activeTheme.name}</span>
+                    </span>
+                    <EstiloSoul withHash className="text-2xl text-[var(--color-accent)]" />
+                  </div>
+                </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => navigateToSpace("pagos")}
-                  className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 font-black text-sm tracking-wider uppercase shadow-[0_0_30px_rgba(245,158,11,0.6)] hover:shadow-[0_0_45px_rgba(245,158,11,0.8)] hover:scale-105 transition-all flex items-center gap-2"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Portal de Pagos</span>
-                </button>
+              {/* LISTA VERTICAL DE TARJETAS HORIZONTALES EN FORMATO PÍLDORA (3 VARIANTES ALTERNADAS) */}
+              <div className="w-full max-w-4xl mt-14 space-y-6 text-left">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[color:rgb(var(--color-accent-rgb)/0.3)] pb-4 text-center sm:text-left">
+                  <div>
+                    <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-[var(--color-accent)] block">
+                      Agenda Deportiva • <SoulWord className="text-[var(--color-accent)]" /> 2026
+                    </span>
+                    <h2 className="font-sport font-black uppercase text-3xl sm:text-5xl text-white tracking-wide leading-none mt-1">
+                      Categorías y Próximos Eventos
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("precios")}
+                    className="inline-flex items-center justify-center sm:justify-end gap-1.5 text-sm font-bold text-[var(--color-accent)] hover:text-white uppercase tracking-wider"
+                  >
+                    <span>Ver todos los planes</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigateToSpace("contacto")}
-                  className="px-6 py-3.5 rounded-xl bg-[#24040b] border-2 border-amber-400/50 text-zinc-200 hover:text-white hover:border-amber-300 hover:bg-[#380612] font-black text-sm tracking-wider uppercase transition-all transform hover:scale-105"
-                >
-                  Contacto
-                </button>
+                <div className="space-y-4">
+                  {[
+                    {
+                      id: "pill-fundamentacion",
+                      weekday: "SÁB",
+                      dayNumber: "15",
+                      month: "MAR",
+                      title: "INICIACIÓN Y FUNDAMENTACIÓN",
+                      modality: "Voleibol de Piso • Mixto",
+                      ageOrDetail: "0 a 6 meses • Desde edades pequeñas",
+                      location: "Parque del Country Sur",
+                      priceLabel: "CORTESÍA GRATIS",
+                      onAction: () => {
+                        setCourtesySaved(false);
+                        setCourtesyModalOpen(true);
+                      }
+                    },
+                    {
+                      id: "pill-tecnificacion",
+                      weekday: "MIÉ",
+                      dayNumber: "19",
+                      month: "MAR",
+                      title: "TECNIFICACIÓN FEMENINA & MASCULINA",
+                      modality: "Entreno Técnico • 6v6",
+                      ageOrDetail: "6 meses a 1 año • Plan Básico",
+                      location: "Parque del Country Sur",
+                      priceLabel: "$95.000",
+                      onAction: () => navigateToSpace("precios")
+                    },
+                    {
+                      id: "pill-perfeccionamiento",
+                      weekday: "SÁB",
+                      dayNumber: "22",
+                      month: "MAR",
+                      title: "PERFECCIONAMIENTO JUVENIL U17",
+                      modality: "Ritmo de Partido • Femenino",
+                      ageOrDetail: "1 a 1.5 años • Plan Alfa",
+                      location: "Parque del Country Sur",
+                      priceLabel: "$135.000",
+                      onAction: () => navigateToSpace("precios")
+                    },
+                    {
+                      id: "pill-seleccion",
+                      weekday: "DOM",
+                      dayNumber: "05",
+                      month: "ABR",
+                      title: "SELECCIÓN JUVENIL Y MAYORES",
+                      modality: "Alto Rendimiento • Competencia",
+                      ageOrDetail: "1.5 a 2+ años • Plan Beta",
+                      location: "Parque del Country Sur",
+                      priceLabel: "$155.000",
+                      onAction: () => navigateToSpace("precios")
+                    },
+                    {
+                      id: "pill-copa-elite",
+                      weekday: "SÁB",
+                      dayNumber: "18",
+                      month: "ABR",
+                      title: "COPA ÉLITE INTERCLUBES BOGOTÁ",
+                      modality: "Torneo Oficial • Selección & Mayores",
+                      ageOrDetail: "Incluye arbitraje y carnetización",
+                      location: "Coliseo El Salitre",
+                      priceLabel: "$65.000",
+                      onAction: () =>
+                        handleOpenWompi(65000, "Copa Élite Interclubes Bogotá 2026", OFFICIAL_NEQUI_WOMPI_URL)
+                    },
+                    {
+                      id: "pill-festival",
+                      weekday: "SÁB",
+                      dayNumber: "25",
+                      month: "ABR",
+                      title: "FESTIVAL FORMATIVO VOLEIBOL SOUL",
+                      modality: "Categorías Formativas • Mixto",
+                      ageOrDetail: "Medalla, carnet e hidratación",
+                      location: "Parque del Country Sur",
+                      priceLabel: "$45.000",
+                      onAction: () =>
+                        handleOpenWompi(45000, "Festival Formativo de Voleibol SOUL", OFFICIAL_NEQUI_WOMPI_URL)
+                    }
+                  ].map((item, idx) => {
+                    const variants: PillVariant[] = ["purple", "black", "gold"];
+                    return (
+                      <PillEventCard
+                        key={item.id}
+                        variant={variants[idx % 3]}
+                        weekday={item.weekday}
+                        dayNumber={item.dayNumber}
+                        month={item.month}
+                        title={item.title}
+                        modality={item.modality}
+                        ageOrDetail={item.ageOrDetail}
+                        location={item.location}
+                        priceLabel={item.priceLabel}
+                        onAction={item.onAction}
+                      />
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </section>
         )}
 
         {/* -----------------------------------------------------------------------
-            ESPACIO 2 — HORARIOS DE ENTRENAMIENTO (VISTA EXCLUSIVA)
+            ESPACIO 2 — INFORMACIÓN BÁSICA Y SERVICIOS
+            ----------------------------------------------------------------------- */}
+        {activeSpace === "informacion" && (
+          <section
+            id="informacion"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
+          >
+            <div className="max-w-7xl mx-auto w-full space-y-10">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-6">
+                <div className="max-w-3xl">
+                  <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-3">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Identidad Deportiva</span>
+                  </span>
+                  <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-[0.95]">
+                    Conoce el club <SoulWord className="text-[var(--color-accent)]" />{" "}
+                    <EstiloSoul withHash className="text-4xl sm:text-5xl text-purple-200 ml-1" />
+                  </h2>
+                  <p className="text-lg sm:text-xl text-zinc-300 mt-3 leading-relaxed">
+                    Entrenamientos estructurados por edad y nivel, planes flexibles y primera clase de cortesía gratuita en Parque del Country Sur.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to="/inscripcion"
+                    className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base uppercase tracking-wider inline-flex items-center gap-2 shadow-[0_6px_20px_rgba(212,175,55,0.35)]"
+                  >
+                    <span>Inscríbete</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtesySaved(false);
+                      setCourtesyModalOpen(true);
+                    }}
+                    className="px-6 py-3 rounded-full soul-pill-purple border border-purple-300/40 hover:border-[var(--color-accent)] text-white font-extrabold text-base uppercase tracking-wider"
+                  >
+                    Agenda tu cortesía
+                  </button>
+                </div>
+              </div>
+
+              {/* 3 Pilares Atléticos alternando variantes */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {[
+                  {
+                    variant: "purple" as const,
+                    icon: Flame,
+                    title: "Disciplina en Cancha",
+                    desc: "Superación y constancia técnica en cada sesión de entrenamiento y juego.",
+                    img: "/catalogo/spike.jpg",
+                    alt: "Remate en cancha de voleibol"
+                  },
+                  {
+                    variant: "black" as const,
+                    icon: HeartHandshake,
+                    title: "Pertenencia de Equipo",
+                    desc: "Unión, comunicación y orgullo de familia deportiva dentro y fuera del campo.",
+                    img: "/catalogo/defense.jpg",
+                    alt: "Defensa de equipo en voleibol"
+                  },
+                  {
+                    variant: "gold" as const,
+                    icon: Award,
+                    title: "Desarrollo Integral",
+                    desc: "Preparación técnica, física y competitiva desde edades tempranas hasta selección.",
+                    img: "/catalogo/block.jpg",
+                    alt: "Bloqueo profesional en voleibol"
+                  }
+                ].map((pillar) => {
+                  const PIcon = pillar.icon;
+                  const isGold = pillar.variant === "gold";
+                  const cardTheme =
+                    pillar.variant === "purple"
+                      ? "soul-pill-purple border-purple-300/35 text-white"
+                      : pillar.variant === "black"
+                      ? "soul-pill-black border-[color:rgb(var(--color-accent-rgb)/0.55)] text-white"
+                      : "soul-pill-gold border-[#FFF3C4]/75 text-[#140C02]";
+                  return (
+                    <div
+                      key={pillar.title}
+                      className={`rounded-[28px] border shadow-[0_14px_36px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col transition-all duration-300 hover:-translate-y-1 ${cardTheme}`}
+                    >
+                      <div className="relative h-40 overflow-hidden border-b border-white/15">
+                        <img
+                          src={pillar.img}
+                          alt={pillar.alt}
+                          className="w-full h-full object-cover object-center"
+                        />
+                        <div className="absolute bottom-3 left-3 w-11 h-11 rounded-full bg-[#120C1A]/90 border border-[#E5C158] flex items-center justify-center text-[var(--color-accent)]">
+                          <PIcon className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <div className="p-6 space-y-2">
+                        <h3 className="font-sport font-black uppercase text-2xl sm:text-3xl tracking-wide leading-none">
+                          {pillar.title}
+                        </h3>
+                        <p className={`text-base leading-relaxed ${isGold ? "text-[#2A1B05] font-medium" : "text-zinc-200"}`}>
+                          {pillar.desc}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                {/* Servicios y Propuesta */}
+                <div className="lg:col-span-6 p-7 sm:p-9 rounded-[28px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.5)] shadow-[0_16px_42px_rgba(0,0,0,0.55)] flex flex-col justify-between gap-8">
+                  <div className="space-y-6">
+                    <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-[var(--color-accent)] tracking-wide border-b border-[color:rgb(var(--color-accent-rgb)/0.3)] pb-3">
+                      Propuesta y Servicios
+                    </h3>
+                    <p className="text-base sm:text-lg text-zinc-300 leading-relaxed">
+                      En el Club de Voleibol <SoulWord className="text-[var(--color-accent)]" /> trabajamos fundamentos técnicos, preparación física específica y sistema de juego para ligas y torneos.
+                    </p>
+
+                    <ul className="space-y-4">
+                      <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
+                        <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Categorías disponibles:</strong> Iniciación Mixta, Fundamentación U15 / Sub-18, Tecnificación Femenina y Masculina, Juvenil U17, Sub-21 y Mayores.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
+                        <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Inscripción oficial:</strong> $120.000 (incluye uniforme y afiliación anual).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
+                        <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Planes mensuales:</strong> Desde $80.000 pronto pago (8, 12 y 16 clases por ciclo).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
+                        <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Clase de cortesía gratuita:</strong> Evaluación inicial sin costo para ubicarte en el grupo ideal.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 pt-4 border-t border-[color:rgb(var(--color-accent-rgb)/0.3)]">
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("precios")}
+                      className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold text-base transition-transform hover:-translate-y-0.5"
+                    >
+                      Ver Lista de Precios
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("ubicacion")}
+                      className="px-6 py-3 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] hover:bg-purple-900 font-bold text-base transition-colors"
+                    >
+                      Ver Ubicación y Mapa
+                    </button>
+                  </div>
+                </div>
+
+                {/* Resumen de Horarios */}
+                <div className="lg:col-span-6 p-7 sm:p-9 rounded-[28px] soul-pill-purple text-white border border-purple-300/35 shadow-[0_16px_42px_rgba(0,0,0,0.55)] flex flex-col justify-between gap-8">
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between gap-4 border-b border-purple-300/25 pb-3">
+                      <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white tracking-wide">
+                        Resumen de Horarios
+                      </h3>
+                      <Calendar className="w-7 h-7 text-[var(--color-accent)] shrink-0" />
+                    </div>
+
+                    <div className="divide-y divide-purple-300/20 border-t border-b border-purple-300/20">
+                      {SCHEDULES.map((sched) => (
+                        <div
+                          key={sched.day}
+                          className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                        >
+                          <div>
+                            <span className="text-base sm:text-lg font-extrabold text-white tracking-wide">
+                              {sched.day}
+                            </span>
+                            <p className="text-sm sm:text-base text-purple-100/80">
+                              {sched.items.map((i) => i.category).slice(0, 2).join(" • ")}
+                              {sched.items.length > 2 ? ` (+${sched.items.length - 2})` : ""}
+                            </p>
+                          </div>
+                          <span className="font-mono text-base font-bold text-[var(--color-accent)] shrink-0">
+                            {sched.shortRange}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("horarios")}
+                      className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold text-base inline-flex items-center gap-2 transition-transform hover:-translate-y-0.5"
+                    >
+                      <span>Ver horarios detallados</span>
+                      <ArrowRight className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("pagos")}
+                      className="px-6 py-3 rounded-full bg-[#130C1D]/85 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] hover:bg-[#1E132E] font-bold text-base transition-colors"
+                    >
+                      Ir al Portal de Pagos
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* -----------------------------------------------------------------------
+            ESPACIO 3 — HORARIOS DE ENTRENAMIENTO (TARJETAS PÍLDORA POR DÍA)
             ----------------------------------------------------------------------- */}
         {activeSpace === "horarios" && (
           <section
             id="horarios"
-            className="flex-1 min-h-[calc(100vh-76px)] py-16 sm:py-20 bg-black/25 relative px-4 sm:px-8 animate-in fade-in duration-300"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8"
           >
-
-            <div className="max-w-7xl mx-auto relative z-10">
-              {/* Encabezado con cinta dorada luminosa detrás de "HORARIOS DE" */}
-              <div className="text-center mb-12">
-                <div className="inline-block relative">
-                  <span className="inline-block bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 font-black text-2xl sm:text-4xl px-5 py-2 uppercase tracking-wider rounded-md shadow-[0_0_25px_rgba(245,158,11,0.45)] mr-2">
-                    HORARIOS DE
-                  </span>
-                  <span className="text-2xl sm:text-4xl font-black text-white uppercase tracking-wider drop-shadow-md">
-                    ENTRENAMIENTO
-                  </span>
-                </div>
-                <p className="text-amber-100/90 text-sm sm:text-base mt-3 max-w-xl mx-auto font-medium">
-                  Jornadas de entrenamiento semanal clasificadas por nivel y categoría oficial.
+            <div className="max-w-5xl mx-auto space-y-10">
+              <div className="text-center space-y-3">
+                <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Parque del Country Sur • Bogotá</span>
+                </span>
+                <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-wide leading-none">
+                  Horarios de Entrenamiento <SoulWord className="text-[var(--color-accent)]" />
+                </h2>
+                <p className="text-zinc-300 text-base sm:text-lg max-w-2xl mx-auto">
+                  Jornadas semanales clasificadas por nivel y categoría oficial en voleibol de piso.
                 </p>
               </div>
 
-              {/* Grid espacioso de 6 tarjetas (3 columnas en desktop) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                {SCHEDULES.map((sched) => (
-                  <div
-                    key={sched.day}
-                    className="bg-gradient-to-b from-[#25050e]/95 to-[#160207]/95 backdrop-blur-md border-2 border-amber-400/40 rounded-2xl p-6 shadow-2xl hover:border-amber-400 transition-all hover:shadow-[0_0_30px_rgba(245,158,11,0.35)] flex flex-col justify-between transform hover:-translate-y-1"
-                  >
-                    <div>
-                      {/* Encabezado de la Tarjeta */}
-                      <div className="flex items-center gap-3 pb-4 border-b border-amber-400/25 mb-5">
-                        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-yellow-500 flex items-center justify-center text-zinc-950 font-black shadow-[0_0_15px_rgba(245,158,11,0.4)]">
-                          <Calendar className="w-5 h-5 text-zinc-950" />
-                        </div>
-                        <h3 className="text-xl font-black text-amber-300 tracking-wider uppercase drop-shadow">
-                          {sched.day}
-                        </h3>
-                      </div>
-
-                      {/* Lista de Horarios con Indicador Circular de Color */}
-                      <div className="space-y-3.5">
-                        {sched.items.map((item, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-start gap-3 p-3 rounded-xl bg-[#0c0104]/80 border border-amber-400/20 hover:border-amber-400/50 transition-all"
-                          >
-                            <div className="mt-1">{renderDot(item.color)}</div>
-                            <div className="flex-1">
-                              <p className="font-mono text-sm font-black text-white tracking-wide">
-                                {item.time}
-                              </p>
-                              <p className="text-xs font-bold text-amber-200/90 uppercase mt-0.5 tracking-wider">
-                                {item.category}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="pt-4 mt-5 border-t border-amber-400/20 flex items-center justify-between text-xs text-zinc-300">
-                      <span className="font-semibold">Club de Voleibol SOUL</span>
-                      <span className="text-amber-400 font-black tracking-wider">#EstiloSoul</span>
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-4">
+                {SCHEDULES.map((sched, sIdx) => {
+                  const variants: PillVariant[] = ["purple", "black", "gold"];
+                  const shortCode = sched.day.startsWith("SÁBADO") ? "FIN" : sched.day.slice(0, 3);
+                  return (
+                    <PillEventCard
+                      key={sched.day}
+                      variant={variants[sIdx % 3]}
+                      weekday="DÍA"
+                      dayNumber={shortCode}
+                      month={`0${sched.items.length} GRP`}
+                      title={sched.day}
+                      modality={sched.shortRange}
+                      ageOrDetail={sched.items.map((i) => i.category).join(" • ")}
+                      location="Parque del Country Sur"
+                      priceLabel="RESERVAR"
+                      onAction={() => {
+                        setCourtesySaved(false);
+                        setCourtesyModalOpen(true);
+                      }}
+                    />
+                  );
+                })}
               </div>
 
-              {/* Navegación inferior entre espacios */}
-              <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
+              <div className="pt-4 flex flex-wrap items-center justify-center gap-4">
                 <button
                   type="button"
                   onClick={() => navigateToSpace("precios")}
-                  className="px-7 py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-[0_0_25px_rgba(245,158,11,0.45)] hover:shadow-[0_0_35px_rgba(245,158,11,0.7)] flex items-center gap-2 transform hover:scale-105 transition-all"
+                  className="px-8 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base sm:text-lg uppercase tracking-wider flex items-center gap-2 shadow-[0_8px_24px_rgba(212,175,55,0.38)]"
                 >
-                  <span>Siguiente: Ver Lista de Precios</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>Ver Lista de Precios</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourtesySaved(false);
+                    setCourtesyModalOpen(true);
+                  }}
+                  className="px-8 py-3.5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-extrabold text-base sm:text-lg uppercase tracking-wider"
+                >
+                  Agenda tu cortesía
                 </button>
               </div>
             </div>
@@ -966,117 +1840,110 @@ export default function PortalPagosWompi() {
         )}
 
         {/* -----------------------------------------------------------------------
-            ESPACIO 3 — LISTA DE PRECIOS Y PLANES (VISTA EXCLUSIVA)
+            ESPACIO 4 — LISTA DE PRECIOS Y PLANES (TARJETAS PÍLDORA 3 VARIANTES)
             ----------------------------------------------------------------------- */}
         {activeSpace === "precios" && (
           <section
             id="precios"
-            className="flex-1 min-h-[calc(100vh-76px)] py-16 sm:py-20 bg-black/25 relative px-4 sm:px-8 overflow-hidden animate-in fade-in duration-300"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8"
           >
-
-            <div className="max-w-7xl mx-auto relative z-10">
-              {/* Encabezado: "LISTA DE PRECIOS" con Escudo a la Derecha */}
-              <div className="flex flex-col md:flex-row items-center justify-between gap-6 mb-12 pb-6 border-b border-amber-400/25">
-                <div>
-                  <span className="text-amber-400 text-xs font-black tracking-widest uppercase block drop-shadow">
-                    TARIFAS Y MEMBRESÍAS 2026
+            <div className="max-w-5xl mx-auto space-y-10">
+              <div className="flex flex-col md:flex-row items-center justify-between gap-6 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-6">
+                <div className="text-center md:text-left">
+                  <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-2">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Tarifas y Membresías 2026</span>
                   </span>
-                  <h2 className="text-3xl sm:text-5xl font-black text-white uppercase tracking-tight mt-1 drop-shadow-md">
-                    LISTA DE PRECIOS
+                  <h2 className="font-sport font-black text-4xl sm:text-6xl text-white uppercase tracking-tight leading-none mt-1">
+                    Lista de Precios <SoulWord className="text-[var(--color-accent)]" />
                   </h2>
-                  <p className="text-amber-100/90 text-sm mt-2 max-w-xl font-medium">
+                  <p className="text-zinc-300 text-base sm:text-lg mt-2 max-w-2xl">
                     Planes adaptados a tu frecuencia de entrenamiento y objetivos competitivos en voleibol de piso.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right hidden sm:block">
-                    <span className="text-xs text-amber-200/80 uppercase tracking-widest block font-bold">Oficial</span>
-                    <span className="text-white font-black text-sm tracking-wider">SOUL VOLLEYBALL</span>
-                  </div>
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-amber-400 p-1 shadow-[0_0_30px_rgba(245,158,11,0.5)] bg-gradient-to-b from-[#3a0612] to-[#140206] flex items-center justify-center">
-                    <img src="/logo.png" alt="Escudo Oficial SOUL" className="w-full h-full object-contain rounded-full" />
-                  </div>
+                <div
+                  className="w-20 h-20 rounded-full border-2 p-1.5 flex items-center justify-center shrink-0"
+                  style={{
+                    borderColor: "var(--color-accent)",
+                    backgroundColor: "var(--color-surface)",
+                    boxShadow: "0 0 24px rgb(var(--color-accent-rgb) / 0.3)"
+                  }}
+                >
+                  <img
+                    src={themeAssets.logoUrl}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                    }}
+                    alt="Escudo Oficial SOUL"
+                    className="w-full h-full object-contain rounded-full"
+                  />
                 </div>
               </div>
 
-              {/* Grid de Tarjetas de Planes */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
-                {PRICE_LIST.map((plan) => (
-                  <div
-                    key={plan.id}
-                    className="bg-gradient-to-b from-[#280510]/95 via-[#1d030c]/95 to-[#130206]/95 backdrop-blur-md border-2 border-amber-400/40 rounded-2xl p-6 shadow-2xl flex flex-col justify-between hover:border-amber-400 transition-all hover:shadow-[0_0_30px_rgba(245,158,11,0.4)] relative overflow-hidden transform hover:-translate-y-1"
-                  >
-                    {plan.isOnlinePayment && (
-                      <div className="absolute top-0 right-0 bg-gradient-to-l from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 text-[10px] font-black uppercase px-3 py-1 rounded-bl-lg tracking-wider shadow-md">
-                        Pago Wompi
-                      </div>
-                    )}
-
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-black text-amber-300 uppercase tracking-wider">
-                          {plan.tag}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-amber-100 bg-[#0c0104] px-2.5 py-0.5 rounded border border-amber-400/25">
-                          {plan.classes}
-                        </span>
-                      </div>
-
-                      <h3 className="text-xl font-black text-white mb-4 tracking-tight">
-                        {plan.name}
-                      </h3>
-
-                      <div className="space-y-3 pt-3 border-t border-amber-400/20">
-                        <div>
-                          <p className="text-[11px] text-amber-200/90 uppercase font-black">Pronto Pago:</p>
-                          <p className="text-3xl font-black text-amber-400 font-mono tracking-tight drop-shadow-[0_2px_10px_rgba(245,158,11,0.4)]">
-                            {formatCurrency(plan.prontoPago)}
-                          </p>
-                        </div>
-
-                        <div>
-                          <p className="text-[11px] text-zinc-300 uppercase font-bold">Precio Normal:</p>
-                          <p className="text-base font-extrabold text-slate-100 font-mono">
-                            {formatCurrency(plan.normal)}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-amber-400/15">
-                          <p className="text-xs text-amber-200 font-bold flex items-center gap-1.5">
-                            <Users className="w-3.5 h-3.5 text-amber-400" />
-                            <span>{plan.athletesText}</span>
-                          </p>
-                          {plan.note && (
-                            <p className="text-[10px] text-zinc-300 mt-0.5 italic">{plan.note}</p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-6 pt-3 border-t border-amber-400/20 flex items-center justify-between text-xs text-zinc-300">
-                      <span>Membresía Oficial</span>
-                      <span className="text-amber-400 font-black">#EstiloSoul</span>
-                    </div>
-                  </div>
-                ))}
+              {/* Planes en formato Tarjetas Píldora alternando Morado -> Negro/Dorado -> Dorado */}
+              <div className="space-y-4">
+                {PRICE_LIST.map((plan, pIdx) => {
+                  const variants: PillVariant[] = ["purple", "black", "gold"];
+                  const classesNum = plan.classes.replace(/[^0-9]/g, "") || "08";
+                  return (
+                    <PillEventCard
+                      key={plan.id}
+                      variant={variants[pIdx % 3]}
+                      weekday={plan.tag.toUpperCase()}
+                      dayNumber={classesNum.padStart(2, "0")}
+                      month="CLASES"
+                      title={plan.name.toUpperCase()}
+                      modality={`${plan.athletesText}${plan.note ? ` • ${plan.note}` : ""}`}
+                      ageOrDetail={`Normal: ${formatCurrency(plan.normal)}${plan.isOnlinePayment ? " • Pago en línea Wompi" : ""}`}
+                      location="Pronto pago"
+                      priceLabel={formatCurrency(plan.prontoPago)}
+                      onAction={() =>
+                        plan.isOnlinePayment
+                          ? navigateToSpace("pagos")
+                          : (() => {
+                              setCourtesySaved(false);
+                              setCourtesyModalOpen(true);
+                            })()
+                      }
+                    />
+                  );
+                })}
               </div>
 
-              {/* Banner de Inscripción Destacado */}
-              <div className="mt-12 max-w-4xl mx-auto p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-[#3a0612] via-[#630b1e] to-[#3a0612] border-2 border-amber-400 shadow-[0_0_30px_rgba(245,158,11,0.3)] text-center relative overflow-hidden">
-                <div className="relative z-10">
-                  <span className="inline-block bg-gradient-to-r from-amber-400 to-yellow-400 text-zinc-950 text-xs font-black px-4 py-1.5 rounded-full uppercase tracking-widest mb-3 shadow-md">
-                    MATRÍCULA & BENEFICIOS
-                  </span>
-                  <h3 className="text-2xl sm:text-4xl font-black text-white tracking-tight uppercase drop-shadow-md">
-                    INSCRIPCIÓN: $120.000 (INCLUYE UNIFORME Y AFILIACIÓN ANUAL)
-                  </h3>
-                  <p className="text-lg sm:text-xl font-black text-amber-200 mt-2 tracking-wider">
-                    SOUL VOLLEYBALL
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-amber-400 mt-1 tracking-widest">
-                    #EstiloSoul
-                  </p>
+              {/* Banner de Inscripción en Lujo Oscuro + Dorado */}
+              <div className="rounded-[32px] soul-pill-black text-white text-center border-2 border-[color:rgb(var(--color-accent-rgb)/0.7)] shadow-[0_18px_50px_rgba(0,0,0,0.65)] p-8 sm:p-10">
+                <span className="inline-block rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-xs px-4 py-1.5 uppercase tracking-widest mb-4">
+                  Matrícula & Uniforme Oficial
+                </span>
+                <h3 className="font-sport font-black text-3xl sm:text-5xl text-white tracking-tight uppercase leading-tight">
+                  INSCRIPCIÓN: <span className="text-[var(--color-accent)]">$120.000</span> (INCLUYE UNIFORME Y AFILIACIÓN ANUAL)
+                </h3>
+                <p className="font-sport font-extrabold text-lg sm:text-xl text-purple-200 mt-2 uppercase tracking-widest">
+                  <SoulWord className="text-[var(--color-accent)]" /> VOLLEYBALL
+                </p>
+                <div className="mt-2">
+                  <EstiloSoul withHash className="text-4xl text-[var(--color-accent)]" />
+                </div>
+
+                <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+                  <Link
+                    to="/inscripcion"
+                    className="px-8 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base sm:text-lg uppercase tracking-wider inline-flex items-center gap-2 shadow-[0_8px_24px_rgba(212,175,55,0.4)] transition-transform hover:-translate-y-0.5"
+                  >
+                    <span>Inscríbete ahora</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtesySaved(false);
+                      setCourtesyModalOpen(true);
+                    }}
+                    className="px-8 py-3.5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-extrabold text-base sm:text-lg uppercase tracking-wider transition-transform hover:-translate-y-0.5"
+                  >
+                    Agenda tu cortesía
+                  </button>
                 </div>
               </div>
             </div>
@@ -1084,44 +1951,41 @@ export default function PortalPagosWompi() {
         )}
 
         {/* -----------------------------------------------------------------------
-            ESPACIO 4 — PORTAL DE PAGOS (VISTA EXCLUSIVA: MENSUALIDADES Y TORNEOS)
+            ESPACIO 5 — PORTAL DE PAGOS (MENSUALIDADES Y TORNEOS PÍLDORA)
             ----------------------------------------------------------------------- */}
         {activeSpace === "pagos" && (
           <section
             id="pagos"
-            className="flex-1 min-h-[calc(100vh-76px)] py-12 sm:py-16 bg-black/25 relative px-4 sm:px-8 animate-in fade-in duration-300"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8"
           >
-
-            <div className="max-w-6xl mx-auto relative z-10 space-y-8">
-              {/* Encabezado del Portal de Pagos */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-amber-400/25 pb-6">
+            <div className="max-w-6xl mx-auto space-y-8">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-6">
                 <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge className="bg-gradient-to-r from-amber-400 to-yellow-400 text-zinc-950 border-0 text-xs font-black tracking-wider uppercase shadow-md">
-                      PORTAL DE PAGOS
-                    </Badge>
-                    <Badge variant="outline" className="border-emerald-400/50 text-emerald-300 bg-emerald-950/40 text-xs font-bold flex items-center gap-1.5 shadow-sm">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                  <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                    <span className="rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold tracking-widest uppercase px-4 py-1">
+                      Portal de Pagos
+                    </span>
+                    <span className="rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.45)] text-[var(--color-accent)] bg-[#161022]/85 text-xs font-bold px-4 py-1 uppercase tracking-wider">
                       Conectado a Base de Datos
-                    </Badge>
+                    </span>
                   </div>
-                  <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight uppercase drop-shadow-md">
-                    PORTAL DE PAGOS <span className="bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 bg-clip-text text-transparent">OFICIAL</span>
+                  <h2 className="font-sport font-black text-4xl sm:text-6xl text-white tracking-tight uppercase leading-none">
+                    Portal de Pagos <SoulWord className="text-[var(--color-accent)]" />
                   </h2>
-                  <p className="text-amber-100/90 text-xs sm:text-sm mt-1 font-medium">
+                  <p className="text-zinc-300 text-base sm:text-lg mt-2">
                     Consulta tu estado de cuenta, paga tu mensualidad o inscríbete a los torneos activos.
                   </p>
                 </div>
 
-                {/* Selector Mensualidades vs Torneos */}
-                <div className="flex items-center gap-2 bg-[#1e0309]/90 p-1.5 rounded-2xl border-2 border-amber-400/35 shadow-inner">
+                {/* Selector Mensualidades vs Torneos en Dorado */}
+                <div className="flex items-center gap-2 bg-[#140E20]/90 p-1.5 rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.5)] self-start">
                   <button
                     type="button"
                     onClick={() => setPaymentSubTab("mensualidades")}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-extrabold uppercase tracking-wider transition-all ${
                       paymentSubTab === "mensualidades"
-                        ? "bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 shadow-[0_0_20px_rgba(245,158,11,0.5)] scale-[1.02]"
-                        : "text-zinc-200 hover:text-amber-200 hover:bg-[#320611]"
+                        ? "soul-gold-gradient text-[#140C02] shadow-[0_0_18px_rgba(212,175,55,0.4)]"
+                        : "text-[var(--color-accent)] hover:text-white hover:bg-white/5"
                     }`}
                   >
                     <CreditCard className="w-4 h-4" />
@@ -1130,10 +1994,10 @@ export default function PortalPagosWompi() {
                   <button
                     type="button"
                     onClick={() => setPaymentSubTab("torneos")}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-extrabold uppercase tracking-wider transition-all ${
                       paymentSubTab === "torneos"
-                        ? "bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-zinc-950 shadow-[0_0_20px_rgba(245,158,11,0.5)] scale-[1.02]"
-                        : "text-zinc-200 hover:text-amber-200 hover:bg-[#320611]"
+                        ? "soul-gold-gradient text-[#140C02] shadow-[0_0_18px_rgba(212,175,55,0.4)]"
+                        : "text-[var(--color-accent)] hover:text-white hover:bg-white/5"
                     }`}
                   >
                     <Trophy className="w-4 h-4" />
@@ -1142,34 +2006,33 @@ export default function PortalPagosWompi() {
                 </div>
               </div>
 
-              {/* Notificación de Estado */}
               {statusMessage && (
                 <div
-                  className={`p-4 rounded-2xl border-2 shadow-xl flex items-start justify-between gap-3 animate-in fade-in slide-in-from-top-2 ${
+                  className={`p-5 rounded-3xl border flex items-start justify-between gap-4 ${
                     statusMessage.type === "success"
-                      ? "bg-emerald-950/90 border-emerald-400/70 text-emerald-100 shadow-[0_0_25px_rgba(16,185,129,0.3)]"
+                      ? "bg-emerald-950/80 border-emerald-400/50 text-emerald-50"
                       : statusMessage.type === "error"
-                      ? "bg-rose-950/90 border-rose-400/70 text-rose-100 shadow-[0_0_25px_rgba(244,63,94,0.3)]"
-                      : "bg-[#280510] border-amber-400/70 text-amber-100 shadow-[0_0_25px_rgba(245,158,11,0.3)]"
+                      ? "bg-rose-950/80 border-rose-400/50 text-rose-50"
+                      : "soul-pill-purple border-[color:rgb(var(--color-accent-rgb)/0.55)] text-white"
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     {statusMessage.type === "success" ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0 mt-0.5" />
                     ) : statusMessage.type === "error" ? (
-                      <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-6 h-6 text-rose-300 shrink-0 mt-0.5" />
                     ) : (
-                      <Sparkles className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                      <Info className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
                     )}
                     <div>
-                      <p className="font-bold text-sm">{statusMessage.title}</p>
-                      <p className="text-xs opacity-90 mt-0.5 font-medium">{statusMessage.description}</p>
+                      <p className="font-bold text-base">{statusMessage.title}</p>
+                      <p className="text-sm text-zinc-200 mt-1">{statusMessage.description}</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setStatusMessage(null)}
-                    className="text-xs opacity-80 hover:opacity-100 px-2 py-1 font-bold"
+                    className="text-base text-zinc-300 hover:text-white px-2 py-1 font-bold"
                   >
                     ✕
                   </button>
@@ -1177,357 +2040,353 @@ export default function PortalPagosWompi() {
               )}
 
               {paymentSubTab === "mensualidades" ? (
-                <>
-                  {/* Grid de Pago: Buscador + Ficha con Plan Anclado + Botón Wompi */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    {/* Columna Izquierda (7 cols): Buscador de Alumno y Botón de Pago */}
-                    <div className="lg:col-span-7 space-y-6">
-                      <Card className="bg-gradient-to-b from-[#24050e]/95 to-[#160207]/95 border-2 border-amber-400/40 text-white shadow-2xl">
-                        <CardHeader className="border-b border-amber-400/20 pb-4">
-                          <CardTitle className="text-lg font-black text-amber-300 uppercase tracking-wide flex items-center gap-2">
-                            <UserCheck className="w-5 h-5 text-amber-400" />
-                            Buscar Deportista y Procesar Pago
-                          </CardTitle>
-                          <CardDescription className="text-zinc-200 text-xs font-medium">
-                            Busca al deportista para cargar automáticamente su plan asignado y estado de cuenta.
-                          </CardDescription>
-                        </CardHeader>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
+                  {/* Columna Izquierda: Buscador y Pago */}
+                  <div className="lg:col-span-7 space-y-6">
+                    <Card className="soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-white shadow-[0_18px_45px_rgba(0,0,0,0.6)] rounded-[28px]">
+                      <CardHeader className="border-b border-[#D4AF37]/25 pb-5">
+                        <CardTitle className="text-xl font-extrabold text-white uppercase tracking-wide flex items-center gap-2.5">
+                          <UserCheck className="w-6 h-6 text-[var(--color-accent)]" />
+                          Buscar Deportista y Procesar Pago
+                        </CardTitle>
+                        <CardDescription className="text-zinc-300 text-base">
+                          Busca al deportista para cargar automáticamente su plan asignado y estado de cuenta.
+                        </CardDescription>
+                      </CardHeader>
 
-                        <CardContent className="pt-5 space-y-5">
-                          {/* Buscador */}
-                          <div className="relative">
-                            <label className="text-xs font-bold text-amber-100 block mb-1.5 uppercase tracking-wider">
-                              Buscar por Nombre o Documento de Identidad:
-                            </label>
-                            <div className="relative flex items-center">
-                              <Search className="w-4 h-4 text-amber-400 absolute left-3.5 pointer-events-none" />
-                              <input
-                                type="text"
-                                value={searchTerm}
-                                onFocus={() => setShowDropdown(true)}
-                                onChange={(e) => {
-                                  setSearchTerm(e.target.value);
-                                  setShowDropdown(true);
+                      <CardContent className="pt-6 space-y-6">
+                        <div className="relative">
+                          <label className="text-sm font-bold text-[var(--color-accent)] block mb-2 uppercase tracking-wider">
+                            Buscar por Nombre o Documento de Identidad (mín. {MIN_ATHLETE_SEARCH_CHARS} caracteres):
+                          </label>
+                          <div className="relative flex items-center">
+                            <Search className="w-5 h-5 text-[var(--color-accent)] absolute left-4 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={searchTerm}
+                              onFocus={() => setShowDropdown(true)}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setSearchTerm(nextVal);
+                                if (selectedAthlete) setSelectedAthlete(null);
+                                setShowDropdown(true);
+                              }}
+                              placeholder="Escribe al menos 3 letras de tu nombre o tu documento..."
+                              className="w-full bg-[#181326] border border-[color:rgb(var(--color-accent-rgb)/0.5)] rounded-full pl-12 pr-10 py-3.5 text-base text-white placeholder-zinc-400 focus:outline-none focus:border-[var(--color-accent)]"
+                            />
+                            {searchTerm && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSearchTerm("");
+                                  setSelectedAthlete(null);
+                                  setSearchResults([]);
+                                  setHasSearched(false);
+                                  setShowDropdown(false);
                                 }}
-                                placeholder={
-                                  loadingAthletes
-                                    ? "Cargando deportistas desde Firestore..."
-                                    : "Escribe el nombre o documento..."
-                                }
-                                className="w-full bg-[#0d0104] border-2 border-amber-400/40 rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 transition-all font-medium"
-                              />
-                              {searchTerm && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSearchTerm("");
-                                    setSelectedAthleteId("");
-                                    setShowDropdown(true);
-                                  }}
-                                  className="absolute right-3 text-zinc-300 hover:text-white text-xs px-1 font-bold"
-                                >
-                                  ✕
-                                </button>
-                              )}
-                            </div>
-
-                            {showDropdown && (
-                              <div className="absolute left-0 right-0 mt-1.5 bg-[#1e0309] border-2 border-amber-400/50 rounded-xl shadow-2xl z-40 max-h-60 overflow-y-auto">
-                                {filteredAthletes.length === 0 ? (
-                                  <div className="p-3 text-xs text-zinc-300 text-center font-medium">
-                                    No se encontraron deportistas con ese criterio.
-                                  </div>
-                                ) : (
-                                  filteredAthletes.map((athlete) => (
-                                    <button
-                                      key={athlete.id}
-                                      type="button"
-                                      onClick={() => handleSelectAthlete(athlete)}
-                                      className="w-full text-left px-4 py-2.5 hover:bg-[#340712] border-b border-amber-400/10 last:border-b-0 flex items-center justify-between gap-2 transition-colors"
-                                    >
-                                      <div>
-                                        <p className="text-sm font-bold text-white">{athlete.name}</p>
-                                        <p className="text-[11px] text-zinc-300 font-medium">
-                                          {athlete.plan} • {athlete.group}
-                                          {athlete.documento ? ` • Doc: ${athlete.documento}` : ""}
-                                        </p>
-                                      </div>
-                                      <span
-                                        className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
-                                          athlete.financialStatus === "Al día"
-                                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-400"
-                                            : athlete.financialStatus === "Pago parcial"
-                                            ? "bg-amber-500/20 text-amber-300 border-amber-400"
-                                            : "bg-rose-500/20 text-rose-300 border-rose-400"
-                                        }`}
-                                      >
-                                        {athlete.financialStatus}
-                                      </span>
-                                    </button>
-                                  ))
-                                )}
-                              </div>
+                                aria-label="Limpiar búsqueda"
+                                className="absolute right-4 text-zinc-400 hover:text-white text-base px-1 font-bold"
+                              >
+                                ✕
+                              </button>
                             )}
                           </div>
 
-                          {/* Ficha del Alumno Seleccionado con su Plan Anclado */}
-                          {selectedAthlete ? (
-                            <div className="space-y-4">
-                              <div className="p-4 rounded-xl bg-gradient-to-r from-[#2c0510] to-[#1c0309] border-2 border-amber-400/50 space-y-3 shadow-xl">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div>
-                                    <p className="text-[10px] text-amber-200/80 uppercase tracking-wider font-black">Deportista Seleccionado</p>
-                                    <h3 className="text-lg font-black text-white flex items-center gap-2 mt-0.5">
-                                      {selectedAthlete.name}
-                                    </h3>
-                                    <p className="text-xs text-zinc-200 font-medium">
-                                      {selectedAthlete.group} • {selectedAthlete.category}
-                                      {selectedAthlete.documento ? ` • Doc: ${selectedAthlete.documento}` : ""}
-                                    </p>
-                                  </div>
-
-                                  <div className="text-right">
+                          {/* Privacidad estricta: jamás lista afiliados al abrir; solo muestra coincidencias tras >= 3 caracteres */}
+                          {showDropdown && !selectedAthlete && (
+                            <div className="absolute left-0 right-0 mt-2 bg-[#140F1E] border border-[color:rgb(var(--color-accent-rgb)/0.55)] rounded-2xl z-40 max-h-64 overflow-y-auto shadow-2xl">
+                              {searchTerm.trim().length < MIN_ATHLETE_SEARCH_CHARS ? (
+                                <div className="p-4 text-sm text-zinc-300 text-center">
+                                  Por privacidad, escribe al menos <strong>{MIN_ATHLETE_SEARCH_CHARS} caracteres</strong> de tu nombre o número de documento para consultar tu estado.
+                                </div>
+                              ) : searchingAthletes ? (
+                                <div className="p-4 text-sm text-zinc-300 text-center">
+                                  Consultando coincidencias seguras...
+                                </div>
+                              ) : hasSearched && searchResults.length === 0 ? (
+                                <div className="p-4 text-sm text-zinc-400 text-center">
+                                  No se encontraron afiliados con ese criterio. Verifica la ortografía o busca con tu número de documento.
+                                </div>
+                              ) : (
+                                searchResults.map((athlete) => (
+                                  <button
+                                    key={athlete.id}
+                                    type="button"
+                                    onClick={() => handleSelectAthlete(athlete)}
+                                    className="w-full text-left px-4 py-3.5 hover:bg-purple-950/60 border-b border-white/10 last:border-b-0 flex items-center justify-between gap-3 transition-colors"
+                                  >
+                                    <div>
+                                      <p className="text-base font-bold text-white">{athlete.name}</p>
+                                      <p className="text-sm text-zinc-400">
+                                        {athlete.plan} • {athlete.group}
+                                        {athlete.maskedDocument ? ` • Doc: ${athlete.maskedDocument}` : ""}
+                                      </p>
+                                    </div>
                                     <span
-                                      className={`text-xs font-black px-3 py-1 rounded-full border inline-block ${
-                                        selectedAthlete.financialStatus === "Al día"
-                                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-400"
-                                          : selectedAthlete.financialStatus === "Pago parcial"
-                                          ? "bg-amber-500/20 text-amber-300 border-amber-400"
-                                          : "bg-rose-500/20 text-rose-300 border-rose-400"
+                                      className={`text-xs font-bold px-3 py-1 rounded-full border shrink-0 ${
+                                        athlete.financialStatus === "Al día"
+                                          ? "bg-emerald-950/70 text-emerald-200 border-emerald-400/50"
+                                          : athlete.financialStatus === "Pago parcial"
+                                          ? "bg-amber-950/70 text-[var(--color-accent)] border-[color:rgb(var(--color-accent-rgb)/0.55)]"
+                                          : "bg-rose-950/80 text-rose-200 border-rose-400/50"
                                       }`}
                                     >
-                                      {selectedAthlete.financialStatus}
+                                      {athlete.financialStatus}
                                     </span>
-                                    <p className="text-xs font-mono font-black text-white mt-1">
-                                      Saldo: {formatCurrency(selectedAthlete.valorPendiente)}
-                                    </p>
-                                  </div>
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {selectedAthlete ? (
+                          <div className="space-y-5">
+                            <div className="p-5 rounded-3xl bg-[#181126]/85 border border-purple-400/30 space-y-4">
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                  <p className="text-xs text-[var(--color-accent)] uppercase tracking-widest font-bold">
+                                    Estado de Cuenta del Deportista
+                                  </p>
+                                  <h3 className="text-2xl font-extrabold text-white mt-0.5">
+                                    {selectedAthlete.name}
+                                  </h3>
+                                  <p className="text-sm sm:text-base text-zinc-300">
+                                    {selectedAthlete.group} • {selectedAthlete.category}
+                                    {selectedAthlete.maskedDocument ? ` • Doc: ${selectedAthlete.maskedDocument}` : ""}
+                                  </p>
                                 </div>
 
-                                {/* Plan Anclado al Deportista (Solo lectura) + Selector de Modalidad de Tarifa */}
-                                <div className="pt-3 border-t border-amber-400/20 bg-black/40 p-3.5 rounded-xl space-y-3">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-right">
+                                  <span
+                                    className={`text-xs font-extrabold uppercase px-3.5 py-1.5 rounded-full border inline-flex items-center gap-1.5 ${
+                                      paymentEligibility.isUpToDate
+                                        ? "border-emerald-400/60 bg-emerald-950/80 text-emerald-200"
+                                        : paymentEligibility.isOverdue
+                                        ? "border-rose-400/60 bg-rose-950/80 text-rose-200"
+                                        : "border-amber-400/60 bg-amber-950/80 text-amber-200"
+                                    }`}
+                                  >
+                                    {paymentEligibility.isUpToDate ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <AlertTriangle className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>{selectedAthlete.financialStatus}</span>
+                                  </span>
+                                  <p className="text-base font-mono font-bold text-white mt-1.5">
+                                    {paymentEligibility.isUpToDate
+                                      ? "Saldo pendiente: $0"
+                                      : `Saldo pendiente: ${formatCurrency(paymentEligibility.payableAmount)}`}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Regla de negocio 1: Usuario AL DÍA -> ocultar/bloquear pago de mensualidad */}
+                              {paymentEligibility.isUpToDate ? (
+                                <div className="p-4 sm:p-5 rounded-2xl bg-emerald-950/60 border border-emerald-400/45 text-emerald-50 space-y-2">
+                                  <div className="flex items-center gap-2 font-extrabold text-emerald-200 text-base">
+                                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                    <span>{paymentEligibility.statusHeadline}</span>
+                                  </div>
+                                  <p className="text-sm text-emerald-100/90 leading-relaxed">
+                                    {paymentEligibility.statusExplanation}
+                                  </p>
+                                  <div className="pt-1 text-xs text-emerald-200/80 flex flex-wrap gap-4">
+                                    <span>Plan activo: <strong>{currentPlanInfo.name}</strong></span>
+                                    {selectedAthlete.lastPaymentDate && (
+                                      <span>Último pago: <strong>{selectedAthlete.lastPaymentDate}</strong></span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                /* Regla de negocio 2: Usuario EN MORA o PAGO PARCIAL -> JAMÁS mostrar opción/descuento de Pronto Pago */
+                                <div className="pt-4 border-t border-white/10 bg-[#100B1A] p-4 rounded-2xl space-y-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div>
-                                      <span className="text-[10px] text-amber-200/80 uppercase tracking-wider font-bold block">
-                                        Plan Anclado al Deportista
+                                      <span className="text-xs text-zinc-400 uppercase tracking-wider font-semibold block">
+                                        Plan Asignado
                                       </span>
-                                      <span className="text-sm font-black text-amber-300 uppercase">
-                                        {currentPlanInfo?.name || selectedAthlete.plan}
+                                      <span className="text-lg font-extrabold text-white uppercase">
+                                        {currentPlanInfo.name}
                                       </span>
                                     </div>
                                     <div className="text-right">
-                                      <span className="text-[10px] text-zinc-300 uppercase font-bold block">
-                                        Total a Copiar y Pagar
+                                      <span className="text-xs text-zinc-400 uppercase font-semibold block">
+                                        {paymentEligibility.isOverdue
+                                          ? "Valor Total en Mora (Tarifa Plena)"
+                                          : "Saldo Restante a Pagar"}
                                       </span>
-                                      <span className="text-xl font-black text-amber-400 font-mono drop-shadow">
+                                      <span className="text-2xl font-extrabold text-[var(--color-accent)] font-mono">
                                         {formatCurrency(totalAmount)}
                                       </span>
                                     </div>
                                   </div>
 
-                                  <div className="grid grid-cols-2 gap-2 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => setUseProntoPago(true)}
-                                      className={`p-2.5 rounded-xl border-2 text-left transition-all ${
-                                        useProntoPago
-                                          ? "bg-gradient-to-r from-[#3e0717] to-[#24050d] border-amber-400 text-white shadow-[0_0_15px_rgba(245,158,11,0.3)]"
-                                          : "bg-black/50 border-amber-400/25 text-zinc-300 hover:text-white hover:border-amber-400/50"
-                                      }`}
-                                    >
-                                      <span className="text-[10px] font-black uppercase block text-amber-300">
-                                        Pronto Pago
-                                      </span>
-                                      <span className="text-xs font-mono font-black text-amber-400">
-                                        {formatCurrency(currentPlanInfo?.prontoPagoPrice || 95000)}
-                                      </span>
-                                    </button>
+                                  {paymentEligibility.isOverdue && (
+                                    <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-400/45 text-rose-100 text-xs sm:text-sm flex items-start gap-2.5">
+                                      <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                                      <div>
+                                        <p className="font-bold text-rose-200">
+                                          Descuento de Pronto Pago no disponible
+                                        </p>
+                                        <p className="text-rose-100/90 mt-0.5 leading-relaxed">
+                                          {paymentEligibility.statusExplanation}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  )}
 
-                                    <button
-                                      type="button"
-                                      onClick={() => setUseProntoPago(false)}
-                                      className={`p-2.5 rounded-xl border-2 text-left transition-all ${
-                                        !useProntoPago
-                                          ? "bg-gradient-to-r from-[#3e0717] to-[#24050d] border-amber-400 text-white shadow-[0_0_15px_rgba(245,158,11,0.3)]"
-                                          : "bg-black/50 border-amber-400/25 text-zinc-300 hover:text-white hover:border-amber-400/50"
-                                      }`}
-                                    >
-                                      <span className="text-[10px] font-black uppercase block text-zinc-200">
-                                        Tarifa Normal
-                                      </span>
-                                      <span className="text-xs font-mono font-black text-white">
-                                        {formatCurrency(currentPlanInfo?.normalPrice || 120000)}
-                                      </span>
-                                    </button>
-                                  </div>
+                                  {paymentEligibility.isPartial && selectedAthlete.valorAbonado > 0 && (
+                                    <div className="pt-3 border-t border-white/10 text-sm flex justify-between text-zinc-300 font-semibold">
+                                      <span>Abono registrado previamente:</span>
+                                      <strong className="font-mono text-[var(--color-accent)]">
+                                        {formatCurrency(selectedAthlete.valorAbonado)}
+                                      </strong>
+                                    </div>
+                                  )}
                                 </div>
-
-                                {selectedAthlete.financialStatus === "Pago parcial" && selectedAthlete.valorAbonado > 0 && (
-                                  <div className="pt-2 border-t border-amber-400/20 text-xs flex justify-between text-amber-300 font-bold">
-                                    <span>Abono registrado previamente:</span>
-                                    <strong className="font-mono">{formatCurrency(selectedAthlete.valorAbonado)}</strong>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Actualización manual para Staff */}
-                              <div className="flex items-center justify-between text-xs text-zinc-300 px-1">
-                                <span>¿El alumno ya canceló por consignación o efectivo?</span>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={handleMarkAsPaid}
-                                  className="text-xs text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/60 font-bold h-7"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                                  Marcar "Al día" en Firestore
-                                </Button>
-                              </div>
+                              )}
                             </div>
-                          ) : (
-                            <div className="p-6 rounded-xl border-2 border-dashed border-amber-400/40 bg-black/40 text-center text-xs text-amber-100 font-medium">
-                              <p>Busca y selecciona tu nombre o documento arriba para cargar tu plan asignado y habilitar el pago.</p>
-                            </div>
-                          )}
+                          </div>
+                        ) : (
+                          <div className="p-6 rounded-3xl border border-dashed border-[color:rgb(var(--color-accent-rgb)/0.45)] bg-[#140F20]/75 text-center text-sm sm:text-base text-zinc-300 space-y-2">
+                            <p className="font-semibold text-white">
+                              Tu privacidad está protegida
+                            </p>
+                            <p className="text-sm text-zinc-300">
+                              Escribe al menos <strong>3 caracteres</strong> de tu nombre o tu número de documento arriba para consultar únicamente tu estado de cuenta.
+                            </p>
+                          </div>
+                        )}
 
-                          {/* Botones de Pago / Acción (Copiado automático sin formato + Redirección Nequi/Wompi) */}
-                          {selectedAthlete && (
-                            <div className="pt-3 border-t border-amber-400/20 space-y-3">
-                              <div className="flex flex-col sm:flex-row gap-3">
+                        {selectedAthlete && (
+                          <div className="pt-4 border-t border-white/10 space-y-3">
+                            <div className="flex flex-col sm:flex-row gap-3">
+                              {/* Solo habilitar botón de pago Wompi si el usuario NO está Al día */}
+                              {paymentEligibility.canPayMonthly && (
                                 <Button
                                   type="button"
                                   onClick={() =>
                                     handleOpenWompi(
-                                      totalAmount,
-                                      `${selectedAthlete.plan} — ${selectedAthlete.name}`,
+                                      undefined,
+                                      `${selectedAthlete.plan} (${selectedAthlete.financialStatus}) — ${selectedAthlete.name}`,
                                       OFFICIAL_NEQUI_WOMPI_URL
                                     )
                                   }
-                                  className="flex-1 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-zinc-950 font-black rounded-xl py-4 shadow-[0_0_30px_rgba(245,158,11,0.5)] gap-2 text-sm tracking-wider uppercase transition-all transform hover:scale-[1.01]"
+                                  className="flex-1 soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/80 font-extrabold rounded-full py-6 gap-2 text-base uppercase tracking-wide shadow-[0_8px_24px_rgba(212,175,55,0.38)]"
                                 >
-                                  <CreditCard className="w-4 h-4" />
-                                  <span>Pagar {formatCurrency(totalAmount)} en Nequi / Wompi</span>
+                                  <CreditCard className="w-5 h-5" />
+                                  <span>Pagar {formatCurrency(totalAmount)} en Wompi</span>
                                   <ExternalLink className="w-4 h-4" />
                                 </Button>
+                              )}
 
-                                <Button
-                                  type="button"
-                                  onClick={handleSendViaWhatsAppWeb}
-                                  className="bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black rounded-xl py-4 px-5 gap-2 text-sm shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.35)]"
-                                >
-                                  <MessageSquare className="w-4 h-4" />
-                                  <span>Enviar WhatsApp</span>
-                                </Button>
-                              </div>
+                              <Button
+                                type="button"
+                                onClick={handleContactClubWhatsApp}
+                                title={
+                                  paymentEligibility.isUpToDate
+                                    ? "Abrir chat oficial de WhatsApp con tesorería del Club SOUL para consultar tu cuenta o solicitar paz y salvo"
+                                    : "Abrir WhatsApp con la administración del Club SOUL y un mensaje prellenado para enviar tu comprobante de pago"
+                                }
+                                className={`${
+                                  paymentEligibility.canPayMonthly ? "sm:w-auto" : "w-full"
+                                } soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-bold rounded-full py-6 px-6 gap-2 text-sm sm:text-base shrink-0`}
+                              >
+                                <MessageSquare className="w-5 h-5 text-[var(--color-accent)] shrink-0" />
+                                <span>
+                                  {paymentEligibility.isUpToDate
+                                    ? "Consultar mi estado por WhatsApp"
+                                    : "Enviar comprobante por WhatsApp"}
+                                </span>
+                              </Button>
                             </div>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </div>
 
-                    {/* Columna Derecha (5 cols): Previsualización del Recordatorio */}
-                    <div className="lg:col-span-5 space-y-6">
-                      <Card className="bg-gradient-to-b from-[#24050e]/95 to-[#160207]/95 border-2 border-amber-400/40 text-white shadow-2xl">
-                        <CardHeader className="border-b border-amber-400/20 pb-4">
-                          <div className="flex items-center justify-between">
-                            <CardTitle className="text-base font-black text-amber-300 uppercase tracking-wide flex items-center gap-2">
-                              <MessageSquare className="w-4 h-4 text-emerald-400" />
-                              Recordatorio para el Alumno
-                            </CardTitle>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={!selectedAthlete}
-                              onClick={handleCopyMessage}
-                              className="text-xs text-amber-300 hover:text-white hover:bg-[#380612] font-bold h-7 px-2"
-                            >
-                              <Send className="w-3.5 h-3.5 mr-1 text-amber-400" />
-                              <span>{copiedMessage ? "Copiado" : "Copiar"}</span>
-                            </Button>
+                            <p className="text-xs text-zinc-300/90 flex items-start gap-1.5 px-1 leading-relaxed">
+                              <Info className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                              <span>
+                                {paymentEligibility.isUpToDate
+                                  ? "El botón de WhatsApp abre un chat directo con la administración del Club SOUL (305 435 3865) para resolver dudas o solicitar tu paz y salvo."
+                                  : "Al hacer clic en «Enviar comprobante por WhatsApp», se abrirá un chat con tesorería del Club SOUL (305 435 3865) y un mensaje prellenado para adjuntar tu soporte de pago o resolver inquietudes sobre tu saldo."}
+                              </span>
+                            </p>
                           </div>
-                          <CardDescription className="text-zinc-200 text-xs font-medium">
-                            Mensaje personalizado según el estado de cuenta del deportista.
-                          </CardDescription>
-                        </CardHeader>
-
-                        <CardContent className="pt-4 space-y-4">
-                          {selectedAthlete ? (
-                            <div className="p-4 rounded-xl bg-[#0d0104]/90 border border-emerald-500/40 font-sans text-xs text-emerald-100 whitespace-pre-line leading-relaxed max-h-[380px] overflow-y-auto shadow-inner">
-                              {generatedWhatsAppMessage}
-                            </div>
-                          ) : (
-                            <div className="p-4 rounded-xl bg-black/40 border-2 border-dashed border-amber-400/30 text-center text-xs text-amber-100 font-medium py-12">
-                              <p>Selecciona un deportista a la izquierda para previsualizar el mensaje de cobro o confirmación.</p>
-                            </div>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </div>
+                        )}
+                      </CardContent>
+                    </Card>
                   </div>
-                </>
+
+                  {/* Columna Derecha: Guía Clara de Pago Seguro para Deportistas y Acudientes */}
+                  <div className="lg:col-span-5 space-y-6">
+                    <Card className="soul-pill-purple border border-purple-300/35 text-white shadow-[0_18px_45px_rgba(0,0,0,0.55)] rounded-[28px]">
+                      <CardHeader className="border-b border-purple-300/20 pb-5">
+                        <CardTitle className="text-lg font-extrabold text-white uppercase tracking-wide flex items-center gap-2">
+                          <ShieldCheck className="w-5 h-5 text-[var(--color-accent)]" />
+                          Cómo funciona el Portal de Pagos
+                        </CardTitle>
+                        <CardDescription className="text-purple-100/85 text-sm">
+                          Consulta privada, tarifas claras y validación directa con el Club SOUL.
+                        </CardDescription>
+                      </CardHeader>
+
+                      <CardContent className="pt-5 space-y-3.5 text-sm text-purple-50/90">
+                        <div className="p-3.5 rounded-2xl bg-[#150824]/75 border border-purple-300/25">
+                          <p className="font-bold text-[var(--color-accent)] text-xs uppercase tracking-wider mb-1">
+                            1. Consulta privada
+                          </p>
+                          <p className="text-xs sm:text-sm leading-relaxed">
+                            Ningún listado de deportistas es visible al entrar. Solo podrás ver tu cuenta escribiendo tu nombre o documento.
+                          </p>
+                        </div>
+
+                        <div className="p-3.5 rounded-2xl bg-[#150824]/75 border border-purple-300/25">
+                          <p className="font-bold text-[var(--color-accent)] text-xs uppercase tracking-wider mb-1">
+                            2. Reglas de mensualidad
+                          </p>
+                          <p className="text-xs sm:text-sm leading-relaxed">
+                            Si apareces <strong>Al día</strong>, tu mes ya está cubierto y no se habilitan cobros. Si estás <strong>En mora</strong>, aplica únicamente la tarifa plena o saldo vencido (sin pronto pago).
+                          </p>
+                        </div>
+
+                        <div className="p-3.5 rounded-2xl bg-[#150824]/75 border border-purple-300/25">
+                          <p className="font-bold text-[var(--color-accent)] text-xs uppercase tracking-wider mb-1">
+                            3. Pago en Wompi + Soporte por WhatsApp
+                          </p>
+                          <p className="text-xs sm:text-sm leading-relaxed">
+                            Al abrir Nequi / Wompi copiamos el valor exacto automáticamente. Luego puedes usar <strong>«Enviar comprobante por WhatsApp»</strong> para confirmar tu pago con tesorería.
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                </div>
               ) : (
-                /* SUB-SECCIÓN DE TORNEOS ACTIVOS */
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {tournaments.map((torneo) => (
-                    <div
-                      key={torneo.id}
-                      className="bg-gradient-to-b from-[#260510]/95 via-[#1b030b]/95 to-[#120206]/95 backdrop-blur-md border-2 border-amber-400/40 rounded-2xl p-6 shadow-2xl flex flex-col justify-between hover:border-amber-400 transition-all hover:shadow-[0_0_30px_rgba(245,158,11,0.35)] transform hover:-translate-y-1"
-                    >
-                      <div>
-                        <span className="inline-block text-xs font-black text-amber-300 bg-gradient-to-r from-rose-950 to-[#2c050f] border border-amber-400/50 px-3.5 py-1 rounded-full mb-3 shadow-md">
-                          {torneo.categoryTag}
-                        </span>
-                        <h3 className="text-xl font-black text-white leading-snug drop-shadow-sm">
-                          {torneo.name}
-                        </h3>
-                        <p className="text-xs text-slate-200 mt-2 leading-relaxed font-medium">
-                          {torneo.description}
-                        </p>
-
-                        <div className="mt-4 pt-3 border-t border-amber-400/20 space-y-1.5 text-xs text-zinc-300">
-                          {torneo.date && (
-                            <p className="flex items-center gap-2">
-                              <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                              <span>Fecha: <strong className="text-white font-bold">{torneo.date}</strong></span>
-                            </p>
-                          )}
-                          {torneo.sede && (
-                            <p className="flex items-center gap-2">
-                              <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                              <span>Sede: <strong className="text-white font-bold">{torneo.sede}</strong></span>
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="mt-6 pt-4 border-t border-amber-400/25 flex items-center justify-between gap-3">
-                        <div>
-                          <span className="text-[10px] text-amber-200/80 uppercase font-black block">Inscripción</span>
-                          <span className="text-2xl font-black text-amber-400 font-mono drop-shadow">
-                            {formatCurrency(torneo.price)}
-                          </span>
-                        </div>
-
-                        <Button
-                          type="button"
-                          onClick={() =>
-                            handleOpenWompi(
-                              torneo.price,
-                              torneo.name,
-                              OFFICIAL_NEQUI_WOMPI_URL
-                            )
-                          }
-                          className="bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl px-4 py-2.5 gap-1.5 shadow-[0_0_20px_rgba(245,158,11,0.4)]"
-                        >
-                          <CreditCard className="w-3.5 h-3.5" />
-                          <span>Pagar Torneo</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                /* SUB-SECCIÓN DE TORNEOS ACTIVOS EN FORMATO TARJETAS PÍLDORA (3 VARIANTES) */
+                <div className="space-y-4">
+                  {tournaments.map((torneo, tIdx) => {
+                    const variants: PillVariant[] = ["purple", "black", "gold"];
+                    const rawDate = torneo.date || "15 Mar";
+                    const dayNumMatch = rawDate.match(/\d{1,2}/);
+                    const monthMatch = rawDate.match(/[A-Za-zÁÉÍÓÚáéíóú]{3}/);
+                    return (
+                      <PillEventCard
+                        key={torneo.id}
+                        variant={variants[tIdx % 3]}
+                        weekday="TORNEO"
+                        dayNumber={(dayNumMatch?.[0] || "15").padStart(2, "0")}
+                        month={(monthMatch?.[0] || "MAR").toUpperCase()}
+                        title={torneo.name.toUpperCase()}
+                        modality={torneo.categoryTag}
+                        ageOrDetail={torneo.date || "Próximamente"}
+                        location={torneo.sede || "Parque del Country Sur"}
+                        priceLabel={formatCurrency(torneo.price)}
+                        onAction={() =>
+                          handleOpenWompi(torneo.price, torneo.name, OFFICIAL_NEQUI_WOMPI_URL)
+                        }
+                      />
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1535,104 +2394,362 @@ export default function PortalPagosWompi() {
         )}
 
         {/* -----------------------------------------------------------------------
-            ESPACIO 5 — FOOTER & CONTACTO (VISTA EXCLUSIVA)
+            ESPACIO 6 — UBICACIÓN Y MAPA
             ----------------------------------------------------------------------- */}
-        {activeSpace === "contacto" && (
+        {activeSpace === "ubicacion" && (
           <section
-            id="contacto"
-            className="flex-1 min-h-[calc(100vh-76px)] py-20 bg-black/25 relative flex flex-col justify-center items-center text-center px-4 animate-in fade-in duration-300"
+            id="ubicacion"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
           >
+            <div className="max-w-7xl mx-auto w-full space-y-8">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-6">
+                <div>
+                  <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-2">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Dónde Entrenamos</span>
+                  </span>
+                  <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-none">
+                    Ubicación y Mapa <SoulWord className="text-[var(--color-accent)]" />
+                  </h2>
+                </div>
 
-            <div className="max-w-4xl mx-auto flex flex-col items-center relative z-10">
-              {/* Emblema */}
-              <div className="w-28 h-28 rounded-full border-2 border-amber-400 p-2 shadow-[0_0_40px_rgba(245,158,11,0.5),0_0_60px_rgba(225,29,72,0.3)] bg-gradient-to-b from-[#3a0612] to-[#140206] mb-6 transform hover:scale-105 transition-all">
-                <img src="/logo.png" alt="Club SOUL" className="w-full h-full object-contain rounded-full drop-shadow" />
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("horarios")}
+                    className="px-6 py-2.5 rounded-full bg-[#161022]/85 border border-[color:rgb(var(--color-accent-rgb)/0.6)] text-[var(--color-accent)] hover:border-[#FFF3C4] font-extrabold uppercase tracking-wider text-sm transition-colors"
+                  >
+                    Ver Horarios
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("contacto")}
+                    className="px-6 py-2.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold uppercase tracking-wider text-sm shadow-[0_6px_20px_rgba(212,175,55,0.35)]"
+                  >
+                    Redes y Contacto
+                  </button>
+                </div>
               </div>
 
-              {/* Hashtag Oficial */}
-              <h2 className="text-4xl sm:text-6xl font-black bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 bg-clip-text text-transparent drop-shadow-[0_2px_25px_rgba(245,158,11,0.6)] tracking-widest uppercase mb-4">
-                #EstiloSoul
-              </h2>
-
-              <p className="text-amber-100 font-medium text-sm sm:text-base max-w-lg mb-8 leading-relaxed">
-                Formación integral, disciplina de alto impacto y pasión competitiva en voleibol de piso. Contáctanos directamente por WhatsApp para inscripciones y clases de cortesía.
-              </p>
-
-              {/* Iconos de Valores */}
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs font-black text-amber-200 uppercase tracking-wider mb-10">
-                <span className="px-4 py-2.5 rounded-full bg-gradient-to-r from-[#2c0510] to-[#1c0309] border border-amber-400/50 shadow-md flex items-center gap-2">
-                  <Award className="w-4 h-4 text-amber-400" /> Excelencia Deportiva
-                </span>
-                <span className="px-4 py-2.5 rounded-full bg-gradient-to-r from-[#2c0510] to-[#1c0309] border border-amber-400/50 shadow-md flex items-center gap-2">
-                  <HeartHandshake className="w-4 h-4 text-amber-400" /> Sentido de Pertenencia
-                </span>
-                <span className="px-4 py-2.5 rounded-full bg-gradient-to-r from-[#2c0510] to-[#1c0309] border border-amber-400/50 shadow-md flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-amber-400" /> Pasión y Disciplina
-                </span>
-              </div>
-
-              {/* Botón de Acceso Directo a WhatsApp */}
-              <a
-                href="https://wa.me/573054353865"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-3 px-8 py-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-500 hover:brightness-110 text-zinc-950 font-black text-base sm:text-lg shadow-[0_0_35px_rgba(16,185,129,0.5)] transition-all transform hover:-translate-y-1"
-              >
-                <Phone className="w-5 h-5 text-zinc-950" />
-                <span>Atención WhatsApp: 305 435 3865</span>
-              </a>
-
-              {/* Copyright */}
-              <div className="mt-14 pt-8 border-t border-amber-400/20 w-full text-xs text-amber-100/90 font-medium">
-                <p>Club de Voleibol SOUL © 2026. Todos los derechos reservados. Voleibol de Piso.</p>
-              </div>
+              {renderLocationBlock()}
             </div>
           </section>
         )}
 
         {/* -----------------------------------------------------------------------
-            MODAL DE CONFIRMACIÓN PRE-REDIRECCIÓN (#EstiloSoul)
+            ESPACIO 7 — CONTACTO Y REDES SOCIALES
+            ----------------------------------------------------------------------- */}
+        {activeSpace === "contacto" && (
+          <section
+            id="contacto"
+            className="flex-1 min-h-[calc(100vh-80px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
+          >
+            <div className="max-w-6xl mx-auto w-full space-y-10">
+              <div className="max-w-3xl mx-auto text-center flex flex-col items-center">
+                <div
+                  className="w-24 h-24 rounded-full border-2 p-2 mb-4"
+                  style={{
+                    borderColor: "var(--color-accent)",
+                    backgroundColor: "var(--color-surface)",
+                    boxShadow: "0 0 32px rgb(var(--color-accent-rgb) / 0.3)"
+                  }}
+                >
+                  <img
+                    src={themeAssets.logoUrl}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                    }}
+                    alt="Club SOUL"
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                </div>
+
+                <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-none mb-2">
+                  Únete al equipo <SoulWord className="text-[var(--color-accent)]" />
+                </h2>
+
+                <EstiloSoul withHash className="text-4xl sm:text-5xl text-[var(--color-accent)] mb-3" />
+
+                <p className="text-zinc-300 text-lg sm:text-xl leading-relaxed">
+                  Conéctate directamente con nuestras redes oficiales o reserva tu cupo hoy mismo.
+                </p>
+
+                <div className="flex flex-wrap items-center justify-center gap-4 mt-7">
+                  <Link
+                    to="/inscripcion"
+                    className="px-8 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold uppercase tracking-wider text-base sm:text-lg shadow-[0_8px_24px_rgba(212,175,55,0.4)] transition-transform hover:-translate-y-0.5"
+                  >
+                    Inscríbete
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtesySaved(false);
+                      setCourtesyModalOpen(true);
+                    }}
+                    className="px-8 py-3.5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-extrabold uppercase tracking-wider text-base sm:text-lg transition-transform hover:-translate-y-0.5"
+                  >
+                    Agenda tu cortesía
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("ubicacion")}
+                    className="px-8 py-3.5 rounded-full bg-[#161022]/85 border border-[color:rgb(var(--color-accent-rgb)/0.6)] text-[var(--color-accent)] hover:border-[#FFF3C4] font-extrabold uppercase tracking-wider text-base sm:text-lg transition-colors"
+                  >
+                    Ver Mapa
+                  </button>
+                </div>
+              </div>
+
+              {/* Redes Sociales */}
+              <div className="space-y-4">
+                <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white text-center">
+                  Nuestras <span className="text-[var(--color-accent)]">Redes Oficiales</span>
+                </h3>
+                {renderSocialLinksGrid()}
+              </div>
+
+              <footer className="pt-6 border-t border-[color:rgb(var(--color-accent-rgb)/0.3)] text-center text-sm sm:text-base text-zinc-400">
+                <p>
+                  Club de Voleibol <SoulWord className="text-[var(--color-accent)]" /> © 2026. Todos los derechos reservados. Voleibol de Piso.
+                </p>
+              </footer>
+            </div>
+          </section>
+        )}
+
+        {/* -----------------------------------------------------------------------
+            MODAL — AGENDAR CLASE DE CORTESÍA
+            ----------------------------------------------------------------------- */}
+        {courtesyModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+            <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[28px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.7)] shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-left">
+              <div className="p-6 sm:p-8 relative">
+              <button
+                type="button"
+                onClick={() => setCourtesyModalOpen(false)}
+                aria-label="Cerrar"
+                className="absolute top-5 right-5 text-zinc-400 hover:text-white p-1"
+              >
+                <X className="w-6 h-6" />
+              </button>
+
+              <span className="inline-block rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold px-3.5 py-1 uppercase tracking-widest mb-3">
+                Primera Clase Gratuita
+              </span>
+              <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white leading-none">
+                Agenda tu cortesía en <SoulWord className="text-[var(--color-accent)]" />
+              </h3>
+              <p className="text-base text-zinc-300 mt-2">
+                Déjanos tus datos para reservar tu cupo en cancha o confírmalo de inmediato por WhatsApp.
+              </p>
+
+              {courtesySaved ? (
+                <div className="mt-6 space-y-5">
+                  <div className="p-5 rounded-2xl bg-purple-950/60 border border-[color:rgb(var(--color-accent-rgb)/0.5)] space-y-2">
+                    <div className="flex items-center gap-2.5 text-white font-bold text-lg">
+                      <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)]" />
+                      <span>Solicitud registrada correctamente</span>
+                    </div>
+                    <p className="text-base text-zinc-200">
+                      Nuestro equipo revisará tu solicitud y te confirmará la cancha asignada. También puedes confirmar ahora mismo por WhatsApp:
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-3">
+                    <a
+                      href={courtesyWhatsAppHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-3.5 px-5 rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-base flex items-center justify-center gap-2.5"
+                    >
+                      <WhatsAppIcon className="w-5 h-5" />
+                      <span>Confirmar horario por WhatsApp</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setCourtesyModalOpen(false)}
+                      className="w-full py-3 px-5 rounded-full bg-white/10 border border-white/20 text-white hover:bg-white/15 font-bold text-base transition-colors"
+                    >
+                      Cerrar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitCourtesy} className="mt-6 space-y-4">
+                  <div>
+                    <label className="block text-sm font-bold text-[var(--color-accent)] mb-1.5">
+                      Nombre completo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={courtesyForm.nombre}
+                      onChange={(e) => setCourtesyForm((p) => ({ ...p, nombre: e.target.value }))}
+                      placeholder="Ej. Laura Gómez"
+                      className="w-full bg-[#171224] border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-2xl px-4 py-3 text-base text-white placeholder-zinc-400 focus:outline-none focus:border-[var(--color-accent)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-bold text-[var(--color-accent)] mb-1.5">
+                        WhatsApp / Teléfono *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={courtesyForm.telefono}
+                        onChange={(e) => setCourtesyForm((p) => ({ ...p, telefono: e.target.value }))}
+                        placeholder="Ej. 305 123 4567"
+                        className="w-full bg-[#171224] border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-2xl px-4 py-3 text-base text-white placeholder-zinc-400 focus:outline-none focus:border-[var(--color-accent)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-[var(--color-accent)] mb-1.5">
+                        Edad
+                      </label>
+                      <input
+                        type="number"
+                        min={6}
+                        max={65}
+                        value={courtesyForm.edad}
+                        onChange={(e) => setCourtesyForm((p) => ({ ...p, edad: e.target.value }))}
+                        placeholder="Ej. 16"
+                        className="w-full bg-[#171224] border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-2xl px-4 py-3 text-base text-white placeholder-zinc-400 focus:outline-none focus:border-[var(--color-accent)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-bold text-[var(--color-accent)] mb-1.5">
+                        ¿Cuánto tiempo llevas entrenando? *
+                      </label>
+                      <select
+                        value={courtesyForm.tiempoEntrenando}
+                        onChange={(e) => {
+                          const selected =
+                            COURTESY_TRAINING_TIME_OPTIONS.find((opt) => opt.value === e.target.value) ||
+                            COURTESY_TRAINING_TIME_OPTIONS[0];
+                          setCourtesyForm((p) => ({
+                            ...p,
+                            tiempoEntrenando: selected.value,
+                            nivel: selected.nivel
+                          }));
+                        }}
+                        className="w-full bg-[#171224] border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-2xl px-4 py-3 text-base text-white focus:outline-none focus:border-[var(--color-accent)]"
+                      >
+                        {COURTESY_TRAINING_TIME_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value} className="bg-[#140F1F] text-white">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-sm text-zinc-300 mt-1.5 font-medium">
+                        Categoría asignada: <strong className="text-[var(--color-accent)]">{courtesyForm.nivel}</strong>
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-bold text-[var(--color-accent)] mb-1.5">
+                        Jornada preferida
+                      </label>
+                      <select
+                        value={courtesyForm.diaPreferido}
+                        onChange={(e) =>
+                          setCourtesyForm((p) => ({ ...p, diaPreferido: e.target.value }))
+                        }
+                        className="w-full bg-[#171224] border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-2xl px-4 py-3 text-base text-white focus:outline-none focus:border-[var(--color-accent)]"
+                      >
+                        <option value="Lunes / Miércoles (Tarde)" className="bg-[#140F1F] text-white">
+                          Lunes / Miércoles (Tarde)
+                        </option>
+                        <option value="Martes / Jueves (Tarde-Noche)" className="bg-[#140F1F] text-white">
+                          Martes / Jueves (Tarde-Noche)
+                        </option>
+                        <option value="Viernes (Tarde-Noche)" className="bg-[#140F1F] text-white">
+                          Viernes (Tarde-Noche)
+                        </option>
+                        <option value="Sábado / Domingo (Mañana)" className="bg-[#140F1F] text-white">
+                          Sábado / Domingo (Mañana)
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 pt-3">
+                    <button
+                      type="submit"
+                      disabled={courtesySaving}
+                      className="w-full py-3.5 px-5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base uppercase tracking-wider shadow-[0_6px_22px_rgba(212,175,55,0.4)] disabled:opacity-60"
+                    >
+                      {courtesySaving ? "Registrando solicitud..." : "Reservar mi clase de cortesía"}
+                    </button>
+
+                    <a
+                      href={courtesyWhatsAppHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-3.5 px-5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-bold text-base flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <WhatsAppIcon className="w-5 h-5 text-[var(--color-accent)]" />
+                      <span>Agendar directo por WhatsApp ({WHATSAPP_DISPLAY})</span>
+                    </a>
+                  </div>
+                </form>
+              )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* -----------------------------------------------------------------------
+            MODAL DE CONFIRMACIÓN PRE-REDIRECCIÓN WOMPI
             ----------------------------------------------------------------------- */}
         {paymentModalData?.open && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-            <div className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#26050e] to-[#120206] border-2 border-amber-400 p-6 sm:p-8 shadow-[0_0_60px_rgba(245,158,11,0.5),0_0_80px_rgba(225,29,72,0.35)] text-center space-y-5 relative">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-[28px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.75)] shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden text-center relative">
+              <div className="p-7 sm:p-8 space-y-5 relative">
               <button
                 type="button"
                 onClick={() => setPaymentModalData(null)}
-                className="absolute top-4 right-4 text-amber-200 hover:text-white text-base px-2 py-1 font-black transition-colors"
+                aria-label="Cerrar"
+                className="absolute top-4 right-4 text-zinc-400 hover:text-white text-lg px-2 py-1 font-bold"
               >
                 ✕
               </button>
 
-              <div className="w-16 h-16 rounded-2xl bg-amber-400/20 border-2 border-amber-400 flex items-center justify-center mx-auto text-amber-300 shadow-[0_0_25px_rgba(245,158,11,0.4)]">
+              <div className="w-16 h-16 rounded-full bg-purple-950/80 border-2 border-[#E5C158] flex items-center justify-center mx-auto text-[var(--color-accent)]">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-block bg-gradient-to-r from-amber-400 to-yellow-400 text-zinc-950 text-[10px] font-black px-3.5 py-1 rounded-full uppercase tracking-widest shadow-md">
-                  PASARELA OFICIAL NEQUI / WOMPI
+                <span className="inline-block rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold px-3.5 py-1 uppercase tracking-widest">
+                  Pasarela Oficial Nequi / Wompi
                 </span>
-                <h3 className="text-xl sm:text-2xl font-black text-white leading-tight drop-shadow-sm">
-                  ¡Valor copiado al portapapeles!{" "}
-                  <span className="text-amber-400 block mt-1 font-mono font-black drop-shadow">
+                <h3 className="text-2xl font-extrabold text-white leading-tight">
+                  Valor copiado al portapapeles
+                  <span className="text-[var(--color-accent)] block mt-1 font-mono font-extrabold">
                     ({formatCurrency(paymentModalData.amount)})
                   </span>
                 </h3>
-                <p className="text-xs text-amber-200 font-bold">
+                <p className="text-base text-zinc-300 font-semibold">
                   {paymentModalData.conceptLabel}
                 </p>
                 {paymentModalData.notificationRef && (
-                  <p className="text-[11px] text-emerald-300 font-bold bg-emerald-950/80 border border-emerald-400/50 rounded-lg px-3 py-1.5 inline-block shadow-sm">
-                    Notificación enviada para revisión • Ref: <span className="font-mono">{paymentModalData.notificationRef}</span>
+                  <p className="text-sm text-[var(--color-accent)] font-semibold bg-purple-950/60 border border-[color:rgb(var(--color-accent-rgb)/0.45)] rounded-full px-4 py-1.5 inline-block">
+                    Notificación enviada • Ref:{" "}
+                    <span className="font-mono">{paymentModalData.notificationRef}</span>
                   </p>
                 )}
               </div>
 
-              <div className="p-4 rounded-2xl bg-black/60 border border-amber-400/30 text-sm text-zinc-100 leading-relaxed font-medium">
-                En la siguiente pantalla de <strong className="text-white">Nequi / Wompi</strong>, solo mantén presionada la casilla del valor y selecciona{" "}
-                <strong className="text-amber-400 underline font-black">Pegar</strong>{" "}
-                <span className="font-mono text-xs text-zinc-300 block mt-1">
-                  Valor sin formato en tu portapapeles: <strong className="text-white font-bold">{paymentModalData.amount}</strong>
+              <div className="p-4 rounded-2xl bg-[#171124] border border-purple-400/25 text-base text-zinc-200 leading-relaxed">
+                En la siguiente pantalla de <strong className="text-white">Nequi / Wompi</strong>, mantén presionada la casilla del valor y selecciona{" "}
+                <strong className="text-[var(--color-accent)] underline">Pegar</strong>.
+                <span className="font-mono text-sm text-zinc-400 block mt-2">
+                  Valor en portapapeles: <strong className="text-white">{paymentModalData.amount}</strong>
                 </span>
               </div>
 
@@ -1642,7 +2759,7 @@ export default function PortalPagosWompi() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setPaymentModalData(null)}
-                  className="w-full py-4 px-5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-zinc-950 font-black text-sm uppercase tracking-wider shadow-[0_0_30px_rgba(245,158,11,0.5)] flex items-center justify-center gap-2 transition-all transform hover:scale-[1.01]"
+                  className="w-full py-4 px-5 rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-base uppercase tracking-wide flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(212,175,55,0.4)]"
                 >
                   <span>Continuar a Nequi / Wompi</span>
                   <ExternalLink className="w-4 h-4" />
@@ -1654,18 +2771,18 @@ export default function PortalPagosWompi() {
                     await copyPlainAmountToClipboard(paymentModalData.amount);
                     setPaymentModalData((prev) => (prev ? { ...prev, copiedAgain: true } : null));
                   }}
-                  className="w-full py-3 px-4 rounded-xl bg-[#24040b] border-2 border-amber-400/60 hover:border-amber-400 text-amber-200 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all"
+                  className="w-full py-3.5 px-4 rounded-full bg-white/10 hover:bg-white/15 border border-[color:rgb(var(--color-accent-rgb)/0.45)] text-[var(--color-accent)] font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
                 >
-                  <Check className="w-4 h-4 text-amber-400" />
+                  <Check className="w-4 h-4" />
                   <span>
-                    {paymentModalData.copiedAgain ? "¡Valor copiado de nuevo!" : "Copiar valor de nuevo"}
+                    {paymentModalData.copiedAgain ? "Valor copiado de nuevo" : "Copiar valor de nuevo"}
                   </span>
                 </button>
+              </div>
               </div>
             </div>
           </div>
         )}
-
       </main>
     </div>
   );
