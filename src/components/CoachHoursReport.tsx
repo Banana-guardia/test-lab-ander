@@ -19,7 +19,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow
@@ -449,31 +448,24 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
             No se encontraron profesores con los filtros actuales.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>Profesor / Entrenador</TableHead>
-                  <TableHead className="text-center">Clases</TableHead>
-                  <TableHead className="text-center">Principal (🥇)</TableHead>
-                  <TableHead className="text-center">Asistente (🥈)</TableHead>
-                  <TableHead className="text-right">Total Horas</TableHead>
-                  <TableHead>Grupos Dictados</TableHead>
-                  <TableHead className="text-right pr-5">Detalle</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleSummaries.map((item) => {
-                  const isSelected = selectedCoachKey === item.coachKey;
-                  return (
-                    <TableRow
-                      key={item.coachKey}
-                      className={isSelected ? "bg-indigo-50/60 dark:bg-indigo-500/10" : undefined}
-                    >
-                      <TableCell className="py-3">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-8 w-8 border border-slate-200 dark:border-zinc-700">
-                            <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold text-xs">
+          <div className="p-4 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {visibleSummaries.map((item) => {
+                const isSelected = selectedCoachKey === item.coachKey;
+                return (
+                  <div
+                    key={item.coachKey}
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3.5 transition-all min-w-0 ${
+                      isSelected
+                        ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-500/10 shadow-sm"
+                        : "border-slate-200/90 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/60 hover:border-indigo-400/50"
+                    }`}
+                  >
+                    <div className="space-y-3 min-w-0">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Avatar className="h-10 w-10 border border-slate-200 dark:border-zinc-700 shrink-0">
+                            <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-bold text-xs">
                               {item.coachName
                                 .split(" ")
                                 .map((n) => n[0])
@@ -481,43 +473,18 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
                                 .join("")}
                             </AvatarFallback>
                           </Avatar>
-                          <div>
-                            <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
+                          <div className="min-w-0">
+                            <p className="font-bold text-sm text-slate-900 dark:text-zinc-100 leading-snug break-words">
                               {item.coachName}
                             </p>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                               {item.coachRole}
-                              {item.coachEmail ? ` • ${item.coachEmail}` : ""}
                             </p>
                           </div>
                         </div>
-                      </TableCell>
 
-                      <TableCell className="text-center tabular-nums font-semibold">
-                        {item.totalClasses}
-                      </TableCell>
-
-                      <TableCell className="text-center tabular-nums text-xs">
-                        <span className="font-semibold text-amber-700 dark:text-amber-300">
-                          {item.principalHours.toFixed(1)} hrs
-                        </span>
-                        <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                          {item.principalClasses} {item.principalClasses === 1 ? "clase" : "clases"}
-                        </span>
-                      </TableCell>
-
-                      <TableCell className="text-center tabular-nums text-xs">
-                        <span className="font-semibold text-blue-700 dark:text-blue-300">
-                          {item.assistantHours.toFixed(1)} hrs
-                        </span>
-                        <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                          {item.assistantClasses} {item.assistantClasses === 1 ? "clase" : "clases"}
-                        </span>
-                      </TableCell>
-
-                      <TableCell className="text-right tabular-nums">
                         <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold ${
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums whitespace-nowrap shrink-0 ${
                             item.totalHours > 0
                               ? "bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30"
                               : "bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400"
@@ -525,72 +492,81 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
                         >
                           {item.totalHours.toFixed(1)} hrs
                         </span>
-                      </TableCell>
+                      </div>
 
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {item.groups.length === 0 ? (
-                            <span className="text-[11px] text-slate-400 dark:text-zinc-500">Sin clases</span>
-                          ) : (
-                            item.groups.map((g) => (
-                              <Badge key={g} variant="secondary" className="text-[10px]">
-                                {g}
-                              </Badge>
-                            ))
-                          )}
+                      <div className="grid grid-cols-3 gap-2 text-center bg-white dark:bg-zinc-950/60 border border-slate-200/70 dark:border-zinc-800 rounded-lg p-2.5 tabular-nums">
+                        <div>
+                          <span className="block text-[10px] text-slate-500 dark:text-zinc-400">Clases</span>
+                          <span className="font-bold text-sm text-slate-900 dark:text-zinc-100">{item.totalClasses}</span>
                         </div>
-                      </TableCell>
+                        <div className="border-x border-slate-200/70 dark:border-zinc-800 px-1">
+                          <span className="block text-[10px] text-amber-600 dark:text-amber-400">Principal</span>
+                          <span className="font-bold text-xs text-amber-700 dark:text-amber-300">{item.principalHours.toFixed(1)}h</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] text-blue-600 dark:text-blue-400">Asistente</span>
+                          <span className="font-bold text-xs text-blue-700 dark:text-blue-300">{item.assistantHours.toFixed(1)}h</span>
+                        </div>
+                      </div>
 
-                      <TableCell className="text-right pr-5">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isSelected ? "default" : "outline"}
-                            onClick={() =>
-                              setSelectedCoachKey(isSelected ? "todos" : item.coachKey)
-                            }
-                            className="h-8 text-xs"
-                          >
-                            {isSelected ? "Mostrando" : "Ver clases"}
-                          </Button>
-                          <Link
-                            to={`/planner?coach=${encodeURIComponent(item.coachKey)}&tab=byCoach`}
-                            className="h-8 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
-                            title="Ver clases planificadas de este profesor en el planificador semanal"
-                          >
-                            <CalendarRange className="w-3.5 h-3.5" />
-                            <span>Plan semanal</span>
-                          </Link>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-              <TableFooter>
-                <TableRow className="hover:bg-transparent">
-                  <TableCell className="font-bold text-slate-900 dark:text-zinc-100">
-                    TOTAL CONSOLIDADO
-                  </TableCell>
-                  <TableCell className="text-center font-bold tabular-nums text-slate-900 dark:text-zinc-100">
-                    {totals.totalClasses}
-                  </TableCell>
-                  <TableCell className="text-center font-bold tabular-nums text-xs text-amber-700 dark:text-amber-300">
-                    {totals.principalHours.toFixed(1)} hrs ({totals.principalClasses})
-                  </TableCell>
-                  <TableCell className="text-center font-bold tabular-nums text-xs text-blue-700 dark:text-blue-300">
-                    {totals.assistantHours.toFixed(1)} hrs ({totals.assistantClasses})
-                  </TableCell>
-                  <TableCell className="text-right font-extrabold tabular-nums text-indigo-700 dark:text-indigo-300">
-                    {totals.totalHours.toFixed(1)} hrs
-                  </TableCell>
-                  <TableCell colSpan={2} className="text-right text-xs text-slate-500 dark:text-zinc-400 pr-5">
-                    {totals.totalStudents} asistencias totales
-                  </TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
+                      <div className="flex flex-wrap gap-1">
+                        {item.groups.length === 0 ? (
+                          <span className="text-[11px] italic text-slate-400 dark:text-zinc-500">Sin clases en el período</span>
+                        ) : (
+                          item.groups.map((g) => (
+                            <Badge key={g} variant="secondary" className="text-[10px]">
+                              {g}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2.5 border-t border-slate-200/70 dark:border-zinc-800">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isSelected ? "default" : "outline"}
+                        onClick={() =>
+                          setSelectedCoachKey(isSelected ? "todos" : item.coachKey)
+                        }
+                        className="flex-1 h-9 text-xs font-semibold"
+                      >
+                        {isSelected ? "Mostrando" : "Ver clases"}
+                      </Button>
+                      <Link
+                        to={`/planner?coach=${encodeURIComponent(item.coachKey)}&tab=byCoach`}
+                        className="flex-1 h-9 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        title="Ver clases planificadas de este profesor en el planificador semanal"
+                      >
+                        <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+                        <span>Plan semanal</span>
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="font-bold text-slate-900 dark:text-zinc-100 uppercase tracking-wider text-[11px]">
+                Total Consolidado
+              </span>
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">
+                  {totals.totalClasses} clases
+                </span>
+                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                  Principal: {totals.principalHours.toFixed(1)} hrs
+                </span>
+                <span className="font-semibold text-blue-700 dark:text-blue-300">
+                  Asistente: {totals.assistantHours.toFixed(1)} hrs
+                </span>
+                <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
+                  Total: {totals.totalHours.toFixed(1)} hrs
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -619,7 +595,8 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="hidden xl:block">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -663,7 +640,7 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
                         </p>
                       </TableCell>
 
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         {session.roleInSession === "principal" ? (
                           <Badge className="bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px]">
                             🥇 Principal
@@ -693,7 +670,7 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
                         )}
                       </TableCell>
 
-                      <TableCell className="text-center tabular-nums text-xs">
+                      <TableCell className="text-center tabular-nums text-xs whitespace-nowrap">
                         <span className="text-emerald-600 dark:text-emerald-400 font-bold">
                           {session.totalPresentes}
                         </span>
@@ -702,11 +679,11 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
                         </span>
                       </TableCell>
 
-                      <TableCell className="max-w-xs truncate text-xs" title={session.trainingTopic || ""}>
+                      <TableCell className="max-w-[180px] truncate text-xs" title={session.trainingTopic || ""}>
                         {session.trainingTopic || "Sesión técnica regular"}
                       </TableCell>
 
-                      <TableCell className="text-right pr-5">
+                      <TableCell className="text-right pr-5 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             type="button"
@@ -736,6 +713,77 @@ export default function CoachHoursReport({ coaches }: CoachHoursReportProps) {
               </TableBody>
             </Table>
           </div>
+
+          {/* Vista Móvil / Tablet Detalle de Clases */}
+          <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+            {visibleDetailSessions.map((session) => {
+              const coach = resolveSessionCoachDisplay(session, coaches);
+              return (
+                <div key={session.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 truncate">
+                        {session.group}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                        {coach.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {formatDisplayDate(session.date)} • {session.location || "Sede Norte"}
+                      </p>
+                    </div>
+                    {session.roleInSession === "principal" ? (
+                      <Badge className="bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px] shrink-0">
+                        🥇 Principal
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300 text-[10px] shrink-0">
+                        🥈 Asistente
+                      </Badge>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 dark:bg-zinc-800/50 rounded-lg px-3 py-2 tabular-nums">
+                    <span>
+                      <strong>{Number(session.durationHours || 0).toFixed(1)} hrs</strong>
+                      {session.startTime && session.endTime ? ` (${session.startTime} - ${session.endTime})` : ""}
+                    </span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {session.totalPresentes} / {(session.totalPresentes || 0) + (session.totalAusentes || 0)} presentes
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    {session.trainingTopic || "Sesión técnica regular"}
+                  </p>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedReportModal(session)}
+                      className="flex-1 h-9 text-xs gap-1.5 font-semibold"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver Planilla</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleDeleteSession(session)}
+                      className="h-9 w-9 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                      title="Eliminar registro de sesión"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          </>
         )}
       </div>
 

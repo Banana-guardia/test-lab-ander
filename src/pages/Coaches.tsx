@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import CoachHoursReport from "@/components/CoachHoursReport";
 import {
   Plus,
@@ -45,8 +44,6 @@ import {
   Briefcase,
   Edit3,
   ExternalLink,
-  Table as TableIcon,
-  LayoutGrid,
   Clock
 } from "lucide-react";
 import { initialCoaches, seedInitialDataIfEmpty } from "@/lib/seedData";
@@ -89,8 +86,6 @@ export default function Coaches() {
   const [submitting, setSubmitting] = useState(false);
   const [editingCoachId, setEditingCoachId] = useState<string | null>(null);
 
-  // Selector de vista: "report" (Tabla Ejecutiva) o "cards" (Fichas Visuales)
-  const [viewMode, setViewMode] = useState<"report" | "cards">("report");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>("todos");
 
@@ -577,30 +572,30 @@ export default function Coaches() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300 pb-12">
-      {/* Encabezado */}
+    <div className="space-y-5 sm:space-y-6 animate-in fade-in duration-300 pb-12 max-w-7xl mx-auto">
+      {/* Encabezado cómodo en móvil y escritorio */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-200 dark:border-zinc-800 pb-5">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight flex items-center gap-2.5">
-              <UserCog className="w-7 h-7 text-indigo-600 dark:text-indigo-400" />
-              <span>Reporte de Profesores & Asistentes</span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight flex items-center gap-2">
+              <UserCog className="w-6 h-6 sm:w-7 sm:h-7 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>Entrenadores & Asistentes</span>
             </h1>
-            <Badge variant="default" className="text-xs tabular-nums">
+            <Badge variant="default" className="text-xs tabular-nums whitespace-nowrap">
               {coaches.length} miembros
             </Badge>
           </div>
-          <p className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm mt-1 max-w-2xl">
+          <p className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
             Control consolidado del cuerpo técnico del Club SOUL: profesores titulares, asistentes de campo y preparadores físicos con asignación de grupos y conteo de alumnos.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
           {coaches.length === 0 && !loading && activeSection === "directory" && (
             <Button
               variant="outline"
               onClick={handleSeed}
-              className="text-xs"
+              className="text-xs h-10 w-full sm:w-auto"
             >
               <Database className="w-4 h-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
               Cargar Demo
@@ -613,7 +608,7 @@ export default function Coaches() {
               variant="outline"
               onClick={handleExportCSV}
               disabled={coaches.length === 0}
-              className="text-xs gap-1.5"
+              className="text-xs gap-1.5 h-10 w-full sm:w-auto"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar CSV</span>
@@ -623,7 +618,7 @@ export default function Coaches() {
           <Button
             type="button"
             onClick={handleOpenCreateModal}
-            className="text-xs gap-1.5"
+            className="text-xs gap-1.5 h-10 w-full sm:w-auto font-semibold"
           >
             <Plus className="w-4 h-4" />
             <span>Añadir Profe / Asistente</span>
@@ -637,27 +632,27 @@ export default function Coaches() {
           <button
             type="button"
             onClick={() => setActiveSection("directory")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`px-3 sm:px-4 py-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 text-center ${
               activeSection === "directory"
                 ? "bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 shadow-xs"
                 : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
             }`}
           >
             <Users className="w-4 h-4 shrink-0" />
-            <span>Directorio & Grupos</span>
+            <span>Directorio</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSection("hours")}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`px-3 sm:px-4 py-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 text-center ${
               activeSection === "hours"
                 ? "bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 shadow-xs"
                 : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
             }`}
           >
             <Clock className="w-4 h-4 shrink-0" />
-            <span>Horas & Clases (Contabilidad)</span>
+            <span>Horas & Clases</span>
           </button>
         </div>
       </div>
@@ -666,357 +661,117 @@ export default function Coaches() {
         <CoachHoursReport coaches={coaches} />
       ) : (
         <>
-      {/* Tarjetas KPI de Resumen del Reporte */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        <div className="agy-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-              Total Cuerpo Técnico
+      {/* Tarjetas KPI de Resumen */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+        <div className="agy-card p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-zinc-400 leading-tight">
+              Cuerpo Técnico
             </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.total}</p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">Profesionales registrados</p>
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.total}</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Registrados</p>
         </div>
 
-        <div className="agy-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-              Profesores Titulares
+        <div className="agy-card p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-zinc-400 leading-tight">
+              Profesores
             </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <Award className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.profesores}</p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">Entrenadores principales</p>
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.profesores}</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Titulares</p>
         </div>
 
-        <div className="agy-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-              Asistentes & Monitores
+        <div className="agy-card p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-zinc-400 leading-tight">
+              Asistentes
             </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Briefcase className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.asistentes}</p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">Apoyo técnico en cancha</p>
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{stats.asistentes}</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Apoyo en cancha</p>
         </div>
 
-        <div className="agy-card p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+        <div className="agy-card p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-zinc-400 leading-tight">
               Grupos Cubiertos
             </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
             {stats.gruposCubiertos}
           </p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 tabular-nums">{athletes.length} deportistas activos</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">{athletes.length} deportistas</p>
         </div>
       </div>
 
-      {/* Barra de Filtros, Búsqueda y Alternador de Vistas */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 agy-card p-3.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          {/* Buscador */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nombre, correo, teléfono o grupo..."
-              className="pl-9 text-xs"
-            />
-          </div>
-
-          {/* Filtro por Cargo */}
-          <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-2.5 h-10">
-            <Filter className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
-            <select
-              value={selectedRoleFilter}
-              onChange={(e) => setSelectedRoleFilter(e.target.value)}
-              className="bg-transparent text-slate-900 dark:text-zinc-100 text-xs outline-none cursor-pointer pr-1"
+      {/* Barra de Búsqueda y Filtro por Cargo (adaptada a celular) */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 agy-card p-3.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar por nombre, correo, teléfono o grupo..."
+            className="pl-9 pr-9 text-xs sm:text-sm h-10"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"
+              aria-label="Limpiar búsqueda"
             >
-              <option value="todos" className="bg-white dark:bg-zinc-900">Todos los Cargos</option>
-              <option value="profes" className="bg-white dark:bg-zinc-900">Solo Profesores Titulares</option>
-              <option value="asistentes" className="bg-white dark:bg-zinc-900">Solo Asistentes & Monitores</option>
-              <option value="preparadores" className="bg-white dark:bg-zinc-900">Solo Preparadores Físicos</option>
-            </select>
-          </div>
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {/* Switch de Vistas: Reporte (Tabla) vs Cuadrícula (Fichas) */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-800 rounded-lg p-1 shrink-0 self-end sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode("report")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              viewMode === "report"
-                ? "bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs"
-                : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-            }`}
-            title="Vista de Reporte Tabular"
+        <div className="flex items-center gap-2 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-3 h-10 w-full sm:w-auto shrink-0">
+          <Filter className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+          <select
+            value={selectedRoleFilter}
+            onChange={(e) => setSelectedRoleFilter(e.target.value)}
+            aria-label="Filtrar por cargo"
+            className="bg-transparent text-slate-900 dark:text-zinc-100 text-xs sm:text-sm outline-none cursor-pointer w-full sm:w-auto"
           >
-            <TableIcon className="w-3.5 h-3.5" />
-            <span>Reporte Tabular</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewMode("cards")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              viewMode === "cards"
-                ? "bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs"
-                : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-            }`}
-            title="Vista de Fichas"
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Fichas</span>
-          </button>
+            <option value="todos" className="bg-white dark:bg-zinc-900">Todos los Cargos</option>
+            <option value="profes" className="bg-white dark:bg-zinc-900">Solo Profesores Titulares</option>
+            <option value="asistentes" className="bg-white dark:bg-zinc-900">Solo Asistentes & Monitores</option>
+            <option value="preparadores" className="bg-white dark:bg-zinc-900">Solo Preparadores Físicos</option>
+          </select>
         </div>
       </div>
 
-      {/* Contenido Principal */}
+      {/* Contenido Principal: Cuadrícula de Tarjetas de Entrenadores (100% cómoda en celular, tablet y escritorio) */}
       {loading ? (
-        <div className="py-20 text-center text-slate-500 dark:text-zinc-400">
+        <div className="agy-card py-16 text-center text-slate-500 dark:text-zinc-400 text-sm">
           <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-3 text-indigo-600 dark:text-indigo-400" />
-          Cargando reporte de cuerpo técnico en tiempo real...
+          Cargando cuerpo técnico en tiempo real...
         </div>
       ) : filteredCoaches.length === 0 ? (
-        <div className="agy-card p-12 text-center text-slate-500 dark:text-zinc-400">
-          <UserCheck2 className="w-12 h-12 mx-auto mb-3 text-slate-400 dark:text-zinc-600" />
-          No se encontraron profesores ni asistentes con los filtros aplicados.
-        </div>
-      ) : viewMode === "report" ? (
-        /* VISTA 1: REPORTE TABULAR EJECUTIVO (RESPONSIVO) */
-        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-          <div className="hidden xl:block">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>
-                    Profesor / Asistente
-                  </TableHead>
-                  <TableHead>
-                    Cargo / Rol
-                  </TableHead>
-                  <TableHead>
-                    Grupos Asignados
-                  </TableHead>
-                  <TableHead className="text-center">
-                    Alumnos
-                  </TableHead>
-                  <TableHead>
-                    Contacto Directo
-                  </TableHead>
-                  <TableHead className="text-right pr-6">
-                    Acciones
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-
-              <TableBody>
-                {filteredCoaches.map((coach) => {
-                  const r = (coach.role || "").toLowerCase();
-                  const isAssistant = r.includes("asistente") || r.includes("monitor");
-                  const isPhysicalTrainer = r.includes("físico") || r.includes("fisico");
-                  const studentsCount = getCoachAthletesCount(coach.groups);
-
-                  return (
-                    <TableRow key={coach.id}>
-                      {/* Nombre y Avatar */}
-                      <TableCell className="py-3">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-9 w-9 border border-slate-200 dark:border-zinc-700">
-                            <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold text-xs">
-                              {coach.name
-                                .split(" ")
-                                .map((n) => n[0])
-                                .slice(0, 2)
-                                .join("")}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100">{coach.name}</p>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400">{coach.email || "Sin correo"}</p>
-                          </div>
-                        </div>
-                      </TableCell>
-
-                      {/* Cargo / Rol */}
-                      <TableCell>
-                        <Badge
-                          variant={isAssistant ? "warning" : isPhysicalTrainer ? "success" : "default"}
-                        >
-                          {coach.role || "Entrenador Principal"}
-                        </Badge>
-                      </TableCell>
-
-                      {/* Grupos */}
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {(coach.groups || []).map((g) => (
-                            <Badge
-                              key={g}
-                              variant="secondary"
-                              className="text-[10px]"
-                            >
-                              {g}
-                            </Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-
-                      {/* Alumnos a cargo */}
-                      <TableCell className="text-center">
-                        <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-zinc-100 bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 px-2.5 py-1 rounded-md">
-                          {studentsCount}
-                        </span>
-                      </TableCell>
-
-                      {/* Contacto Directo */}
-                      <TableCell>
-                        <div className="space-y-1 text-xs">
-                          {coach.phone ? (
-                            <a
-                              href={`https://wa.me/57${coach.phone.replace(/\D/g, "")}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center text-emerald-600 dark:text-emerald-400 hover:underline gap-1.5 font-medium tabular-nums"
-                            >
-                              <Phone className="w-3.5 h-3.5 shrink-0" />
-                              <span className="text-xs">{coach.phone}</span>
-                            </a>
-                          ) : (
-                            <span className="text-slate-400 dark:text-zinc-500 text-[11px]">Sin teléfono</span>
-                          )}
-                        </div>
-                      </TableCell>
-
-                      {/* Acciones */}
-                      <TableCell className="text-right pr-6">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleOpenEditModal(coach)}
-                            className="h-8 w-8 p-0 text-slate-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400"
-                            title="Editar datos del profesor/asistente"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </Button>
-
-                          {coach.email && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleResetCoachPassword(coach)}
-                              className="h-8 w-8 p-0 text-slate-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400"
-                              title="Restablecer clave provisional (Soul2026*)"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDeleteTarget({ id: coach.id, name: coach.name })}
-                            className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                            title="Eliminar del cuerpo técnico"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Vista Móvil / Tablet Entrenadores */}
-          <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
-            {filteredCoaches.map((coach) => {
-              const r = (coach.role || "").toLowerCase();
-              const isAssistant = r.includes("asistente") || r.includes("monitor");
-              const isPhysicalTrainer = r.includes("físico") || r.includes("fisico");
-              const studentsCount = getCoachAthletesCount(coach.groups);
-              return (
-                <div key={coach.id} className="p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Avatar className="h-9 w-9 border border-slate-200 dark:border-zinc-700 shrink-0">
-                        <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold text-xs">
-                          {coach.name.split(" ").map((n) => n[0]).slice(0, 2).join("")}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 truncate">{coach.name}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{coach.email || "Sin correo"}</p>
-                      </div>
-                    </div>
-                    <Badge variant={isAssistant ? "warning" : isPhysicalTrainer ? "success" : "default"} className="shrink-0 text-[10px]">
-                      {coach.role || "Entrenador"}
-                    </Badge>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {(coach.groups || []).map((g) => (
-                      <Badge key={g} variant="secondary" className="text-[10px]">{g}</Badge>
-                    ))}
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 ml-auto tabular-nums">
-                      {studentsCount} alumnos
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-zinc-800/80">
-                    {coach.phone ? (
-                      <a
-                        href={`https://wa.me/57${coach.phone.replace(/\D/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center text-emerald-600 dark:text-emerald-400 gap-1 text-xs font-medium tabular-nums"
-                      >
-                        <Phone className="w-3.5 h-3.5 shrink-0" />
-                        <span>{coach.phone}</span>
-                      </a>
-                    ) : (
-                      <span className="text-slate-400 text-xs">Sin teléfono</span>
-                    )}
-                    <div className="flex items-center gap-1">
-                      <Button type="button" size="icon" variant="ghost" onClick={() => handleOpenEditModal(coach)} className="h-7 w-7">
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </Button>
-                      {coach.email && (
-                        <Button type="button" size="icon" variant="ghost" onClick={() => handleResetCoachPassword(coach)} className="h-7 w-7">
-                          <KeyRound className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
-                      <Button type="button" size="icon" variant="ghost" onClick={() => setDeleteTarget({ id: coach.id, name: coach.name })} className="h-7 w-7 text-rose-500">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div className="agy-card p-10 sm:p-12 text-center text-slate-500 dark:text-zinc-400 space-y-2">
+          <UserCheck2 className="w-11 h-11 mx-auto text-slate-400 dark:text-zinc-600" />
+          <p className="text-sm font-semibold text-slate-800 dark:text-zinc-200">
+            No se encontraron profesores ni asistentes
+          </p>
+          <p className="text-xs">Prueba ajustando la búsqueda o el filtro de cargo.</p>
         </div>
       ) : (
-        /* VISTA 2: CUADRÍCULA DE FICHAS */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
           {filteredCoaches.map((coach) => {
             const r = (coach.role || "").toLowerCase();
             const isAssistant = r.includes("asistente") || r.includes("monitor");
@@ -1026,13 +781,14 @@ export default function Coaches() {
             return (
               <div
                 key={coach.id}
-                className="agy-card agy-card-interactive p-5 flex flex-col justify-between relative group"
+                className="agy-card agy-card-interactive p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3 mb-4">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="h-11 w-11 border border-slate-200 dark:border-zinc-700">
-                        <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
+                <div className="space-y-4 min-w-0">
+                  {/* Cabecera de la tarjeta: Avatar, nombre, cargo y eliminar */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <Avatar className="h-11 w-11 sm:h-12 sm:w-12 border border-slate-200 dark:border-zinc-700 shrink-0">
+                        <AvatarFallback className="bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-bold text-sm">
                           {coach.name
                             .split(" ")
                             .map((n) => n[0])
@@ -1040,93 +796,120 @@ export default function Coaches() {
                             .join("")}
                         </AvatarFallback>
                       </Avatar>
-                      <div>
-                        <h3 className="font-semibold text-base text-slate-900 dark:text-zinc-100">{coach.name}</h3>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-bold text-base text-slate-900 dark:text-zinc-100 leading-snug break-words">
+                          {coach.name}
+                        </h3>
                         <Badge
                           variant={isAssistant ? "warning" : isPhysicalTrainer ? "success" : "default"}
-                          className="mt-1 text-[10px]"
+                          className="mt-1 text-[11px] whitespace-nowrap"
                         >
-                          {coach.role}
+                          {coach.role || "Entrenador Principal"}
                         </Badge>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(coach)}
-                        className="text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-zinc-800"
-                        title="Editar"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget({ id: coach.id, name: coach.name })}
-                        className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                        title="Eliminar"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setDeleteTarget({ id: coach.id, name: coach.name })}
+                      className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-9 w-9 shrink-0 -mr-1 -mt-1"
+                      title="Eliminar del cuerpo técnico"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
                   </div>
 
-                  <div className="space-y-1.5 text-xs text-slate-600 dark:text-zinc-300 mb-4 agy-surface-subtle p-3">
-                    {coach.email && (
-                      <div className="flex items-center text-slate-500 dark:text-zinc-400">
-                        <Mail className="w-3.5 h-3.5 mr-2 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span className="truncate">{coach.email}</span>
-                      </div>
-                    )}
-                    {coach.phone && (
+                  {/* Bloque de contacto y alumnos */}
+                  <div className="agy-surface-subtle p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Mail className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span className="text-slate-600 dark:text-zinc-300 truncate" title={coach.email || "Sin correo"}>
+                        {coach.email || "Sin correo registrado"}
+                      </span>
+                    </div>
+
+                    {coach.phone ? (
                       <a
                         href={`https://wa.me/57${coach.phone.replace(/\D/g, "")}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center text-emerald-600 dark:text-emerald-400 hover:underline tabular-nums"
+                        className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 hover:underline font-medium tabular-nums py-0.5"
                       >
-                        <Phone className="w-3.5 h-3.5 mr-2 shrink-0" />
+                        <Phone className="w-4 h-4 shrink-0" />
                         <span>{coach.phone}</span>
+                        <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
                       </a>
+                    ) : (
+                      <div className="flex items-center gap-2 text-slate-400 dark:text-zinc-500">
+                        <Phone className="w-4 h-4 shrink-0" />
+                        <span>Sin teléfono registrado</span>
+                      </div>
                     )}
-                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70 dark:border-zinc-800 text-[11px] tabular-nums">
-                      <span className="text-slate-500 dark:text-zinc-400">Alumnos a cargo:</span>
-                      <strong className="text-slate-900 dark:text-zinc-100 font-semibold">{studentsCount} deportistas</strong>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-zinc-800 text-xs tabular-nums">
+                      <span className="text-slate-500 dark:text-zinc-400 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        Alumnos a cargo:
+                      </span>
+                      <strong className="text-slate-900 dark:text-zinc-100 font-bold">
+                        {studentsCount} {studentsCount === 1 ? "deportista" : "deportistas"}
+                      </strong>
                     </div>
+                  </div>
+
+                  {/* Grupos asignados */}
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 uppercase font-semibold tracking-wider flex items-center gap-1.5 tabular-nums">
+                      <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      Grupos asignados ({(coach.groups || []).length})
+                    </p>
+                    {(coach.groups || []).length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {(coach.groups || []).map((g) => (
+                          <Badge
+                            key={g}
+                            variant="secondary"
+                            className="text-[11px] px-2.5 py-0.5"
+                          >
+                            {g}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs italic text-slate-400 dark:text-zinc-500">
+                        Sin grupos asignados
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <div>
-                  <div className="pt-2 border-t border-slate-200/80 dark:border-zinc-800">
-                    <p className="text-[10px] text-slate-500 dark:text-zinc-400 uppercase font-semibold mb-1.5 flex items-center gap-1 tabular-nums">
-                      <Layers className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
-                      Grupos ({(coach.groups || []).length}):
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {(coach.groups || []).map((g) => (
-                        <Badge
-                          key={g}
-                          variant="secondary"
-                          className="text-[10px]"
-                        >
-                          {g}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
+                {/* Pie táctil cómodo en celular: Editar y Reiniciar Clave */}
+                <div className="pt-3.5 border-t border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenEditModal(coach)}
+                    className="flex-1 min-h-[38px] text-xs font-semibold rounded-lg gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Editar</span>
+                  </Button>
 
                   {coach.email && (
-                    <div className="mt-3 pt-2.5 border-t border-slate-200/80 dark:border-zinc-800 flex items-center justify-between text-[11px]">
-                      <span className="text-slate-500 dark:text-zinc-400">Clave provisional:</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleResetCoachPassword(coach)}
-                        className="h-6 text-[10px] px-2 text-indigo-600 dark:text-indigo-400"
-                      >
-                        Reiniciar Clave
-                      </Button>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleResetCoachPassword(coach)}
+                      className="flex-1 min-h-[38px] text-xs font-semibold rounded-lg gap-1.5 text-indigo-700 dark:text-indigo-300"
+                      title="Restablecer clave provisional (Soul2026*)"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span>Reiniciar Clave</span>
+                    </Button>
                   )}
                 </div>
               </div>
