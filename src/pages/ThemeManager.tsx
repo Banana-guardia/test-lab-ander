@@ -373,7 +373,7 @@ export default function ThemeManager() {
             Catálogo de Diseños y Temas
           </h1>
           <p className="text-sm text-slate-600 dark:text-zinc-400 max-w-2xl">
-            Cambia colores, tipografías, escala de texto e imágenes de campaña (Navidad, Halloween, Torneos, Aniversario) en un clic y pruébalos en vivo antes de publicarlos.
+            Cambia colores, tipografías, escala de texto e imágenes de campaña (Temporada de Torneo, San Valentín, Día de la Madre, Día del Padre, Independencia de Colombia, Navidad y Halloween) en un clic y pruébalos en vivo antes de publicarlos.
           </p>
         </div>
 
@@ -1260,19 +1260,20 @@ export default function ThemeManager() {
                         </Badge>
                       )}
                       {theme.decorationEffect && theme.decorationEffect !== "none" && (
-                        <Badge className="bg-black/45 text-white border border-white/25 text-[10px] font-semibold">
+                        <Badge className="bg-black/55 text-white border border-white/25 text-[10px] font-semibold">
                           <Sparkles className="w-2.5 h-2.5 mr-1 text-amber-300" />
-                          {theme.decorationEffect === "christmas"
-                            ? "Diseño Navidad"
-                            : theme.decorationEffect === "halloween"
-                            ? "Diseño Halloween"
-                            : theme.decorationEffect === "tournament"
-                            ? "Modo Torneo"
-                            : "Año Nuevo"}
+                          {SEASONAL_DECORATION_OPTIONS.find((o) => o.value === theme.decorationEffect)?.shortTag ||
+                            "Especial"}
                         </Badge>
                       )}
                       {theme.isDefault && (
-                        <Badge className="bg-white/15 text-white border border-white/25 text-[10px] font-semibold">
+                        <Badge
+                          className={`text-[10px] font-semibold ${
+                            isLightHex(theme.colors.background)
+                              ? "bg-[#140B0D]/85 text-white border border-[#140B0D]"
+                              : "bg-white/15 text-white border border-white/25"
+                          }`}
+                        >
                           <ShieldCheck className="w-3 h-3 mr-1" />
                           Base
                         </Badge>

@@ -1,6 +1,15 @@
 export type FontSizeScale = "small" | "normal" | "large";
 
-export type SeasonalDecorationEffect = "none" | "christmas" | "halloween" | "tournament" | "newyear";
+export type SeasonalDecorationEffect =
+  | "none"
+  | "christmas"
+  | "halloween"
+  | "tournament"
+  | "newyear"
+  | "valentine"
+  | "mothersday"
+  | "fathersday"
+  | "colombia";
 
 export const SEASONAL_DECORATION_OPTIONS: {
   value: SeasonalDecorationEffect;
@@ -28,9 +37,33 @@ export const SEASONAL_DECORATION_OPTIONS: {
   },
   {
     value: "tournament",
-    label: "Torneo (Reflectores de estadio y energía)",
+    label: "Temporada de Torneo (Reflectores de coliseo, chispas y copa)",
     shortTag: "Torneo",
-    description: "Haces de reflectores de coliseo y dinamismo competitivo."
+    description: "Coliseo nocturno, haces de reflectores de campeonato, cintillo dorado-carmesí, chispas de victoria y medallón de trofeo."
+  },
+  {
+    value: "valentine",
+    label: "San Valentín (Pétalos carmesí, corazones y destellos oro rosa)",
+    shortTag: "San Valentín",
+    description: "Pétalos y corazones traslúcidos flotantes, destellos oro rosa y atmósfera romántica editorial."
+  },
+  {
+    value: "mothersday",
+    label: "Día de la Madre (Rosas, pétalos champaña y brillos perlados)",
+    shortTag: "Día de la Madre",
+    description: "Marco floral de rosas y peonías, pétalos suaves cayendo y destellos dorados champaña."
+  },
+  {
+    value: "fathersday",
+    label: "Día del Padre (Rayos bronce dorado y destellos de gala)",
+    shortTag: "Día del Padre",
+    description: "Haces metálicos en bronce dorado sobre azul marino nocturno, estrella dorada y escudo heráldico."
+  },
+  {
+    value: "colombia",
+    label: "Independencia de Colombia (Cinta tricolor, confeti y destellos)",
+    shortTag: "20 de Julio",
+    description: "Cinta tricolor nacional animada (amarillo, azul y rojo), confeti festivo y destellos de celebración."
   },
   {
     value: "newyear",
@@ -215,6 +248,11 @@ export const DEFAULT_THEME_ASSETS: ThemeAssets = {
 
 export const CLUB_ASSET_PRESETS: { label: string; url: string; slotHint: keyof ThemeAssets }[] = [
   { label: "Escudo Oficial SOUL", url: "/logo.png", slotHint: "logoUrl" },
+  { label: "Banner Temporada de Torneo", url: "/themes/torneo-hero.jpg", slotHint: "heroBannerUrl" },
+  { label: "Banner San Valentín Voleibol", url: "/themes/san-valentin-hero.jpg", slotHint: "heroBannerUrl" },
+  { label: "Banner Día de la Madre", url: "/themes/dia-madre-hero.jpg", slotHint: "heroBannerUrl" },
+  { label: "Banner Día del Padre", url: "/themes/dia-padre-hero.jpg", slotHint: "heroBannerUrl" },
+  { label: "Banner Independencia de Colombia", url: "/themes/independencia-colombia-hero.jpg", slotHint: "heroBannerUrl" },
   { label: "Banner Navidad Voleibol", url: "/themes/navidad-hero.jpg", slotHint: "heroBannerUrl" },
   { label: "Banner Halloween Voleibol", url: "/themes/halloween-hero.jpg", slotHint: "heroBannerUrl" },
   { label: "Remate en Cancha (Hero)", url: "/catalogo/spike.jpg", slotHint: "heroBannerUrl" },
@@ -223,9 +261,19 @@ export const CLUB_ASSET_PRESETS: { label: string; url: string; slotHint: keyof T
   { label: "Saque Profesional", url: "/catalogo/serve.jpg", slotHint: "heroBannerUrl" },
   { label: "Mármol Beige Oficial (Por Defecto)", url: "/bg-soul-marble-beige.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Mármol Vino Oficial", url: "/bg-soul-official.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Fondo Coliseo Temporada de Torneo", url: "/themes/torneo-backdrop.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Fondo Editorial San Valentín", url: "/themes/san-valentin-backdrop.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Fondo Floral Día de la Madre", url: "/themes/dia-madre-backdrop.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Fondo Gala Día del Padre", url: "/themes/dia-padre-backdrop.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Fondo Tricolor Independencia Colombia", url: "/themes/independencia-colombia-backdrop.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Fondo Editorial Navidad (Pino y Luces)", url: "/themes/navidad-backdrop.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Fondo Editorial Halloween (Bosque y Luna)", url: "/themes/halloween-backdrop.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Textura Combate Oscura", url: "/catalogo/bg-combate.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Medallón Copa Temporada de Torneo", url: "/themes/torneo-badge.svg", slotHint: "badgeOrDecorationUrl" },
+  { label: "Medallón San Valentín", url: "/themes/san-valentin-badge.svg", slotHint: "badgeOrDecorationUrl" },
+  { label: "Medallón 3D Día de la Madre", url: "/themes/dia-madre-badge.jpg", slotHint: "badgeOrDecorationUrl" },
+  { label: "Medallón 3D Día del Padre", url: "/themes/dia-padre-badge.jpg", slotHint: "badgeOrDecorationUrl" },
+  { label: "Medallón Tricolor Colombia", url: "/themes/independencia-colombia-badge.svg", slotHint: "badgeOrDecorationUrl" },
   { label: "Medallón 3D Navidad", url: "/themes/navidad-badge.jpg", slotHint: "badgeOrDecorationUrl" },
   { label: "Medallón 3D Halloween", url: "/themes/halloween-badge.jpg", slotHint: "badgeOrDecorationUrl" }
 ];

@@ -12,7 +12,28 @@ import {
 export const THEME_CATALOG_COLLECTION = "configuracion";
 export const THEME_CATALOG_DOC_ID = "theme_catalog";
 const LOCAL_STORAGE_KEY = "soul_theme_catalog_v1";
+const DELETED_SEEDS_KEY = "soul_deleted_seed_themes_v1";
 const BROADCAST_CHANNEL_NAME = "soul-theme-catalog";
+
+export function markSeedThemeDeleted(themeId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(DELETED_SEEDS_KEY) || "[]");
+    const set = new Set<string>(Array.isArray(raw) ? raw : []);
+    set.add(themeId);
+    localStorage.setItem(DELETED_SEEDS_KEY, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function getDeletedSeedThemeIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = JSON.parse(localStorage.getItem(DELETED_SEEDS_KEY) || "[]");
+    return new Set<string>(Array.isArray(raw) ? raw : []);
+  } catch {
+    return new Set();
+  }
+}
 
 export const SEED_THEMES: ThemeConfig[] = [
   {
@@ -77,21 +98,21 @@ export const SEED_THEMES: ThemeConfig[] = [
   },
   {
     id: "torneo-2026",
-    name: "Torneo",
+    name: "Temporada de Torneo",
     description:
-      "Modo competitivo de alto voltaje en rojo carmesí, obsidiana, oro de campeonato y reflectores de estadio.",
+      "Diseño competitivo de alta intensidad para temporadas de torneo: coliseo nocturno con reflectores, luces LED carmesí y oro de campeonato, chispas de estadio y medallón de copa oficial.",
     isActive: false,
     isDefault: false,
     decorationEffect: "tournament",
     schedule: { startDate: "", endDate: "" },
     colors: {
-      primary: "#8A0F24",
-      secondary: "#140B0D",
+      primary: "#991B1B",
+      secondary: "#140A0D",
       accent: "#F5B82E",
-      background: "#0E0507",
-      surface: "#1E0A0F",
+      background: "#0B0507",
+      surface: "#1B0C11",
       textPrimary: "#FFFFFF",
-      textSecondary: "#E7D5D9"
+      textSecondary: "#F3D7DC"
     },
     typography: {
       headingFont: "Bebas Neue",
@@ -100,9 +121,129 @@ export const SEED_THEMES: ThemeConfig[] = [
     },
     assets: {
       logoUrl: "/logo.png",
-      heroBannerUrl: "/catalogo/spike.jpg",
-      backgroundPatternUrl: "/bg-soul-official.jpg",
-      badgeOrDecorationUrl: ""
+      heroBannerUrl: "/themes/torneo-hero.jpg",
+      backgroundPatternUrl: "/themes/torneo-backdrop.jpg",
+      badgeOrDecorationUrl: "/themes/torneo-badge.svg"
+    }
+  },
+  {
+    id: "san-valentin-soul",
+    name: "San Valentín",
+    description:
+      "Edición romántica deportiva en rojo rubí terciopelo y oro rosa con pétalos flotantes, bokeh cálido, banner de voleibol con pétalos y medallón de corazón-balón.",
+    isActive: false,
+    isDefault: false,
+    decorationEffect: "valentine",
+    schedule: { startDate: "2026-02-07", endDate: "2026-02-16" },
+    colors: {
+      primary: "#9F1239",
+      secondary: "#240814",
+      accent: "#FDA4AF",
+      background: "#11040A",
+      surface: "#220A16",
+      textPrimary: "#FFFFFF",
+      textSecondary: "#FBCFE8"
+    },
+    typography: {
+      headingFont: "Playfair Display",
+      bodyFont: "Poppins",
+      fontSizeScale: "normal"
+    },
+    assets: {
+      logoUrl: "/logo.png",
+      heroBannerUrl: "/themes/san-valentin-hero.jpg",
+      backgroundPatternUrl: "/themes/san-valentin-backdrop.jpg",
+      badgeOrDecorationUrl: "/themes/san-valentin-badge.svg"
+    }
+  },
+  {
+    id: "dia-madre-soul",
+    name: "Día de la Madre",
+    description:
+      "Homenaje floral editorial en ciruela real y oro champaña con rosas y peonías naturales, pétalos suaves en movimiento, banner emotivo en cancha y medallón 3D perlado.",
+    isActive: false,
+    isDefault: false,
+    decorationEffect: "mothersday",
+    schedule: { startDate: "2026-05-01", endDate: "2026-05-15" },
+    colors: {
+      primary: "#7E225E",
+      secondary: "#1F0D1B",
+      accent: "#F5C6A5",
+      background: "#120711",
+      surface: "#231020",
+      textPrimary: "#FFFFFF",
+      textSecondary: "#F5D0E6"
+    },
+    typography: {
+      headingFont: "Playfair Display",
+      bodyFont: "Plus Jakarta Sans",
+      fontSizeScale: "normal"
+    },
+    assets: {
+      logoUrl: "/logo.png",
+      heroBannerUrl: "/themes/dia-madre-hero.jpg",
+      backgroundPatternUrl: "/themes/dia-madre-backdrop.jpg",
+      badgeOrDecorationUrl: "/themes/dia-madre-badge.jpg"
+    }
+  },
+  {
+    id: "dia-padre-soul",
+    name: "Día del Padre",
+    description:
+      "Edición de gala en azul marino nocturno y bronce dorado cepillado con haces arquitectónicos de luz, escena de mentoría en cancha y escudo heráldico 3D con laureles.",
+    isActive: false,
+    isDefault: false,
+    decorationEffect: "fathersday",
+    schedule: { startDate: "2026-06-12", endDate: "2026-06-24" },
+    colors: {
+      primary: "#1E3A5F",
+      secondary: "#0D1726",
+      accent: "#D4A359",
+      background: "#070E18",
+      surface: "#101E33",
+      textPrimary: "#FFFFFF",
+      textSecondary: "#CBD5E1"
+    },
+    typography: {
+      headingFont: "Cinzel",
+      bodyFont: "Inter",
+      fontSizeScale: "normal"
+    },
+    assets: {
+      logoUrl: "/logo.png",
+      heroBannerUrl: "/themes/dia-padre-hero.jpg",
+      backgroundPatternUrl: "/themes/dia-padre-backdrop.jpg",
+      badgeOrDecorationUrl: "/themes/dia-padre-badge.jpg"
+    }
+  },
+  {
+    id: "independencia-colombia-soul",
+    name: "Independencia de Colombia",
+    description:
+      "Edición patriótica 20 de Julio con cintas de seda tricolor (amarillo, azul y rojo), cinta superior nacional, confeti festivo, banner deportivo tricolor y medallón de orgullo colombiano.",
+    isActive: false,
+    isDefault: false,
+    decorationEffect: "colombia",
+    schedule: { startDate: "2026-07-15", endDate: "2026-07-23" },
+    colors: {
+      primary: "#003893",
+      secondary: "#7F1022",
+      accent: "#FCD116",
+      background: "#061128",
+      surface: "#0E2044",
+      textPrimary: "#FFFFFF",
+      textSecondary: "#E2E8F0"
+    },
+    typography: {
+      headingFont: "Oswald",
+      bodyFont: "Plus Jakarta Sans",
+      fontSizeScale: "normal"
+    },
+    assets: {
+      logoUrl: "/logo.png",
+      heroBannerUrl: "/themes/independencia-colombia-hero.jpg",
+      backgroundPatternUrl: "/themes/independencia-colombia-backdrop.jpg",
+      badgeOrDecorationUrl: "/themes/independencia-colombia-badge.svg"
     }
   },
   {
@@ -150,7 +291,17 @@ function sanitizeHex(value: unknown, fallback: string): string {
 }
 
 function inferDecorationEffect(raw: Partial<ThemeConfig>): SeasonalDecorationEffect {
-  const valid: SeasonalDecorationEffect[] = ["none", "christmas", "halloween", "tournament", "newyear"];
+  const valid: SeasonalDecorationEffect[] = [
+    "none",
+    "christmas",
+    "halloween",
+    "tournament",
+    "newyear",
+    "valentine",
+    "mothersday",
+    "fathersday",
+    "colombia"
+  ];
   if (raw.decorationEffect && valid.includes(raw.decorationEffect)) {
     return raw.decorationEffect;
   }
@@ -158,6 +309,12 @@ function inferDecorationEffect(raw: Partial<ThemeConfig>): SeasonalDecorationEff
   if (idAndName.includes("navidad") || idAndName.includes("christmas")) return "christmas";
   if (idAndName.includes("halloween") || idAndName.includes("bruj")) return "halloween";
   if (idAndName.includes("torneo") || idAndName.includes("copa")) return "tournament";
+  if (idAndName.includes("valentin") || idAndName.includes("valentín") || idAndName.includes("amor")) return "valentine";
+  if (idAndName.includes("madre") || idAndName.includes("mama") || idAndName.includes("mamá")) return "mothersday";
+  if (idAndName.includes("padre") || idAndName.includes("papa") || idAndName.includes("papá")) return "fathersday";
+  if (idAndName.includes("colombia") || idAndName.includes("independencia") || idAndName.includes("20 de julio")) {
+    return "colombia";
+  }
   if (idAndName.includes("año nuevo") || idAndName.includes("ano nuevo") || idAndName.includes("newyear")) {
     return "newyear";
   }
@@ -182,6 +339,14 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
     (raw.id === "navidad-soul" || raw.id === "halloween-soul") &&
     (!raw.decorationEffect || usesLegacySeasonalSvg);
 
+  // Actualizar automáticamente el tema Torneo antiguo (que usaba /bg-soul-official.jpg y /catalogo/spike.jpg sin medallón)
+  const needsTournamentUpgrade =
+    Boolean(seedMatch) &&
+    raw.id === "torneo-2026" &&
+    (!raw.assets?.badgeOrDecorationUrl ||
+      raw.assets?.backgroundPatternUrl === "/bg-soul-official.jpg" ||
+      raw.assets?.heroBannerUrl === "/catalogo/spike.jpg");
+
   // Migrar automáticamente el antiguo tema base morado/oscuro al nuevo diseño por defecto en Mármol Beige
   const needsBaseBeigeMarbleUpgrade =
     Boolean(seedMatch) &&
@@ -190,7 +355,7 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
     (String(raw.colors?.background || "").trim().toUpperCase() === "#09060F" ||
       String(raw.colors?.primary || "").trim().toUpperCase() === "#5B1894");
 
-  const shouldUseSeedColorsAndAssets = needsBaseBeigeMarbleUpgrade && Boolean(seedMatch);
+  const shouldUseSeedColorsAndAssets = (needsBaseBeigeMarbleUpgrade || needsTournamentUpgrade) && Boolean(seedMatch);
 
   return {
     id: String(raw.id || `tema-${Date.now()}`).trim(),
@@ -244,7 +409,7 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
   };
 }
 
-/** Garantiza que siempre exista al menos un tema isDefault y exactamente un isActive */
+/** Garantiza que siempre exista al menos un tema isDefault, exactamente un isActive y las nuevas plantillas semilla */
 export function normalizeCatalogList(list: ThemeConfig[]): ThemeConfig[] {
   const cleaned = (Array.isArray(list) ? list : [])
     .filter((item) => item && typeof item === "object" && item.id)
@@ -253,6 +418,17 @@ export function normalizeCatalogList(list: ThemeConfig[]): ThemeConfig[] {
   if (cleaned.length === 0) {
     return SEED_THEMES.map((t) => ({ ...t }));
   }
+
+  // Incorporar automáticamente las nuevas temáticas semilla (San Valentín, Madre, Padre, Independencia Colombia)
+  // si aún no existen en el catálogo guardado del usuario y no fueron borradas intencionalmente
+  const existingIds = new Set(cleaned.map((t) => t.id));
+  const deletedSeeds = getDeletedSeedThemeIds();
+  SEED_THEMES.forEach((seed) => {
+    if (!existingIds.has(seed.id) && !deletedSeeds.has(seed.id)) {
+      cleaned.push({ ...seed, isActive: false, isDefault: false });
+      existingIds.add(seed.id);
+    }
+  });
 
   // Asegurar que exista un tema por defecto
   if (!cleaned.some((t) => t.isDefault)) {

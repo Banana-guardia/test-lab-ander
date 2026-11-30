@@ -432,3 +432,49 @@
     0 0 32px rgba(249, 115, 22, 0.36),
     0 20px 48px rgba(107, 33, 168, 0.4);
 }
+
+/* Acabado temático Temporada de Torneo: filo oro de campeonato y carmesí de coliseo */
+[data-theme-effect="tournament"] .soul-pill-purple,
+[data-theme-effect="tournament"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(245, 184, 46, 0.38),
+    inset 0 -1px 0 rgba(153, 27, 27, 0.35),
+    0 16px 42px rgba(0, 0, 0, 0.72);
+}
+
+[data-theme-effect="tournament"] .soul-pill-purple:hover,
+[data-theme-effect="tournament"] .soul-pill-black:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.55),
+    0 0 32px rgba(245, 184, 46, 0.34),
+    0 20px 48px rgba(153, 27, 27, 0.42);
+}
+
+/* Acabado temático San Valentín y Día de la Madre: resplandor aterciopelado oro rosa / champaña */
+[data-theme-effect="valentine"] .soul-pill-purple,
+[data-theme-effect="valentine"] .soul-pill-black,
+[data-theme-effect="mothersday"] .soul-pill-purple,
+[data-theme-effect="mothersday"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(253, 164, 175, 0.34),
+    inset 0 -1px 0 rgba(245, 198, 165, 0.24),
+    0 16px 42px rgba(0, 0, 0, 0.65);
+}
+
+/* Acabado temático Día del Padre: filo bronce dorado de gala */
+[data-theme-effect="fathersday"] .soul-pill-purple,
+[data-theme-effect="fathersday"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(212, 163, 89, 0.36),
+    inset 0 -1px 0 rgba(30, 58, 95, 0.32),
+    0 16px 42px rgba(0, 0, 0, 0.68);
+}
+
+/* Acabado temático Independencia de Colombia (20 de Julio): destello amarillo oro y azul real */
+[data-theme-effect="colombia"] .soul-pill-purple,
+[data-theme-effect="colombia"] .soul-pill-black {
+  box-shadow:
+    inset 0 1px 0 rgba(252, 209, 22, 0.42),
+    inset 0 -1px 0 rgba(206, 17, 38, 0.34),
+    0 16px 42px rgba(0, 0, 0, 0.68);
+}

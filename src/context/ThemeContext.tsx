@@ -14,6 +14,7 @@ import {
   getLocalThemeCatalog,
   hexToRgbString,
   isLightHex,
+  markSeedThemeDeleted,
   normalizeThemeConfig,
   persistThemeCatalog,
   resolveEffectiveTheme,
@@ -231,6 +232,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (!target || target.isDefault) {
         return { syncedToCloud: false };
       }
+      markSeedThemeDeleted(themeId);
       const next = themes.filter((t) => t.id !== themeId);
       setThemes(next);
       const { syncedToCloud } = await persistThemeCatalog(next, actorName);

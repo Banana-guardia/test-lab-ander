@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#4C0821"/>
+      <stop offset="65%" stop-color="#1E0510"/>
+      <stop offset="100%" stop-color="#0D0207"/>
+    </radialGradient>
+    <linearGradient id="roseGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE4E6"/>
+      <stop offset="35%" stop-color="#FDA4AF"/>
+      <stop offset="68%" stop-color="#E11D48"/>
+      <stop offset="100%" stop-color="#881337"/>
+    </linearGradient>
+    <linearGradient id="ruby" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="45%" stop-color="#BE123C"/>
+      <stop offset="100%" stop-color="#4C0519"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#FFE4E6"/>
+      <stop offset="100%" stop-color="#D6A5B0"/>
+    </radialGradient>
+    <filter id="glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="120" cy="120" r="108" fill="none" stroke="url(#roseGold)" stroke-width="5"/>
+  <circle cx="120" cy="120" r="98" fill="none" stroke="#FDA4AF" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <!-- Sculpted ruby heart backdrop -->
+  <path d="M120 190 C78 158 46 130 46 92 C46 66 66 48 90 48 C105 48 115 56 120 66 C125 56 135 48 150 48 C174 48 194 66 194 92 C194 130 162 158 120 190 Z" fill="url(#ruby)" stroke="url(#roseGold)" stroke-width="4" filter="url(#glow)"/>
+  <!-- Metallic pearl volleyball nestled in heart -->
+  <circle cx="120" cy="112" r="42" fill="url(#ball)" stroke="url(#roseGold)" stroke-width="3.5"/>
+  <path d="M84 96 C104 102 124 94 148 78" fill="none" stroke="#BE123C" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M79 116 C105 124 133 118 160 102" fill="none" stroke="#BE123C" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M92 142 C112 132 135 130 154 136" fill="none" stroke="#BE123C" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M114 71 C112 96 124 124 138 150" fill="none" stroke="#E11D48" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Rose-gold sparkles -->
+  <g fill="#FFF1F2" filter="url(#glow)">
+    <path d="M62 62 L65 53 L68 62 L77 65 L68 68 L65 77 L62 68 L53 65 Z"/>
+    <path d="M178 154 L180 147 L182 154 L189 156 L182 158 L180 165 L178 158 L171 156 Z"/>
+  </g>
+</svg>

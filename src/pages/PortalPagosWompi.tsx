@@ -2883,8 +2883,7 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
         {themeAssets.backgroundPatternUrl && (() => {
           const patternLower = themeAssets.backgroundPatternUrl.toLowerCase();
           const isSvgPattern = patternLower.includes(".svg");
-          const isSeasonalEditorial =
-            patternLower.includes("navidad-backdrop") || patternLower.includes("halloween-backdrop");
+          const isSeasonalEditorial = patternLower.includes("-backdrop");
 
           return (
             <>

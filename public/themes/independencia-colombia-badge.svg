@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#0B296B"/>
+      <stop offset="70%" stop-color="#061433"/>
+      <stop offset="100%" stop-color="#03091A"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="45%" stop-color="#FCD116"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <radialGradient id="gball" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FEF9C3"/>
+      <stop offset="52%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#A16207"/>
+    </radialGradient>
+    <clipPath id="inner">
+      <circle cx="120" cy="120" r="96"/>
+    </clipPath>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <!-- Flowing Colombian tricolor silk waves inside medallion -->
+  <g clip-path="url(#inner)" opacity="0.92">
+    <path d="M10 148 Q75 118 128 144 T234 128 L234 166 Q165 182 118 164 T10 176 Z" fill="#FCD116"/>
+    <path d="M10 170 Q78 144 130 166 T234 152 L234 184 Q165 198 118 182 T10 194 Z" fill="#003893"/>
+    <path d="M10 188 Q78 166 130 186 T234 174 L234 218 L10 218 Z" fill="#CE1126"/>
+  </g>
+  <circle cx="120" cy="120" r="108" fill="none" stroke="url(#gold)" stroke-width="5.5"/>
+  <circle cx="120" cy="120" r="96" fill="none" stroke="#FCD116" stroke-opacity="0.45" stroke-width="2"/>
+  <!-- Golden laurel arcs -->
+  <path d="M52 152 C38 114 48 72 82 50" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M188 152 C202 114 192 72 158 50" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+  <!-- Golden metallic volleyball -->
+  <circle cx="120" cy="100" r="46" fill="url(#gball)" stroke="#FEF9C3" stroke-width="3"/>
+  <path d="M80 86 C104 92 128 84 152 68" fill="none" stroke="#003893" stroke-width="3" stroke-linecap="round"/>
+  <path d="M75 106 C104 114 134 108 164 90" fill="none" stroke="#CE1126" stroke-width="3" stroke-linecap="round"/>
+  <path d="M90 134 C112 122 138 120 158 128" fill="none" stroke="#003893" stroke-width="3" stroke-linecap="round"/>
+  <path d="M114 55 C112 84 124 116 140 142" fill="none" stroke="#78350F" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Starlight crown glint -->
+  <path d="M120 26 L124 38 L136 42 L124 46 L120 58 L116 46 L104 42 L116 38 Z" fill="#FEF08A"/>
+</svg>
