@@ -391,6 +391,7 @@ export default function Finances() {
           ...athlete,
           financialStatus: newStatus,
           estado_pago: newStatus === "Al día" ? "al_dia" : "en_mora",
+          status: newStatus === "En mora" ? "Inactivo" : "Activo",
           valorAbonado: 0,
           valorPendiente: newStatus === "Al día" ? 0 : planTotal
         },
@@ -611,7 +612,13 @@ export default function Finances() {
           valorPendiente: resolvedPending,
           valorAbonado: resolvedAbono,
           financialStatus: editAthleteForm.financialStatus,
-          estado_pago: estadoPagoCode
+          estado_pago: estadoPagoCode,
+          status:
+            editAthleteForm.financialStatus === "En mora"
+              ? "Inactivo"
+              : editAthleteForm.financialStatus === "Al día"
+              ? "Activo"
+              : editingAthleteInCartera.status || "Activo"
         },
         editingAthleteInCartera
       );
@@ -697,6 +704,12 @@ export default function Finances() {
           ...selectedAthleteForPayment,
           financialStatus: athletePaymentData.outcomeStatus,
           estado_pago: estadoPagoCode,
+          status:
+            athletePaymentData.outcomeStatus === "En mora"
+              ? "Inactivo"
+              : athletePaymentData.outcomeStatus === "Al día"
+              ? "Activo"
+              : selectedAthleteForPayment.status || "Activo",
           valorAbonado: totalAbonado,
           valorPendiente: remainingPending,
           lastPaymentDate: todayFormatted,

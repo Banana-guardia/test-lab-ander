@@ -508,7 +508,8 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
       imc,
       category,
       group,
-      status: normalizeStatus(rowObj.status),
+      // Regla global: si el deportista llega "En mora" en el CSV, queda automáticamente en "Inactivo"
+      status: payment.estado_pago === "en_mora" ? "Inactivo" : normalizeStatus(rowObj.status),
       plan,
       financialStatus: payment.financialStatus,
       estado_pago: payment.estado_pago,

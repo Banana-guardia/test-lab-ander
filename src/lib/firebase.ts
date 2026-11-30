@@ -833,6 +833,17 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export function isAthleteInMora(
+  athlete?: { estado_pago?: string | null; financialStatus?: string | null } | null
+): boolean {
+  if (!athlete) return false;
+  const fin = String(athlete.financialStatus || "").trim().toLowerCase();
+  const est = String(athlete.estado_pago || "").trim().toLowerCase();
+  if (fin === "en mora") return true;
+  if (est === "en_mora" && fin !== "pago parcial") return true;
+  return false;
+}
+
 const ATHLETES_SUPPRESS_DEMO_KEY = "soul_athletes_replace_demo";
 
 export function isDemoAthletesSuppressed(): boolean {
@@ -888,6 +899,8 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
         : finStatus === "Pago parcial"
         ? "pago_parcial"
         : "en_mora");
+    const inMora = isAthleteInMora({ financialStatus: finStatus, estado_pago: estPago });
+    const resolvedStatus = inMora ? "Inactivo" : raw.status || "Activo";
 
     return {
       ...raw,
@@ -898,7 +911,7 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
       age: raw.age !== undefined && raw.age !== null ? Number(raw.age) : 16,
       category: raw.category || "Juvenil",
       group: raw.group || "Selección A",
-      status: raw.status || "Activo",
+      status: resolvedStatus,
       phone: phoneStr,
       telefono: phoneStr,
       email: raw.email || "",
@@ -1002,9 +1015,13 @@ export async function saveAthleteToDatabase(
     targetId.startsWith("offline-");
 
   // Copia limpia para LocalStorage (sin objetos centinela de Firebase)
+  // Regla global: si un estudiante está en mora, automáticamente queda en estado "Inactivo".
   const cleanPayload: Record<string, any> = { ...payload };
   delete cleanPayload.updatedAt;
   delete cleanPayload.createdAt;
+  if (isAthleteInMora(cleanPayload)) {
+    cleanPayload.status = "Inactivo";
+  }
 
   try {
     if (targetId && !isLocalOrDemoId) {
@@ -1209,6 +1226,9 @@ export async function importAthletesBatchToDatabase(
 
     const finalId = !isDemoOrTempId ? existingId : buildDeterministicAthleteDocId(raw, idx);
 
+    const inMora = isAthleteInMora(raw);
+    const resolvedStatus = inMora ? "Inactivo" : raw.status || matchedExisting?.status || "Activo";
+
     return {
       ...(matchedExisting || {}),
       ...raw,
@@ -1216,6 +1236,7 @@ export async function importAthletesBatchToDatabase(
       name: cleanName,
       nombres: cleanName,
       documento: cleanDoc,
+      status: resolvedStatus,
       phone: String(raw.phone || raw.telefono || "").trim(),
       telefono: String(raw.phone || raw.telefono || "").trim(),
       archivos: matchedExisting?.archivos || raw.archivos || null,

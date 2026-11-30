@@ -6,6 +6,7 @@ import {
   mergeGroupsData,
   resolveCoachAssignedGroups,
   mergeInventoryData,
+  isAthleteInMora,
   type UnifiedInventoryItem
 } from "@/lib/firebase";
 import { 
@@ -62,6 +63,8 @@ interface StudentAttendance {
   name: string;
   group: string;
   status: "present" | "absent" | "excused" | "none";
+  isBlocked?: boolean;
+  isInMora?: boolean;
   isCourtesy?: boolean;
   courtesyId?: string;
   courtesyNivel?: string;
@@ -126,6 +129,7 @@ export default function Attendance() {
   const [fsGroups, setFsGroups] = useState<any[]>([]);
   const [fsCoaches, setFsCoaches] = useState<any[]>([]);
   const [fsAthletes, setFsAthletes] = useState<any[]>([]);
+  const [athletesSyncTick, setAthletesSyncTick] = useState<number>(0);
   const [courtesyRecords, setCourtesyRecords] = useState<any[]>([]);
   const [courtesyCompletedCount, setCourtesyCompletedCount] = useState<number>(0);
   const [hasInitializedCoachGroup, setHasInitializedCoachGroup] = useState<boolean>(!!initialQueryGroup);
@@ -387,8 +391,11 @@ export default function Attendance() {
       bcCortesia.onmessage = () => syncCortesias();
     } catch {}
 
+    const onLocalAthletes = () => setAthletesSyncTick((t) => t + 1);
+    window.addEventListener("soul-athletes-updated", onLocalAthletes);
     window.addEventListener("soul-cortesias-updated", syncCortesias);
     window.addEventListener("storage", syncCortesias);
+    window.addEventListener("storage", onLocalAthletes);
 
     return () => {
       unsubGroups();
@@ -398,15 +405,17 @@ export default function Attendance() {
       unsubCortesias();
       if (bcCortesia) bcCortesia.close();
       window.removeEventListener("soul-inventory-updated", onLocalInv);
+      window.removeEventListener("soul-athletes-updated", onLocalAthletes);
       window.removeEventListener("soul-cortesias-updated", syncCortesias);
       window.removeEventListener("storage", onLocalInv);
       window.removeEventListener("storage", syncCortesias);
+      window.removeEventListener("storage", onLocalAthletes);
     };
   }, []);
 
   // Unificar entrenadores, deportistas y grupos
   const allCoaches = useMemo(() => mergeCoachesData(fsCoaches), [fsCoaches]);
-  const allAthletes = useMemo(() => mergeAthletesData(fsAthletes), [fsAthletes]);
+  const allAthletes = useMemo(() => mergeAthletesData(fsAthletes), [fsAthletes, athletesSyncTick]);
   const allGroups = useMemo(
     () => mergeGroupsData(fsGroups, allCoaches, allAthletes),
     [fsGroups, allCoaches, allAthletes]
@@ -454,12 +463,25 @@ export default function Attendance() {
 
       const groupAthletes: StudentAttendance[] = allAthletes
         .filter((a) => (a.group || "").trim().toLowerCase() === normalizedSelectedGroup)
-        .map((a) => ({
-          id: a.id,
-          name: a.name,
-          group: a.group || selectedGroup,
-          status: "none" as const
-        }));
+        .map((a) => {
+          const inMora = isAthleteInMora(a);
+          const isInactive = String(a.status || "").trim().toLowerCase() === "inactivo";
+          const isBlocked = inMora || isInactive;
+          return {
+            id: a.id,
+            name: a.name,
+            group: a.group || selectedGroup,
+            status: "none" as const,
+            isBlocked,
+            isInMora: inMora
+          };
+        })
+        .sort((a, b) => {
+          if (Boolean(a.isBlocked) !== Boolean(b.isBlocked)) {
+            return a.isBlocked ? 1 : -1;
+          }
+          return a.name.localeCompare(b.name);
+        });
 
       // Incluir invitados de Clase de Cortesía asignados a este grupo
       const assignedCourtesyStudents: StudentAttendance[] = courtesyRecords
@@ -526,7 +548,7 @@ export default function Attendance() {
         setStudents(
           combinedRoster.map((s) => ({
             ...s,
-            status: recordsMap![s.id] || s.status || "none"
+            status: s.isBlocked ? "none" : recordsMap![s.id] || s.status || "none"
           }))
         );
       } else {
@@ -610,11 +632,14 @@ export default function Attendance() {
     return () => unsubscribe();
   }, [saveSuccess]);
 
-  // Cambiar estado individual de un alumno
+  // Cambiar estado individual de un alumno (bloqueado si está Inactivo / En mora en cualquier grupo)
   const setStatus = (id: string, status: "present" | "absent" | "excused") => {
     setStudents((prev) =>
       prev.map((student) => {
         if (student.id === id) {
+          if (student.isBlocked) {
+            return { ...student, status: "none" };
+          }
           const nextStatus = student.status === status ? "none" : status;
           return { ...student, status: nextStatus };
         }
@@ -624,9 +649,11 @@ export default function Attendance() {
     setSaveSuccess(false);
   };
 
-  // Marcar todos como presentes
+  // Marcar todos los estudiantes HABILITADOS como presentes (excluye bloqueados por mora / inactivos)
   const handleMarkAllPresent = () => {
-    setStudents((prev) => prev.map((s) => ({ ...s, status: "present" })));
+    setStudents((prev) =>
+      prev.map((s) => (s.isBlocked ? { ...s, status: "none" } : { ...s, status: "present" }))
+    );
     setSaveSuccess(false);
   };
 
@@ -634,9 +661,10 @@ export default function Attendance() {
   const handleSaveAttendance = async () => {
     try {
       setSaving(true);
-      const totalPresentes = students.filter((s) => s.status === "present").length;
-      const totalAusentes = students.filter((s) => s.status === "absent").length;
-      const totalJustificados = students.filter((s) => s.status === "excused").length;
+      const eligibleStudents = students.filter((s) => !s.isBlocked);
+      const totalPresentes = eligibleStudents.filter((s) => s.status === "present").length;
+      const totalAusentes = eligibleStudents.filter((s) => s.status === "absent").length;
+      const totalJustificados = eligibleStudents.filter((s) => s.status === "excused").length;
 
       // Capturar fecha y hora exactas del dispositivo en el momento de guardar
       const exactDeviceNow = new Date();
@@ -650,7 +678,7 @@ export default function Attendance() {
       const attendancePayload = {
         date: lockedDate,
         group: selectedGroup,
-        records: students.map((s) => ({
+        records: eligibleStudents.map((s) => ({
           id: s.id,
           name: s.name,
           status: s.status,
@@ -877,9 +905,10 @@ export default function Attendance() {
     }
   };
 
-  const presentCount = students.filter((s) => s.status === "present").length;
-  const absentCount = students.filter((s) => s.status === "absent").length;
-  const excusedCount = students.filter((s) => s.status === "excused").length;
+  const presentCount = students.filter((s) => !s.isBlocked && s.status === "present").length;
+  const absentCount = students.filter((s) => !s.isBlocked && s.status === "absent").length;
+  const excusedCount = students.filter((s) => !s.isBlocked && s.status === "excused").length;
+  const blockedCount = students.filter((s) => s.isBlocked).length;
 
   // Filtrado de coach_sessions para la pestaña de "Mis Horas & Clases Dictadas"
   const visibleCoachSessions = coachSessions.filter((s) => {
@@ -1545,8 +1574,8 @@ export default function Attendance() {
 
               {/* LISTA DE DEPORTISTAS: 100% protagonista */}
               <div className="agy-card overflow-hidden">
-                <div className="px-4 sm:px-6 py-3 border-b border-slate-200/70 dark:border-zinc-800/80 flex items-center justify-between">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tabular-nums">
+                <div className="px-4 sm:px-6 py-3 border-b border-slate-200/70 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2 tabular-nums">
                     <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span>Deportistas ({students.length})</span>
                     {students.some((s) => s.isCourtesy) && (
@@ -1554,11 +1583,28 @@ export default function Attendance() {
                         {students.filter((s) => s.isCourtesy).length} cortesía
                       </span>
                     )}
+                    {blockedCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">
+                        <Lock className="w-2.5 h-2.5 shrink-0" />
+                        {blockedCount} {blockedCount === 1 ? "inactivo bloqueado" : "inactivos bloqueados"}
+                      </span>
+                    )}
                   </h3>
                   <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                     {formatDisplayDate(selectedDate)}
                   </span>
                 </div>
+
+                {blockedCount > 0 && (
+                  <div className="px-4 sm:px-6 py-2.5 bg-rose-50/80 dark:bg-rose-950/25 border-b border-rose-200/70 dark:border-rose-500/20 flex items-center gap-2 text-xs text-rose-800 dark:text-rose-200">
+                    <Lock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <span>
+                      {isCoach
+                        ? "Los estudiantes marcados como Inactivos no pueden pasar lista en ningún grupo. Indícales comunicarse con administración."
+                        : "Los estudiantes en mora quedan Inactivos automáticamente y bloqueados para pasar lista en todos los grupos hasta quedar Al día."}
+                    </span>
+                  </div>
+                )}
 
                 {loadingTake ? (
                   <div className="p-10 text-center text-slate-500 dark:text-zinc-400 text-sm">
@@ -1575,23 +1621,54 @@ export default function Attendance() {
                     {students.map((student) => (
                       <div
                         key={student.id}
+                        data-blocked={student.isBlocked ? "true" : "false"}
                         className={`p-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                          student.isCourtesy
+                          student.isBlocked
+                            ? "bg-rose-50/45 dark:bg-rose-950/15 opacity-85"
+                            : student.isCourtesy
                             ? "bg-amber-50/40 dark:bg-amber-500/5 hover:bg-amber-50/70 dark:hover:bg-amber-500/10"
                             : "hover:bg-slate-50/80 dark:hover:bg-zinc-800/30"
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <Avatar className={`h-10 w-10 border shrink-0 ${student.isCourtesy ? "border-amber-400 dark:border-amber-500/60" : "border-slate-200 dark:border-zinc-700"}`}>
-                            <AvatarFallback className={student.isCourtesy ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-xs" : "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold text-xs"}>
+                          <Avatar
+                            className={`h-10 w-10 border shrink-0 ${
+                              student.isBlocked
+                                ? "border-rose-300 dark:border-rose-500/40"
+                                : student.isCourtesy
+                                ? "border-amber-400 dark:border-amber-500/60"
+                                : "border-slate-200 dark:border-zinc-700"
+                            }`}
+                          >
+                            <AvatarFallback
+                              className={
+                                student.isBlocked
+                                  ? "bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-xs"
+                                  : student.isCourtesy
+                                  ? "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-xs"
+                                  : "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold text-xs"
+                              }
+                            >
                               {student.name.split(" ").map((n) => n[0]).join("").slice(0, 3)}
                             </AvatarFallback>
                           </Avatar>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-bold text-slate-900 dark:text-zinc-100 text-sm sm:text-base truncate">
+                              <p
+                                className={`font-bold text-sm sm:text-base truncate ${
+                                  student.isBlocked
+                                    ? "text-slate-500 dark:text-zinc-400 line-through decoration-rose-400/70"
+                                    : "text-slate-900 dark:text-zinc-100"
+                                }`}
+                              >
                                 {student.name}
                               </p>
+                              {student.isBlocked && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40 shrink-0">
+                                  <Lock className="w-2.5 h-2.5 shrink-0" />
+                                  {!isCoach && student.isInMora ? "Inactivo • En mora" : "Inactivo"}
+                                </span>
+                              )}
                               {student.isCourtesy && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 shrink-0">
                                   Clase de Cortesía{student.courtesyNivel ? ` • ${student.courtesyNivel}` : ""}
@@ -1599,62 +1676,84 @@ export default function Attendance() {
                               )}
                             </div>
                             <p className="text-xs mt-0.5">
-                              {student.status === "present" && (
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Presente en cancha</span>
-                              )}
-                              {student.status === "absent" && (
-                                <span className="text-rose-600 dark:text-rose-400 font-semibold">✕ Ausente</span>
-                              )}
-                              {student.status === "excused" && (
-                                <span className="text-amber-600 dark:text-amber-400 font-semibold">⏱ Permiso / Justificado</span>
-                              )}
-                              {student.status === "none" && (
-                                <span className="text-slate-400 dark:text-zinc-500">Pendiente por marcar</span>
+                              {student.isBlocked ? (
+                                <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                                  {!isCoach && student.isInMora
+                                    ? "Bloqueado por mora — No puede pasar lista en ningún grupo"
+                                    : "Inactivo — No habilitado para pasar lista"}
+                                </span>
+                              ) : (
+                                <>
+                                  {student.status === "present" && (
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Presente en cancha</span>
+                                  )}
+                                  {student.status === "absent" && (
+                                    <span className="text-rose-600 dark:text-rose-400 font-semibold">✕ Ausente</span>
+                                  )}
+                                  {student.status === "excused" && (
+                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">⏱ Permiso / Justificado</span>
+                                  )}
+                                  {student.status === "none" && (
+                                    <span className="text-slate-400 dark:text-zinc-500">Pendiente por marcar</span>
+                                  )}
+                                </>
                               )}
                             </p>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setStatus(student.id, "present")}
-                            className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                              student.status === "present"
-                                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                                : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
-                            }`}
-                          >
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                            <span>Presente</span>
-                          </button>
+                        {student.isBlocked ? (
+                          <div className="flex items-center justify-center sm:justify-end w-full sm:w-auto shrink-0">
+                            <span
+                              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-rose-300/80 dark:border-rose-500/35 bg-rose-100/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold w-full sm:w-auto cursor-not-allowed select-none"
+                              title="Estudiante inactivo: no habilitado para registrar asistencia en ningún grupo"
+                            >
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
+                              <span>Bloqueado para lista</span>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setStatus(student.id, "present")}
+                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                                student.status === "present"
+                                  ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                              <span>Presente</span>
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setStatus(student.id, "absent")}
-                            className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                              student.status === "absent"
-                                ? "bg-rose-600 text-white border-rose-600 shadow-sm"
-                                : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400"
-                            }`}
-                          >
-                            <X className="h-3.5 w-3.5 shrink-0" />
-                            <span>Ausente</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setStatus(student.id, "absent")}
+                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                                student.status === "absent"
+                                  ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400"
+                              }`}
+                            >
+                              <X className="h-3.5 w-3.5 shrink-0" />
+                              <span>Ausente</span>
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setStatus(student.id, "excused")}
-                            className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                              student.status === "excused"
-                                ? "bg-amber-500 text-white border-amber-500 shadow-sm"
-                                : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400"
-                            }`}
-                          >
-                            <Clock className="h-3.5 w-3.5 shrink-0" />
-                            <span>Permiso</span>
-                          </button>
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => setStatus(student.id, "excused")}
+                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                                student.status === "excused"
+                                  ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400"
+                              }`}
+                            >
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <span>Permiso</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

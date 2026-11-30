@@ -303,6 +303,7 @@ export default function PaymentNotifications() {
           {
             financialStatus: "Al día",
             estado_pago: "al_dia",
+            status: "Activo",
             valorPendiente: 0,
             lastPaymentDate: notif.date,
             lastPaymentReference: notif.txCode

@@ -6,7 +6,8 @@ import {
   deleteAthleteFromDatabase,
   importAthletesBatchToDatabase,
   isDemoAthletesSuppressed,
-  setDemoAthletesSuppressed
+  setDemoAthletesSuppressed,
+  isAthleteInMora
 } from "@/lib/firebase";
 import { 
   collection, 
@@ -364,6 +365,18 @@ export default function Athletes() {
     const cleanDoc = formData.documento.trim();
     const syncedEstadoPago: PaymentStatus =
       formData.financialStatus === "Al día" ? "al_dia" : "en_mora";
+    const resolvedEstadoPagoRaw =
+      formData.financialStatus === "Al día"
+        ? "al_dia"
+        : formData.financialStatus === "Pago parcial"
+        ? "pago_parcial"
+        : "en_mora";
+    const resolvedClubStatus: "Activo" | "Inactivo" =
+      formData.financialStatus === "En mora"
+        ? "Inactivo"
+        : formData.financialStatus === "Al día" && editingAthlete && isAthleteInMora(editingAthlete)
+        ? "Activo"
+        : formData.status;
 
     const parsedHeight = formData.alturaCm.trim() ? Number(formData.alturaCm) : null;
     const parsedWeight = formData.pesoKg.trim() ? Number(formData.pesoKg) : null;
@@ -387,8 +400,8 @@ export default function Athletes() {
       phone: cleanPhone,
       telefono: cleanPhone,
       email: formData.email.trim(),
-      status: formData.status,
-      estado_pago: syncedEstadoPago,
+      status: resolvedClubStatus,
+      estado_pago: resolvedEstadoPagoRaw,
       financialStatus: formData.financialStatus,
       fechaVencimiento: formData.fechaVencimiento.trim() || null,
       valorPendiente: formData.valorPendiente.trim()
@@ -428,10 +441,19 @@ export default function Athletes() {
     setSubmitting(false);
   };
 
-  // Alternar Estado Activo / Inactivo
+  // Alternar Estado Activo / Inactivo (bloquea activar si el estudiante sigue En mora)
   const handleToggleStatus = async (athlete: Athlete) => {
     const newStatus: "Activo" | "Inactivo" = athlete.status === "Activo" ? "Inactivo" : "Activo";
     const currentPayment = getAthletePaymentStatus(athlete);
+
+    if (newStatus === "Activo" && isAthleteInMora(athlete)) {
+      showToast(
+        athlete.name,
+        "en_mora",
+        `No se puede activar a ${athlete.name} mientras esté En mora. Registra su pago (Al día) primero.`
+      );
+      return;
+    }
 
     await saveAthleteToDatabase(
       {
@@ -454,11 +476,12 @@ export default function Athletes() {
     );
   };
 
-  // Alternar Estado de Pago Manual (Al día <-> En mora)
+  // Alternar Estado de Pago Manual (Al día <-> En mora) sincronizando Activo / Inactivo automáticamente
   const handleTogglePaymentStatus = async (athlete: Athlete) => {
     const currentStatus = getAthletePaymentStatus(athlete);
     const nextStatus: PaymentStatus = currentStatus === "al_dia" ? "en_mora" : "al_dia";
     const nextFinStatus = nextStatus === "al_dia" ? "Al día" : "En mora";
+    const nextClubStatus: "Activo" | "Inactivo" = nextStatus === "en_mora" ? "Inactivo" : "Activo";
 
     try {
       setUpdatingPaymentId(athlete.id);
@@ -468,7 +491,9 @@ export default function Athletes() {
           documento: getAthleteDocumento(athlete),
           phone: getAthletePhone(athlete),
           estado_pago: nextStatus,
-          financialStatus: nextFinStatus
+          financialStatus: nextFinStatus,
+          status: nextClubStatus,
+          ...(nextStatus === "al_dia" ? { valorPendiente: 0 } : {})
         },
         {
           id: athlete.id,
@@ -477,7 +502,13 @@ export default function Athletes() {
         }
       );
 
-      showToast(athlete.name, nextStatus);
+      showToast(
+        athlete.name,
+        nextStatus,
+        nextStatus === "en_mora"
+          ? `${athlete.name} pasó a En mora e Inactivo (bloqueado para pasar lista en todos los grupos).`
+          : `${athlete.name} quedó Al día y Activo nuevamente para asistir a clase.`
+      );
     } finally {
       setUpdatingPaymentId(null);
     }
@@ -1170,13 +1201,19 @@ export default function Athletes() {
                 <div className="col-span-2 sm:col-span-1">
                   <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Estado en Club</label>
                   <select 
-                    value={formData.status}
+                    value={formData.financialStatus === "En mora" ? "Inactivo" : formData.status}
+                    disabled={formData.financialStatus === "En mora"}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     <option value="Activo">Activo</option>
                     <option value="Inactivo">Inactivo</option>
                   </select>
+                  {formData.financialStatus === "En mora" && (
+                    <span className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 block">
+                      En mora → Inactivo automático
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1247,7 +1284,8 @@ export default function Athletes() {
                         setFormData({
                           ...formData,
                           financialStatus: val,
-                          estado_pago: val === "Al día" ? "al_dia" : "en_mora"
+                          estado_pago: val === "Al día" ? "al_dia" : "en_mora",
+                          status: val === "En mora" ? "Inactivo" : val === "Al día" ? "Activo" : formData.status
                         });
                       }}
                       className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
