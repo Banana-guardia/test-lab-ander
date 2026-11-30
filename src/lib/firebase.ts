@@ -833,13 +833,34 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const ATHLETES_SUPPRESS_DEMO_KEY = "soul_athletes_replace_demo";
+
+export function isDemoAthletesSuppressed(): boolean {
+  try {
+    return localStorage.getItem(ATHLETES_SUPPRESS_DEMO_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setDemoAthletesSuppressed(suppressed: boolean): void {
+  try {
+    if (suppressed) {
+      localStorage.setItem(ATHLETES_SUPPRESS_DEMO_KEY, "true");
+    } else {
+      localStorage.removeItem(ATHLETES_SUPPRESS_DEMO_KEY);
+    }
+  } catch {}
+}
+
 /**
  * Unifica deportistas desde Firestore + localStorage (`soul_local_athletes`) + `initialAthletes`
- * respetando todas las ediciones y eliminaciones hechas en el panel administrativo.
+ * respetando todas las ediciones, eliminaciones y reemplazos globales por CSV hechos en el panel administrativo.
  */
 export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete[] {
   let localAthletes: any[] = [];
   let deletedEntries: Array<{ id?: string; documento?: string; name?: string }> = [];
+  const suppressDemoSeeds = isDemoAthletesSuppressed();
   try {
     localAthletes = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
   } catch {}
@@ -910,10 +931,12 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
     });
   };
 
-  // 1. Base semilla (18 deportistas iniciales)
-  initialAthletes.forEach((ia: any, idx) => {
-    list.push(normalizeAthlete(ia, ia.id || `demo-${idx}`));
-  });
+  // 1. Base semilla (19 deportistas iniciales) — se omite si el admin reemplazó la base por su CSV real
+  if (!suppressDemoSeeds) {
+    initialAthletes.forEach((ia: any, idx) => {
+      list.push(normalizeAthlete(ia, ia.id || `demo-${idx}`));
+    });
+  }
 
   // 2. Datos en vivo de Firestore
   firestoreAthletes.forEach((fa: any, idx) => {
@@ -1113,6 +1136,195 @@ export async function deleteAthleteFromDatabase(target: {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("soul-athletes-updated"));
   }
+}
+
+export interface BatchImportAthletesSummary {
+  totalProcessed: number;
+  addedCount: number;
+  updatedCount: number;
+  syncedFirestoreCount: number;
+  mode: "merge" | "replace";
+}
+
+function buildDeterministicAthleteDocId(rec: Record<string, any>, index: number): string {
+  const cleanDoc = String(rec.documento || "").replace(/[^\w]/g, "").trim();
+  if (cleanDoc.length >= 4) {
+    return `ath_${cleanDoc}`;
+  }
+  const slug = String(rec.name || rec.nombres || `deportista_${index}`)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 42);
+  return `ath_csv_${slug || index}`;
+}
+
+/**
+ * Importación masiva global de deportistas desde CSV.
+ * - mode === "replace": sustituye los deportistas de prueba dejando únicamente los del CSV.
+ * - mode === "merge": combina sin duplicados (actualiza coincidencias por documento o nombre y agrega los nuevos).
+ */
+export async function importAthletesBatchToDatabase(
+  records: Array<Record<string, any>>,
+  mode: "merge" | "replace",
+  existingAthletes: Array<Record<string, any>> = []
+): Promise<BatchImportAthletesSummary> {
+  const { setDoc, deleteDoc, serverTimestamp } = await import("firebase/firestore");
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let syncedFirestoreCount = 0;
+
+  const existingByDoc = new Map<string, any>();
+  const existingByName = new Map<string, any>();
+  existingAthletes.forEach((ex) => {
+    const d = String(ex.documento || "").replace(/[\s.,-]/g, "").trim();
+    const n = String(ex.name || ex.nombres || "").trim().toLowerCase();
+    if (d) existingByDoc.set(d, ex);
+    if (n) existingByName.set(n, ex);
+  });
+
+  const preparedRecords: UnifiedAthlete[] = records.map((raw, idx) => {
+    const cleanDoc = String(raw.documento || "").replace(/[\s.,-]/g, "").trim();
+    const cleanName = String(raw.name || raw.nombres || "").trim();
+    const matchedExisting =
+      mode === "merge"
+        ? (cleanDoc ? existingByDoc.get(cleanDoc) : null) || existingByName.get(cleanName.toLowerCase()) || null
+        : null;
+
+    if (matchedExisting) {
+      updatedCount += 1;
+    } else {
+      addedCount += 1;
+    }
+
+    const existingId = matchedExisting?.id ? String(matchedExisting.id) : "";
+    const isDemoOrTempId =
+      !existingId ||
+      existingId.startsWith("demo-") ||
+      existingId.startsWith("init-ath-") ||
+      existingId.startsWith("seed-");
+
+    const finalId = !isDemoOrTempId ? existingId : buildDeterministicAthleteDocId(raw, idx);
+
+    return {
+      ...(matchedExisting || {}),
+      ...raw,
+      id: finalId,
+      name: cleanName,
+      nombres: cleanName,
+      documento: cleanDoc,
+      phone: String(raw.phone || raw.telefono || "").trim(),
+      telefono: String(raw.phone || raw.telefono || "").trim(),
+      archivos: matchedExisting?.archivos || raw.archivos || null,
+      originalId: matchedExisting?.id || finalId,
+      originalDocumento: matchedExisting?.documento || cleanDoc,
+      originalName: matchedExisting?.name || cleanName
+    } as UnifiedAthlete;
+  });
+
+  // 1. Actualizar almacenamiento local inmediatamente (sincronización global instantánea en todos los módulos)
+  try {
+    if (mode === "replace") {
+      setDemoAthletesSuppressed(true);
+      localStorage.setItem("soul_deleted_athletes", "[]");
+      localStorage.setItem("soul_local_athletes", JSON.stringify(preparedRecords));
+    } else {
+      const stored: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
+      const nextStored = Array.isArray(stored) ? [...stored] : [];
+
+      preparedRecords.forEach((rec) => {
+        const recDoc = String(rec.documento || "").trim();
+        const recName = String(rec.name || "").trim().toLowerCase();
+        const idx = nextStored.findIndex((item) => {
+          const iDoc = String(item.documento || "").trim();
+          const iName = String(item.name || item.nombres || "").trim().toLowerCase();
+          if (item.id && item.id === rec.id) return true;
+          if (recDoc && iDoc && iDoc === recDoc) return true;
+          if (recName && iName && iName === recName) return true;
+          return false;
+        });
+        if (idx >= 0) {
+          nextStored[idx] = { ...nextStored[idx], ...rec };
+        } else {
+          nextStored.push(rec);
+        }
+      });
+
+      localStorage.setItem("soul_local_athletes", JSON.stringify(nextStored));
+
+      // Quitar de eliminados cualquier deportista que venga de nuevo en el CSV
+      const deleted: any[] = JSON.parse(localStorage.getItem("soul_deleted_athletes") || "[]");
+      if (Array.isArray(deleted) && deleted.length > 0) {
+        const importedDocs = new Set(preparedRecords.map((r) => String(r.documento || "").trim()).filter(Boolean));
+        const importedNames = new Set(preparedRecords.map((r) => String(r.name || "").trim().toLowerCase()));
+        const cleanDeleted = deleted.filter(
+          (d) =>
+            !importedDocs.has(String(d.documento || "").trim()) &&
+            !importedNames.has(String(d.name || "").trim().toLowerCase())
+        );
+        localStorage.setItem("soul_deleted_athletes", JSON.stringify(cleanDeleted));
+      }
+    }
+  } catch {}
+
+  // 2. Sincronizar con Firestore (en bloques controlados y sin bloquear si las reglas restringen escritura)
+  const newIds = new Set(preparedRecords.map((r) => r.id));
+
+  if (mode === "replace") {
+    try {
+      const existingSnap = await withFirestoreTimeout(getDocs(collection(db, "athletes")), 4500);
+      const staleDocs = existingSnap.docs.filter((d) => !newIds.has(d.id));
+      await Promise.allSettled(staleDocs.map((d) => deleteDoc(doc(db, "athletes", d.id))));
+    } catch {
+      // Firestore sin permisos o sin conexión
+    }
+  }
+
+  const CHUNK_SIZE = 15;
+  for (let i = 0; i < preparedRecords.length; i += CHUNK_SIZE) {
+    const chunk = preparedRecords.slice(i, i + CHUNK_SIZE);
+    const results = await Promise.allSettled(
+      chunk.map((rec) => {
+        const cleanFirestorePayload: Record<string, any> = { ...rec };
+        delete cleanFirestorePayload.createdAt;
+        delete cleanFirestorePayload.updatedAt;
+        delete cleanFirestorePayload.originalId;
+        delete cleanFirestorePayload.originalDocumento;
+        delete cleanFirestorePayload.originalName;
+        return withFirestoreTimeout(
+          setDoc(
+            doc(db, "athletes", rec.id),
+            {
+              ...cleanFirestorePayload,
+              updatedAt: serverTimestamp()
+            },
+            { merge: true }
+          ),
+          4500
+        );
+      })
+    );
+    syncedFirestoreCount += results.filter((r) => r.status === "fulfilled").length;
+    // Si el primer lote falló completo por permisos de Firestore, no retrasar los demás lotes
+    if (i === 0 && syncedFirestoreCount === 0) {
+      break;
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("soul-athletes-updated"));
+  }
+
+  return {
+    totalProcessed: preparedRecords.length,
+    addedCount,
+    updatedCount,
+    syncedFirestoreCount,
+    mode
+  };
 }
 
 /**

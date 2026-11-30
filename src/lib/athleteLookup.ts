@@ -1,4 +1,4 @@
-import { db } from "@/lib/firebase";
+import { db, isDemoAthletesSuppressed } from "@/lib/firebase";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { PAYMENT_PLANS, getPlanDetails, type PaymentPlanInfo } from "@/lib/plans";
 import { initialAthletes } from "@/lib/seedData";
@@ -248,7 +248,9 @@ export async function lookupPublicAthleteByDocument(
 
   const fallbackPool = [
     ...localAthletes,
-    ...initialAthletes.map((a, idx) => ({ id: a.id || `seed-${idx}-${a.documento}`, ...a }))
+    ...(isDemoAthletesSuppressed()
+      ? []
+      : initialAthletes.map((a, idx) => ({ id: a.id || `seed-${idx}-${a.documento}`, ...a })))
   ];
 
   for (const raw of fallbackPool) {

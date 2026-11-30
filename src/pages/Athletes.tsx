@@ -3,7 +3,10 @@ import {
   db,
   mergeAthletesData,
   saveAthleteToDatabase,
-  deleteAthleteFromDatabase
+  deleteAthleteFromDatabase,
+  importAthletesBatchToDatabase,
+  isDemoAthletesSuppressed,
+  setDemoAthletesSuppressed
 } from "@/lib/firebase";
 import { 
   collection, 
@@ -31,10 +34,19 @@ import {
   Eye,
   FileText,
   HeartPulse,
-  Activity
+  Activity,
+  Upload,
+  Download,
+  FileSpreadsheet
 } from "lucide-react";
 import { seedInitialDataIfEmpty, seedAdditionalAthletes } from "@/lib/seedData";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
+import {
+  parseAthletesCsv,
+  exportAthletesToCsvFile,
+  downloadAthletesCsvTemplate,
+  type CsvParseResult
+} from "@/lib/athletesCsv";
 
 export type PaymentStatus = "al_dia" | "en_mora";
 
@@ -137,6 +149,14 @@ export default function Athletes() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Estado para Modal de Importación Masiva CSV (solo deportistas)
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+  const [csvFileName, setCsvFileName] = useState("");
+  const [csvParseResult, setCsvParseResult] = useState<CsvParseResult | null>(null);
+  const [csvImportMode, setCsvImportMode] = useState<"merge" | "replace">("merge");
+  const [isImportingCsv, setIsImportingCsv] = useState(false);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
+
   // Estado para actualización en curso de pago
   const [updatingPaymentId, setUpdatingPaymentId] = useState<string | null>(null);
 
@@ -213,7 +233,7 @@ export default function Athletes() {
     const unsubscribeAthletes = onSnapshot(
       collection(db, "athletes"),
       (snapshot) => {
-        if (snapshot.size < 15) {
+        if (snapshot.size < 15 && !isDemoAthletesSuppressed()) {
           seedAdditionalAthletes().catch(() => {});
         }
 
@@ -481,9 +501,77 @@ export default function Athletes() {
   };
 
   const handleSeed = async () => {
+    setDemoAthletesSuppressed(false);
     setLoading(true);
     await seedInitialDataIfEmpty(true);
     setLoading(false);
+  };
+
+  const handleOpenCsvModal = () => {
+    setCsvFileName("");
+    setCsvParseResult(null);
+    setCsvImportMode("merge");
+    setIsCsvModalOpen(true);
+  };
+
+  const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvFileName(file.name);
+    try {
+      const text = await file.text();
+      const parsed = parseAthletesCsv(text);
+      setCsvParseResult(parsed);
+    } catch {
+      setCsvParseResult({
+        records: [],
+        delimiter: ",",
+        detectedHeaders: [],
+        ignoredHeaders: [],
+        warnings: ["No se pudo leer el archivo seleccionado. Verifica que sea un archivo .csv válido."],
+        totalRowsRead: 0
+      });
+    }
+    if (csvInputRef.current) {
+      csvInputRef.current.value = "";
+    }
+  };
+
+  const handleConfirmCsvImport = async () => {
+    if (!csvParseResult || csvParseResult.records.length === 0) return;
+    try {
+      setIsImportingCsv(true);
+      const summary = await importAthletesBatchToDatabase(
+        csvParseResult.records,
+        csvImportMode,
+        athletes
+      );
+      setIsCsvModalOpen(false);
+      setCsvParseResult(null);
+      setCsvFileName("");
+      const actionDesc =
+        summary.mode === "replace"
+          ? `Base global reemplazada con ${summary.totalProcessed} deportista(s) del CSV.`
+          : `CSV importado: ${summary.addedCount} nuevo(s), ${summary.updatedCount} actualizado(s) (${summary.totalProcessed} en total).`;
+      showToast("Importación CSV", "al_dia", actionDesc);
+    } catch (err: any) {
+      alert(err?.message || "No se pudo completar la importación del CSV.");
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
+
+  const handleExportAthletesCsv = () => {
+    if (athletes.length === 0) {
+      showToast("Exportación CSV", "en_mora", "No hay deportistas registrados para exportar.");
+      return;
+    }
+    exportAthletesToCsvFile(athletes);
+    showToast(
+      "Exportación CSV",
+      "al_dia",
+      `Se descargó el CSV global con ${athletes.length} deportista(s) y su información completa.`
+    );
   };
 
   const filteredAthletes = athletes.filter((a) => {
@@ -516,19 +604,27 @@ export default function Athletes() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <Button
+            type="button"
             variant="outline"
-            onClick={async () => {
-              setLoading(true);
-              await seedAdditionalAthletes();
-              setLoading(false);
-            }}
-            className="text-xs tabular-nums"
-            title="Sincronizar plantilla completa de deportistas en Firestore"
+            onClick={handleExportAthletesCsv}
+            className="text-xs font-semibold flex-1 sm:flex-none"
+            title="Descargar archivo CSV global con todos los deportistas y su información"
           >
-            <Database className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-400" />
-            Cargar Plantilla Completa ({athletes.length < 17 ? `+${17 - athletes.length}` : "✓"})
+            <Download className="w-4 h-4 mr-1.5 text-emerald-600 dark:text-emerald-400" />
+            Exportar CSV
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleOpenCsvModal}
+            className="text-xs font-semibold flex-1 sm:flex-none border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+            title="Cargar lista global de deportistas desde un archivo CSV o descargar plantilla"
+          >
+            <Upload className="w-4 h-4 mr-1.5" />
+            Importar CSV
           </Button>
 
           <Button 
@@ -1500,6 +1596,288 @@ export default function Athletes() {
               <Button type="button" onClick={() => setSelectedAthleteFicha(null)}>
                 Cerrar Ficha
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Importación Global CSV (Solo Deportistas) */}
+      {isCsvModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+                    Cargar Información Global de Deportistas (CSV)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Importa exclusivamente deportistas y sus datos propios (documento, biometría, grupo, plan, pago, contacto, acudiente, EPS y ubicación). Compatible con Excel (coma o punto y coma).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCsvModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Paso 1: Plantilla y Selector de Archivo */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-950/60 border border-slate-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                    1. Descarga la plantilla oficial (opcional)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    Incluye las 28 columnas exclusivas de deportistas listas para abrir y llenar en Excel o Google Sheets.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={downloadAthletesCsvTemplate}
+                    className="text-xs font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1.5 text-emerald-600 dark:text-emerald-400" />
+                    Descargar plantilla CSV
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleExportAthletesCsv}
+                    className="text-xs"
+                  >
+                    Exportar actuales ({athletes.length})
+                  </Button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border-2 border-dashed border-indigo-300 dark:border-indigo-500/40 flex flex-col justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                    2. Selecciona tu archivo .CSV de deportistas
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    {csvFileName ? (
+                      <>
+                        Archivo cargado: <strong className="text-indigo-700 dark:text-indigo-300">{csvFileName}</strong>
+                      </>
+                    ) : (
+                      "Acepta archivos .csv guardados desde Excel o Google Sheets (con , o ;)."
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <input
+                    ref={csvInputRef}
+                    type="file"
+                    accept=".csv,text/csv,application/vnd.ms-excel"
+                    onChange={handleCsvFileSelected}
+                    className="hidden"
+                    id="athletes-csv-file-input"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => csvInputRef.current?.click()}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    <Upload className="w-3.5 h-3.5 mr-1.5" />
+                    {csvFileName ? "Elegir otro archivo CSV" : "Seleccionar archivo CSV"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Paso 2: Modo de Importación */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                3. ¿Cómo deseas aplicar esta carga en el sistema?
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCsvImportMode("merge")}
+                  className={`p-3.5 rounded-xl border text-left transition-all ${
+                    csvImportMode === "merge"
+                      ? "bg-indigo-50/80 dark:bg-indigo-500/15 border-indigo-500 ring-1 ring-indigo-500"
+                      : "bg-slate-50/60 dark:bg-zinc-950/60 border-slate-200 dark:border-zinc-800 hover:border-indigo-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                      Combinar sin duplicados
+                    </span>
+                    {csvImportMode === "merge" && <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-1">
+                    Conserva los deportistas actuales, actualiza coincidencias (por documento o nombre) y agrega los nuevos.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCsvImportMode("replace")}
+                  className={`p-3.5 rounded-xl border text-left transition-all ${
+                    csvImportMode === "replace"
+                      ? "bg-amber-50/80 dark:bg-amber-500/15 border-amber-500 ring-1 ring-amber-500"
+                      : "bg-slate-50/60 dark:bg-zinc-950/60 border-slate-200 dark:border-zinc-800 hover:border-amber-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                      Reemplazar deportistas de prueba
+                    </span>
+                    {csvImportMode === "replace" && <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-1">
+                    Oculta/elimina los deportistas de ejemplo y deja únicamente los deportistas de este archivo CSV en toda la app.
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* Paso 3: Vista Previa y Validación del CSV */}
+            {csvParseResult && (
+              <div className="space-y-3 rounded-xl border border-slate-200 dark:border-zinc-800 p-4 bg-slate-50/70 dark:bg-zinc-950/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant="outline"
+                      className={
+                        csvParseResult.records.length > 0
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                          : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30"
+                      }
+                    >
+                      {csvParseResult.records.length} deportista(s) listo(s)
+                    </Badge>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Columnas reconocidas: {csvParseResult.detectedHeaders.length} (separador:{" "}
+                      <code className="font-mono font-bold">
+                        {csvParseResult.delimiter === "\t" ? "TAB" : csvParseResult.delimiter}
+                      </code>
+                      )
+                    </span>
+                  </div>
+                </div>
+
+                {csvParseResult.warnings.length > 0 && (
+                  <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
+                    {csvParseResult.warnings.slice(0, 5).map((w, i) => (
+                      <p key={i}>• {w}</p>
+                    ))}
+                    {csvParseResult.warnings.length > 5 && (
+                      <p className="opacity-80">...y {csvParseResult.warnings.length - 5} aviso(s) más.</p>
+                    )}
+                  </div>
+                )}
+
+                {csvParseResult.ignoredHeaders.length > 0 && (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Columnas ignoradas (no corresponden a campos de deportista):{" "}
+                    <span className="font-mono">{csvParseResult.ignoredHeaders.join(", ")}</span>
+                  </p>
+                )}
+
+                {csvParseResult.records.length > 0 && (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-100 dark:bg-zinc-800/80 text-slate-600 dark:text-zinc-300">
+                        <tr>
+                          <th className="px-2.5 py-2 font-semibold">Nombre</th>
+                          <th className="px-2.5 py-2 font-semibold">Documento</th>
+                          <th className="px-2.5 py-2 font-semibold">Edad</th>
+                          <th className="px-2.5 py-2 font-semibold">Grupo</th>
+                          <th className="px-2.5 py-2 font-semibold">Plan</th>
+                          <th className="px-2.5 py-2 font-semibold">Teléfono</th>
+                          <th className="px-2.5 py-2 font-semibold">Pago</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-zinc-800">
+                        {csvParseResult.records.slice(0, 8).map((rec, i) => (
+                          <tr key={i} className="text-slate-700 dark:text-zinc-200">
+                            <td className="px-2.5 py-1.5 font-medium">{rec.name}</td>
+                            <td className="px-2.5 py-1.5 font-mono">{rec.documento || "—"}</td>
+                            <td className="px-2.5 py-1.5 tabular-nums">{rec.age}</td>
+                            <td className="px-2.5 py-1.5">{rec.group}</td>
+                            <td className="px-2.5 py-1.5">{rec.plan}</td>
+                            <td className="px-2.5 py-1.5 font-mono">{rec.phone || "—"}</td>
+                            <td className="px-2.5 py-1.5">{rec.financialStatus}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {csvParseResult.records.length > 8 && (
+                      <p className="px-3 py-1.5 text-[11px] text-slate-500 dark:text-zinc-400 border-t border-slate-200 dark:border-zinc-800">
+                        Mostrando 8 de {csvParseResult.records.length} deportistas detectados.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-zinc-800">
+              {isDemoAthletesSuppressed() ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    if (!confirm("¿Deseas volver a mostrar los deportistas de ejemplo del sistema?")) return;
+                    setDemoAthletesSuppressed(false);
+                    window.dispatchEvent(new Event("soul-athletes-updated"));
+                    setIsCsvModalOpen(false);
+                    showToast("Deportistas", "al_dia", "Deportistas de ejemplo restaurados.");
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200"
+                >
+                  <Database className="w-3.5 h-3.5 mr-1.5" />
+                  Restaurar datos de ejemplo
+                </Button>
+              ) : (
+                <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                  Respaldo seguro creado antes de importar.
+                </span>
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsCsvModalOpen(false)}
+                  disabled={isImportingCsv}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isImportingCsv || !csvParseResult || csvParseResult.records.length === 0}
+                  onClick={handleConfirmCsvImport}
+                  className={
+                    csvImportMode === "replace"
+                      ? "bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                      : "bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+                  }
+                >
+                  {isImportingCsv
+                    ? "Importando deportistas..."
+                    : csvParseResult && csvParseResult.records.length > 0
+                    ? `Importar ${csvParseResult.records.length} deportista(s)`
+                    : "Importar CSV"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
