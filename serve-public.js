@@ -150,8 +150,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Redirigir al portal oficial único en React (PortalPagosWompi)
-  res.writeHead(302, { Location: 'http://localhost:5173/pagos' });
+  // Redirigir al portal oficial único en React (PortalPagosWompi), preservando host para celulares en red local
+  const reqHost = String(req.headers.host || 'localhost').split(':')[0] || 'localhost';
+  res.writeHead(302, { Location: `http://${reqHost}:5173/pagos` });
   res.end();
 });
 

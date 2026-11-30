@@ -5,9 +5,10 @@ import {
   clearActiveSession,
   saveActiveSession,
   extractUsername,
-  formatUsernameHandle
+  formatUsernameHandle,
+  buildStaffProfileTag
 } from "@/lib/firebase";
-import { updatePassword, signOut } from "firebase/auth";
+import { updatePassword, updateProfile, signOut } from "firebase/auth";
 import { doc, setDoc, getDocs, collection, query, where, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
 import { Button } from "@/components/ui/button";
@@ -56,9 +57,20 @@ export default function ForcePasswordChangeModal() {
       const cleanEmail = (user.email || "").trim().toLowerCase();
       const cleanUsername = extractUsername(cleanEmail, user.username);
 
-      // 1. Actualizar contraseña en Firebase Auth si hay usuario activo de Firebase
+      // 1. Actualizar contraseña y estado en Firebase Auth si hay usuario activo de Firebase
       if (auth.currentUser) {
         await updatePassword(auth.currentUser, newPassword);
+        try {
+          await updateProfile(auth.currentUser, {
+            photoURL: buildStaffProfileTag({
+              role: role || "coach",
+              username: cleanUsername,
+              mustChangePassword: false
+            })
+          });
+        } catch {
+          // No bloquear si falla actualización de metadatos de perfil
+        }
       }
 
       // 2. Actualizar bandera en Firestore de forma no bloqueante (crea o actualiza)
@@ -186,11 +198,15 @@ export default function ForcePasswordChangeModal() {
                   <Input
                     id="new-pass"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Tu nueva clave segura"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     required
-                    className="pr-10"
+                    className="pr-10 h-11 sm:h-10 text-base sm:text-sm"
                   />
                   <button
                     type="button"
@@ -207,10 +223,15 @@ export default function ForcePasswordChangeModal() {
                 <Input
                   id="confirm-pass"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Repite tu nueva clave"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
+                  className="h-11 sm:h-10 text-base sm:text-sm"
                 />
               </div>
 

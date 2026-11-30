@@ -1,6 +1,23 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  initializeAuth,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
+  type Auth
+} from 'firebase/auth';
+import {
+  getFirestore,
+  initializeFirestore,
+  doc,
+  getDoc,
+  collection,
+  query,
+  where,
+  getDocs,
+  type Firestore
+} from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
 import type { UserRole } from '@/store/authStore';
 import { normalizeUserRole } from '@/lib/rbac';
@@ -14,28 +31,166 @@ export const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-// Helper para crear cuenta de entrenador sin cerrar la sesión del admin activo
-export async function createCoachAuthUser(email: string, password = "Soul2026*"): Promise<string> {
+// Inicializar Auth con persistencia compatible con móviles (iOS Safari, Android Chrome y WebViews de WhatsApp/Instagram)
+// evitando bloqueos de IndexedDB en navegadores móviles o modo privado.
+function createMobileSafeAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence]
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+// Inicializar Firestore con detección automática de long-polling para redes móviles (4G/5G/proxies)
+function createMobileSafeFirestore(): Firestore {
+  try {
+    return initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true
+    });
+  } catch {
+    return getFirestore(app);
+  }
+}
+
+export const auth = createMobileSafeAuth();
+export const db = createMobileSafeFirestore();
+
+const STAFF_PROFILE_URL_PREFIX = "https://soul-voley.internal/staff?";
+
+/**
+ * Codifica metadatos mínimos de rol de personal en `photoURL` de Firebase Auth.
+ * Permite que cuentas creadas desde PC funcionen inmediatamente en cualquier celular
+ * incluso si las reglas de Firestore restringen lecturas o escrituras.
+ */
+export function buildStaffProfileTag(params: {
+  role: Exclude<UserRole, null>;
+  username: string;
+  mustChangePassword?: boolean;
+}): string {
+  const sp = new URLSearchParams();
+  sp.set("r", params.role);
+  if (params.username) sp.set("u", normalizeUsername(params.username));
+  sp.set("mc", params.mustChangePassword ? "1" : "0");
+  return `${STAFF_PROFILE_URL_PREFIX}${sp.toString()}`;
+}
+
+export function parseStaffProfileTag(photoURL?: string | null): {
+  role: Exclude<UserRole, null>;
+  username: string;
+  mustChangePassword: boolean;
+} | null {
+  const raw = String(photoURL || "").trim();
+  if (!raw.startsWith(STAFF_PROFILE_URL_PREFIX)) return null;
+  try {
+    const sp = new URLSearchParams(raw.slice(STAFF_PROFILE_URL_PREFIX.length));
+    const roleRaw = (sp.get("r") || "").trim().toLowerCase();
+    if (!roleRaw || !VALID_STAFF_ROLES.has(roleRaw as Exclude<UserRole, null>)) {
+      return null;
+    }
+    return {
+      role: roleRaw as Exclude<UserRole, null>,
+      username: normalizeUsername(sp.get("u") || ""),
+      mustChangePassword: sp.get("mc") === "1"
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface StaffAuthProvisionProfile {
+  displayName?: string;
+  role?: Exclude<UserRole, null>;
+  username?: string;
+  mustChangePassword?: boolean;
+}
+
+// Helper para crear cuenta de personal en Firebase Auth sin cerrar la sesión del admin activo
+// y sincronizar su nombre/rol directamente en la nube para acceso inmediato desde celular o PC.
+export async function createCoachAuthUser(
+  email: string,
+  password = "Soul2026*",
+  profile?: StaffAuthProvisionProfile
+): Promise<string> {
   const secondaryAppName = "SoulSecondaryAuth";
-  const { getApps, getApp } = await import("firebase/app");
-  const { createUserWithEmailAndPassword, signOut } = await import("firebase/auth");
-  
+  const { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signOut } =
+    await import("firebase/auth");
+
   let secondaryApp;
   if (getApps().some((a) => a.name === secondaryAppName)) {
     secondaryApp = getApp(secondaryAppName);
   } else {
     secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
   }
-  
-  const secondaryAuth = getAuth(secondaryApp);
-  const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-  const uid = cred.user.uid;
-  await signOut(secondaryAuth);
+
+  let secondaryAuth: Auth;
+  try {
+    secondaryAuth = initializeAuth(secondaryApp, {
+      persistence: inMemoryPersistence
+    });
+  } catch {
+    secondaryAuth = getAuth(secondaryApp);
+  }
+
+  let userCred;
+  try {
+    userCred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+  } catch (createErr: any) {
+    // Si la cuenta ya existía en Firebase Auth con esa misma clave, sincronizamos su perfil y recuperamos su UID real
+    if (createErr?.code === "auth/email-already-in-use") {
+      try {
+        userCred = await signInWithEmailAndPassword(secondaryAuth, email, password);
+      } catch {
+        throw createErr;
+      }
+    } else {
+      throw createErr;
+    }
+  }
+
+  if (profile) {
+    try {
+      const updates: { displayName?: string; photoURL?: string } = {};
+      if (profile.displayName) {
+        updates.displayName = profile.displayName.trim();
+      }
+      if (profile.role) {
+        updates.photoURL = buildStaffProfileTag({
+          role: profile.role,
+          username: profile.username || extractUsername(email),
+          mustChangePassword: profile.mustChangePassword !== false
+        });
+      }
+      if (updates.displayName || updates.photoURL) {
+        await updateProfile(userCred.user, updates);
+      }
+    } catch {
+      // No bloquear creación si falla updateProfile
+    }
+  }
+
+  const uid = userCred.user.uid;
+  try {
+    await signOut(secondaryAuth);
+  } catch {}
   return uid;
+}
+
+async function withFirestoreTimeout<T>(promise: Promise<T>, timeoutMs = 4500): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("firestore-timeout")), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 const SESSION_STORAGE_KEY = "soul_active_session";
@@ -89,7 +244,7 @@ export function isValidUsername(raw: string): boolean {
  * Verifica si un usuario o correo corresponde a la cuenta del Administrador Principal.
  */
 export function isOwnerAdminAccount(identifier?: string | null): boolean {
-  const raw = String(identifier || "").trim().toLowerCase();
+  const raw = String(identifier || "").trim().replace(/^@+/, "").toLowerCase();
   if (!raw) return false;
   if (raw === OWNER_ADMIN_EMAIL) return true;
   if (raw.includes("@")) return false;
@@ -100,7 +255,7 @@ export function isOwnerAdminAccount(identifier?: string | null): boolean {
  * Convierte un nombre de usuario (o correo legado) al correo técnico requerido internamente por Firebase Auth.
  */
 export function usernameToAuthEmail(input: string): string {
-  const raw = String(input || "").trim().toLowerCase();
+  const raw = String(input || "").trim().replace(/^@+/, "").toLowerCase();
   if (!raw) return "";
   if (raw.includes("@")) return raw;
   const clean = normalizeUsername(raw);
@@ -116,7 +271,7 @@ export function extractUsername(emailOrUsername?: string | null, explicitUsernam
   const explicitClean = normalizeUsername(explicitUsername || "");
   if (explicitClean) return explicitClean;
 
-  const raw = String(emailOrUsername || "").trim().toLowerCase();
+  const raw = String(emailOrUsername || "").trim().replace(/^@+/, "").toLowerCase();
   if (!raw) return "";
   if (raw === OWNER_ADMIN_EMAIL) return OWNER_ADMIN_USERNAME;
   if (raw.includes("@")) {
@@ -144,6 +299,13 @@ export interface ResolvedAccountInfo {
   documento?: string;
 }
 
+export interface AuthUserHint {
+  uid?: string | null;
+  email?: string | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+}
+
 const VALID_STAFF_ROLES = new Set<Exclude<UserRole, null>>([
   "admin",
   "finance",
@@ -156,18 +318,28 @@ const VALID_STAFF_ROLES = new Set<Exclude<UserRole, null>>([
  * Resuelve la cuenta y el rol de STAFF aceptando nombre de usuario (ej. `juan.perez`, `admin`, `laura.finanzas`)
  * o correo legado, buscando únicamente en fuentes autorizadas de personal:
  * 1. Administrador principal
- * 2. Firestore (`users`, `coaches`)
- * 3. Almacenamiento local de personal (`soul_local_users`, `soul_local_coaches`) y `initialCoaches`
+ * 2. Firestore (`users`, `coaches`) — por UID, por ID de correo sanitizado, por `username` o por `email`
+ * 3. Almacenamiento local de personal (`soul_local_users`, `soul_local_coaches`) e `initialCoaches`
+ * 4. Metadatos de personal guardados en Firebase Auth (`photoURL` con etiqueta `soul-voley.internal/staff`)
+ * 5. Respaldo mínimo (`coach`) únicamente para cuentas `@soul.com` ya autenticadas en Firebase Auth
+ *    cuando Firestore no está accesible desde el dispositivo (ej. celular con reglas restringidas)
  *
  * IMPORTANTE DE SEGURIDAD:
  * - Jamás asigna `role: "admin"` a deportistas ni a usuarios desconocidos.
  * - Si el usuario no pertenece al personal autorizado, retorna `{ found: false, isStaff: false, role: null }`.
  */
-export async function resolveDatabaseAccount(identifierInput: string, uid?: string): Promise<ResolvedAccountInfo> {
-  const rawInput = (identifierInput || "").trim().toLowerCase();
+export async function resolveDatabaseAccount(
+  identifierInput: string,
+  uid?: string,
+  authUser?: AuthUserHint | null
+): Promise<ResolvedAccountInfo> {
+  const rawInput = (identifierInput || authUser?.email || "").trim().replace(/^@+/, "").toLowerCase();
   const hasAt = rawInput.includes("@");
   const cleanUsername = hasAt ? extractUsername(rawInput) : normalizeUsername(rawInput);
   const candidateAuthEmail = usernameToAuthEmail(rawInput);
+  const sanitizedEmailDocId = candidateAuthEmail
+    ? candidateAuthEmail.replace(/[^a-zA-Z0-9]/g, "_")
+    : "";
 
   const isPasswordChangedLocally = (authEmail: string, uname: string): boolean => {
     try {
@@ -211,17 +383,20 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
       found: true,
       isStaff: true,
       role: normalizedRole,
-      displayName: data.displayName || data.name || resolvedUsername || "Staff SOUL",
+      displayName: data.displayName || data.name || authUser?.displayName || resolvedUsername || "Staff SOUL",
       username: resolvedUsername,
       authEmail: resolvedEmail,
       mustChangePassword: resolveMustChange(data, resolvedEmail, resolvedUsername)
     };
   };
 
-  // 2. Consultar en Firestore colección 'users' (por UID, por username o por email) — solo si tiene rol staff explícito
-  try {
-    if (uid) {
-      const userDoc = await getDoc(doc(db, "users", uid));
+  const fsTimeoutMs = auth.currentUser || uid ? 4500 : 2000;
+  let firestoreCollectionDenied = false;
+
+  // 2. Consultar en Firestore colección 'users' (por UID, por ID de correo, por username o por email)
+  if (uid && !uid.startsWith("db-") && !uid.startsWith("local-")) {
+    try {
+      const userDoc = await withFirestoreTimeout(getDoc(doc(db, "users", uid)), fsTimeoutMs);
       if (userDoc.exists()) {
         const d = userDoc.data();
         const rawRole = String(d.role || "").trim().toLowerCase();
@@ -229,10 +404,30 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
           return buildStaffResult(d, "coach", candidateAuthEmail, cleanUsername);
         }
       }
+    } catch {
+      // Continuar con siguientes lookups
     }
-    if (cleanUsername) {
+  }
+
+  if (sanitizedEmailDocId && sanitizedEmailDocId !== uid) {
+    try {
+      const emailIdDoc = await withFirestoreTimeout(getDoc(doc(db, "users", sanitizedEmailDocId)), fsTimeoutMs);
+      if (emailIdDoc.exists()) {
+        const d = emailIdDoc.data();
+        const rawRole = String(d.role || "").trim().toLowerCase();
+        if (rawRole) {
+          return buildStaffResult(d, "coach", candidateAuthEmail, cleanUsername);
+        }
+      }
+    } catch {
+      // Continuar con siguientes lookups
+    }
+  }
+
+  if (cleanUsername) {
+    try {
       const qByUsername = query(collection(db, "users"), where("username", "==", cleanUsername));
-      const snapByUsername = await getDocs(qByUsername);
+      const snapByUsername = await withFirestoreTimeout(getDocs(qByUsername), fsTimeoutMs);
       if (!snapByUsername.empty) {
         const d = snapByUsername.docs[0].data();
         const rawRole = String(d.role || "").trim().toLowerCase();
@@ -240,10 +435,17 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
           return buildStaffResult(d, "coach", candidateAuthEmail, cleanUsername);
         }
       }
+    } catch (err: any) {
+      if (err?.code === "permission-denied" || err?.message === "firestore-timeout") {
+        firestoreCollectionDenied = true;
+      }
     }
-    if (candidateAuthEmail) {
+  }
+
+  if (!firestoreCollectionDenied && candidateAuthEmail) {
+    try {
       const qUsers = query(collection(db, "users"), where("email", "==", candidateAuthEmail));
-      const snapUsers = await getDocs(qUsers);
+      const snapUsers = await withFirestoreTimeout(getDocs(qUsers), fsTimeoutMs);
       if (!snapUsers.empty) {
         const d = snapUsers.docs[0].data();
         const rawRole = String(d.role || "").trim().toLowerCase();
@@ -251,50 +453,54 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
           return buildStaffResult(d, "coach", candidateAuthEmail, cleanUsername);
         }
       }
+    } catch (err: any) {
+      if (err?.code === "permission-denied" || err?.message === "firestore-timeout") {
+        firestoreCollectionDenied = true;
+      }
     }
-  } catch {
-    // Firestore restringido o sin conexión; continuar con respaldos de staff
   }
 
   // 3. Consultar en Firestore colección 'coaches' (solo entrenadores registrados)
-  try {
-    if (cleanUsername) {
-      const qCoachesByUser = query(collection(db, "coaches"), where("username", "==", cleanUsername));
-      const snapCoachesByUser = await getDocs(qCoachesByUser);
-      if (!snapCoachesByUser.empty) {
-        const d = snapCoachesByUser.docs[0].data();
-        const resolvedEmail = String(d.email || candidateAuthEmail).trim().toLowerCase();
-        const resolvedUsername = extractUsername(resolvedEmail, d.username || cleanUsername);
-        return {
-          found: true,
-          isStaff: true,
-          role: "coach",
-          displayName: d.name || resolvedUsername,
-          username: resolvedUsername,
-          authEmail: resolvedEmail,
-          mustChangePassword: !isPasswordChangedLocally(resolvedEmail, resolvedUsername)
-        };
+  if (!firestoreCollectionDenied) {
+    try {
+      if (cleanUsername) {
+        const qCoachesByUser = query(collection(db, "coaches"), where("username", "==", cleanUsername));
+        const snapCoachesByUser = await withFirestoreTimeout(getDocs(qCoachesByUser), fsTimeoutMs);
+        if (!snapCoachesByUser.empty) {
+          const d = snapCoachesByUser.docs[0].data();
+          const resolvedEmail = String(d.email || candidateAuthEmail).trim().toLowerCase();
+          const resolvedUsername = extractUsername(resolvedEmail, d.username || cleanUsername);
+          return {
+            found: true,
+            isStaff: true,
+            role: "coach",
+            displayName: d.name || authUser?.displayName || resolvedUsername,
+            username: resolvedUsername,
+            authEmail: resolvedEmail,
+            mustChangePassword: !isPasswordChangedLocally(resolvedEmail, resolvedUsername)
+          };
+        }
       }
-    }
-    if (candidateAuthEmail) {
-      const qCoaches = query(collection(db, "coaches"), where("email", "==", candidateAuthEmail));
-      const snapCoaches = await getDocs(qCoaches);
-      if (!snapCoaches.empty) {
-        const d = snapCoaches.docs[0].data();
-        const resolvedEmail = String(d.email || candidateAuthEmail).trim().toLowerCase();
-        const resolvedUsername = extractUsername(resolvedEmail, d.username || cleanUsername);
-        return {
-          found: true,
-          isStaff: true,
-          role: "coach",
-          displayName: d.name || resolvedUsername,
-          username: resolvedUsername,
-          authEmail: resolvedEmail,
-          mustChangePassword: !isPasswordChangedLocally(resolvedEmail, resolvedUsername)
-        };
+      if (candidateAuthEmail) {
+        const qCoaches = query(collection(db, "coaches"), where("email", "==", candidateAuthEmail));
+        const snapCoaches = await withFirestoreTimeout(getDocs(qCoaches), fsTimeoutMs);
+        if (!snapCoaches.empty) {
+          const d = snapCoaches.docs[0].data();
+          const resolvedEmail = String(d.email || candidateAuthEmail).trim().toLowerCase();
+          const resolvedUsername = extractUsername(resolvedEmail, d.username || cleanUsername);
+          return {
+            found: true,
+            isStaff: true,
+            role: "coach",
+            displayName: d.name || authUser?.displayName || resolvedUsername,
+            username: resolvedUsername,
+            authEmail: resolvedEmail,
+            mustChangePassword: !isPasswordChangedLocally(resolvedEmail, resolvedUsername)
+          };
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   const matchesRecord = (rec: any): boolean => {
     const recEmail = String(rec?.email || "").trim().toLowerCase();
@@ -316,7 +522,7 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
         found: true,
         isStaff: true,
         role: normalizeUserRole(matchedLocalUser.role, "coach"),
-        displayName: matchedLocalUser.displayName || matchedLocalUser.name || resolvedUsername,
+        displayName: matchedLocalUser.displayName || matchedLocalUser.name || authUser?.displayName || resolvedUsername,
         username: resolvedUsername,
         authEmail: resolvedEmail,
         mustChangePassword:
@@ -339,7 +545,7 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
         found: true,
         isStaff: true,
         role: "coach",
-        displayName: matchedCoach.name || resolvedUsername,
+        displayName: matchedCoach.name || authUser?.displayName || resolvedUsername,
         username: resolvedUsername,
         authEmail: resolvedEmail,
         mustChangePassword: !isPasswordChangedLocally(resolvedEmail, resolvedUsername)
@@ -347,7 +553,57 @@ export async function resolveDatabaseAccount(identifierInput: string, uid?: stri
     }
   } catch {}
 
-  // 6. Cualquier otra cuenta (deportistas, acudientes, visitantes o usuarios externos) NO es staff
+  // 6. Leer metadatos de personal guardados en Firebase Auth (`photoURL`) — acceso multi-dispositivo (celular/PC)
+  const effectiveAuthUser: AuthUserHint | null =
+    authUser ||
+    (auth.currentUser &&
+    ((uid && auth.currentUser.uid === uid) ||
+      (candidateAuthEmail && auth.currentUser.email?.toLowerCase() === candidateAuthEmail))
+      ? auth.currentUser
+      : null);
+
+  const isRealFirebaseAuthUser = Boolean(
+    effectiveAuthUser?.uid &&
+      !String(effectiveAuthUser.uid).startsWith("db-") &&
+      !String(effectiveAuthUser.uid).startsWith("local-")
+  );
+
+  if (isRealFirebaseAuthUser && effectiveAuthUser) {
+    const profileMeta = parseStaffProfileTag(effectiveAuthUser.photoURL);
+    if (profileMeta) {
+      const resolvedEmail = String(effectiveAuthUser.email || candidateAuthEmail).trim().toLowerCase();
+      const resolvedUsername = extractUsername(resolvedEmail, profileMeta.username || cleanUsername);
+      const changedLocally = isPasswordChangedLocally(resolvedEmail, resolvedUsername);
+      return {
+        found: true,
+        isStaff: true,
+        role: profileMeta.role,
+        displayName: effectiveAuthUser.displayName || resolvedUsername || "Staff SOUL",
+        username: resolvedUsername,
+        authEmail: resolvedEmail,
+        mustChangePassword: profileMeta.mustChangePassword && !changedLocally
+      };
+    }
+
+    // 7. Respaldo para cuentas de personal @soul.com creadas previamente en Firebase Auth
+    // cuando Firestore no responde o restringe lectura desde otro dispositivo (ej. celular).
+    // Solo otorga perfil mínimo ('coach'), jamás 'admin' ni 'finance'.
+    const verifiedEmail = String(effectiveAuthUser.email || candidateAuthEmail).trim().toLowerCase();
+    if (verifiedEmail.endsWith(`@${INTERNAL_AUTH_DOMAIN}`)) {
+      const resolvedUsername = extractUsername(verifiedEmail, cleanUsername);
+      return {
+        found: true,
+        isStaff: true,
+        role: "coach",
+        displayName: effectiveAuthUser.displayName || resolvedUsername || "Staff SOUL",
+        username: resolvedUsername,
+        authEmail: verifiedEmail,
+        mustChangePassword: false
+      };
+    }
+  }
+
+  // 8. Cualquier otra cuenta (deportistas, acudientes, visitantes o usuarios externos) NO es staff
   return {
     found: false,
     isStaff: false,

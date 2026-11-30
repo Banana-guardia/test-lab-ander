@@ -452,11 +452,24 @@ export default function UsersRoles() {
     try {
       setSubmitting(true);
       let newUid = cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
+      let cloudAuthSynced = false;
+      let cloudAuthWarning = "";
 
       try {
-        newUid = await createCoachAuthUser(cleanEmail, cleanPass);
+        newUid = await createCoachAuthUser(cleanEmail, cleanPass, {
+          displayName: cleanName,
+          role: formData.role,
+          username: cleanUsername,
+          mustChangePassword: formData.mustChangePassword
+        });
+        cloudAuthSynced = true;
       } catch (authErr: any) {
-        console.warn("Aviso de Firebase Auth:", authErr?.message);
+        console.warn("Aviso de Firebase Auth:", authErr?.code, authErr?.message);
+        if (authErr?.code === "auth/email-already-in-use") {
+          cloudAuthWarning = " (la cuenta ya existía en la nube con su clave anterior)";
+        } else {
+          cloudAuthWarning = " (sin conexión con la nube; verifica tu internet para habilitar acceso desde celular)";
+        }
         try {
           const existingQ = query(collection(db, "users"), where("email", "==", cleanEmail));
           const existingSnap = await getDocs(existingQ);
@@ -546,7 +559,9 @@ export default function UsersRoles() {
       );
 
       showToast(
-        `Usuario "${cleanName}" (@${cleanUsername}) creado con rol ${ROLE_DEFINITIONS[formData.role].label}.`
+        cloudAuthSynced
+          ? `Usuario "${cleanName}" (@${cleanUsername}) creado con rol ${ROLE_DEFINITIONS[formData.role].label} y listo para PC y celular.`
+          : `Usuario "${cleanName}" (@${cleanUsername}) guardado con rol ${ROLE_DEFINITIONS[formData.role].label}${cloudAuthWarning}.`
       );
       setFormData({
         displayName: "",

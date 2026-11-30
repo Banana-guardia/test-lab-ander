@@ -398,7 +398,12 @@ export default function Coaches() {
       } catch {}
 
       try {
-        const coachUid = await createCoachAuthUser(cleanCoachEmail, "Soul2026*");
+        const coachUid = await createCoachAuthUser(cleanCoachEmail, "Soul2026*", {
+          displayName: formData.name.trim(),
+          role: "coach",
+          username: cleanUsername,
+          mustChangePassword: true
+        });
         try {
           await setDoc(
             doc(db, "users", coachUid),

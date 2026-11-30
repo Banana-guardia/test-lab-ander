@@ -52,7 +52,7 @@ function App() {
       if (user) {
         try {
           const cleanEmail = (user.email || "").trim().toLowerCase();
-          const accountInfo = await resolveDatabaseAccount(cleanEmail, user.uid);
+          const accountInfo = await resolveDatabaseAccount(cleanEmail, user.uid, user);
 
           // Seguridad estricta: si la cuenta NO pertenece a personal autorizado con rol válido, cerrar sesión inmediatamente
           if (!accountInfo.isStaff || !accountInfo.role) {
@@ -103,7 +103,7 @@ function App() {
         const savedSession = getActiveSession();
         const savedIdentifier = savedSession?.user?.username || savedSession?.user?.email;
         if (savedIdentifier && savedSession?.role) {
-          const verified = await resolveDatabaseAccount(savedIdentifier, savedSession.user.uid);
+          const verified = await resolveDatabaseAccount(savedIdentifier, savedSession.user.uid, savedSession.user);
           if (verified.isStaff && verified.role) {
             const hydratedUser = {
               ...savedSession.user,

@@ -6,7 +6,9 @@ import {
   resolveDatabaseAccount,
   saveActiveSession,
   clearActiveSession,
-  isOwnerAdminAccount
+  isOwnerAdminAccount,
+  usernameToAuthEmail,
+  extractUsername
 } from "@/lib/firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthStore } from "@/store/authStore";
@@ -17,11 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import ThemeToggle from "@/components/ThemeToggle";
-import { AtSign } from "lucide-react";
+import { AtSign, Eye, EyeOff } from "lucide-react";
 
 export default function Login() {
   const [usernameInput, setUsernameInput] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -42,33 +45,57 @@ export default function Login() {
     }
 
     try {
-      // 1. Verificar PRIMERO si el usuario pertenece a personal autorizado (Staff / Admin / Finanzas / Marketing / Entrenador)
-      // Seguridad crítica: ningún deportista, visitante o cuenta desconocida puede auto-registrarse ni entrar al panel.
-      const dbAccount = await resolveDatabaseAccount(cleanIdentifier);
-      if (!dbAccount.found || !dbAccount.isStaff || !dbAccount.role) {
-        clearActiveSession();
-        setError(
-          "Acceso denegado: este usuario no pertenece al personal autorizado del club. Si eres estudiante o acudiente, usa el Portal de Pagos o Inscripción Web."
-        );
+      // 1. Consulta previa NO bloqueante (útil si el usuario tiene correo legado o caché local).
+      // IMPORTANTE: En celulares / dispositivos nuevos, localStorage está vacío y Firestore puede rechazar
+      // lecturas sin autenticar (403); por eso SIEMPRE intentamos Firebase Auth antes de denegar acceso.
+      const preAccount = await resolveDatabaseAccount(cleanIdentifier);
+      const derivedAuthEmail = usernameToAuthEmail(cleanIdentifier);
+
+      const candidateEmails = Array.from(
+        new Set(
+          [
+            preAccount.found ? preAccount.authEmail : "",
+            derivedAuthEmail
+          ].filter(Boolean)
+        )
+      );
+
+      if (candidateEmails.length === 0) {
+        setError("Por favor ingresa un nombre de usuario válido.");
         setLoading(false);
         return;
       }
 
-      const authEmail = dbAccount.authEmail;
-      const resolvedUsername = dbAccount.username;
-      const isOwner = isOwnerAdminAccount(authEmail);
-
       let authenticatedUser: any = null;
+      let authenticatedEmail = candidateEmails[0];
       let isFirstLogin = false;
+      let lastAuthErr: any = null;
 
-      // 2. Intentar inicio de sesión estándar en Firebase Authentication (SIN auto-crear cuentas nuevas)
-      try {
-        const userCredential = await signInWithEmailAndPassword(auth, authEmail, cleanPassword);
-        authenticatedUser = Object.assign(userCredential.user, { username: resolvedUsername });
-      } catch (authErr: any) {
-        // 3. Respaldo controlado SOLO para cuentas de staff previamente registradas por el Admin
-        const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
-        const savedPass = customPasswords[authEmail] || customPasswords[resolvedUsername];
+      // 2. Autenticar PRIMERO contra Firebase Authentication (funciona en PC, Android e iOS)
+      for (const emailCandidate of candidateEmails) {
+        try {
+          const userCredential = await signInWithEmailAndPassword(auth, emailCandidate, cleanPassword);
+          authenticatedEmail = (userCredential.user.email || emailCandidate).trim().toLowerCase();
+          authenticatedUser = Object.assign(userCredential.user, {
+            username: extractUsername(authenticatedEmail, preAccount.username || cleanIdentifier)
+          });
+          lastAuthErr = null;
+          break;
+        } catch (authErr: any) {
+          lastAuthErr = authErr;
+        }
+      }
+
+      // 3. Respaldo controlado SOLO para cuentas de staff ya reconocidas localmente/semilla
+      if (!authenticatedUser && preAccount.found && preAccount.isStaff) {
+        const fallbackEmail = preAccount.authEmail || derivedAuthEmail;
+        const fallbackUsername = preAccount.username || extractUsername(fallbackEmail, cleanIdentifier);
+        const isOwner = isOwnerAdminAccount(fallbackEmail) || isOwnerAdminAccount(cleanIdentifier);
+        let savedPass: string | undefined;
+        try {
+          const customPasswords = JSON.parse(localStorage.getItem("soul_user_passwords") || "{}");
+          savedPass = customPasswords[fallbackEmail] || customPasswords[fallbackUsername];
+        } catch {}
 
         const matchesStaffProvisionedPassword =
           (savedPass && savedPass === cleanPassword) ||
@@ -78,35 +105,44 @@ export default function Login() {
           if (!savedPass || cleanPassword === "Soul2026*") {
             isFirstLogin = true;
           }
+          authenticatedEmail = fallbackEmail;
           authenticatedUser = {
-            uid: `db-${authEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
-            email: authEmail,
-            username: resolvedUsername,
-            displayName: dbAccount.displayName
+            uid: `db-${fallbackEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
+            email: fallbackEmail,
+            username: fallbackUsername,
+            displayName: preAccount.displayName
           };
-        }
-
-        if (!authenticatedUser) {
-          throw authErr;
         }
       }
 
-      // 4. Re-validar rol final tras autenticar en Firebase Auth
+      if (!authenticatedUser) {
+        throw lastAuthErr || new Error("Credenciales inválidas.");
+      }
+
+      // 4. Re-validar rol final CON sesión ya autenticada en Firebase Auth (Firestore + perfil Auth + local)
+      const isOwner = isOwnerAdminAccount(authenticatedEmail) || isOwnerAdminAccount(cleanIdentifier);
       const isProvisionalLogin = cleanPassword === "Soul2026*";
       if (isProvisionalLogin && !isOwner) {
         try {
-          localStorage.removeItem(`soul_password_changed_${authEmail}`);
-          localStorage.removeItem(`soul_password_changed_${resolvedUsername}`);
+          localStorage.removeItem(`soul_password_changed_${authenticatedEmail}`);
+          const resolvedU = extractUsername(authenticatedEmail, authenticatedUser.username);
+          if (resolvedU) localStorage.removeItem(`soul_password_changed_${resolvedU}`);
         } catch {}
       }
 
-      const finalAccount = await resolveDatabaseAccount(authEmail, authenticatedUser.uid);
+      const finalAccount = await resolveDatabaseAccount(
+        authenticatedEmail,
+        authenticatedUser.uid,
+        authenticatedUser
+      );
       if (!finalAccount.isStaff || !finalAccount.role) {
         try {
           await signOut(auth);
         } catch {}
         clearActiveSession();
-        setError("Acceso restringido: tu cuenta no cuenta con permisos de personal administrativo.");
+        setError(
+          "Acceso denegado: este usuario no pertenece al personal autorizado del club. Si eres estudiante o acudiente, usa el Portal de Pagos o Inscripción Web."
+        );
         setLoading(false);
         return;
       }
@@ -143,14 +179,24 @@ export default function Login() {
       navigate(getDefaultRouteForRole(role), { replace: true });
     } catch (err: any) {
       console.error(err);
+      const code = String(err?.code || "");
       if (
-        err?.code === "auth/invalid-credential" ||
-        err?.code === "auth/user-not-found" ||
-        err?.code === "auth/wrong-password"
+        code === "auth/invalid-credential" ||
+        code === "auth/user-not-found" ||
+        code === "auth/wrong-password" ||
+        code === "auth/invalid-email"
       ) {
         setError("Usuario o contraseña incorrectos. Verifica tus datos e intenta nuevamente.");
+      } else if (code === "auth/network-request-failed") {
+        setError(
+          "No se pudo conectar con el servidor de acceso. Verifica tu conexión a internet (Wi-Fi o datos móviles) e intenta nuevamente."
+        );
+      } else if (code === "auth/too-many-requests") {
+        setError("Demasiados intentos fallidos. Espera unos minutos antes de volver a intentar.");
+      } else if (code === "auth/unauthorized-domain") {
+        setError("Dominio no autorizado en Firebase Authentication. Contacta al Administrador.");
       } else {
-        setError(err?.message || "Credenciales inválidas. Por favor, intenta de nuevo.");
+        setError(err?.message || "No se pudo iniciar sesión. Por favor, intenta de nuevo.");
       }
     } finally {
       setLoading(false);
@@ -158,30 +204,27 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 p-4 relative overflow-hidden transition-colors">
-      {/* Regresar al sitio público (arriba izquierda) */}
-      <div className="absolute top-5 left-5 z-20">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 px-4 py-6 relative overflow-x-hidden transition-colors">
+      {/* Barra superior responsiva (sin solaparse en pantallas pequeñas de celular) */}
+      <div className="w-full max-w-md flex items-center justify-between gap-2 mb-4 sm:mb-6 z-20">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-200 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 shadow-2xs transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-200 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 shadow-2xs transition-colors"
         >
           <span aria-hidden="true">←</span>
           <span>Volver al sitio público</span>
         </Link>
-      </div>
 
-      {/* Switch de Modo Claro / Oscuro */}
-      <div className="absolute top-5 right-5 z-20">
         <ThemeToggle compact />
       </div>
 
       <Card className="w-full max-w-md z-10 border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm">
-        <CardHeader className="space-y-2.5 text-center pb-6">
+        <CardHeader className="space-y-2.5 text-center pb-5">
           <div className="mx-auto w-fit mb-1">
-            <img 
-              src="/logo.png" 
-              alt="Club SOUL" 
-              className="w-16 h-16 rounded-xl border border-slate-200 dark:border-zinc-700 object-cover shadow-sm" 
+            <img
+              src="/logo.png"
+              alt="Club SOUL"
+              className="w-16 h-16 rounded-xl border border-slate-200 dark:border-zinc-700 object-cover shadow-sm"
             />
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
@@ -198,56 +241,76 @@ export default function Login() {
                 Usuario
               </Label>
               <div className="relative">
-                <AtSign className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                <Input 
-                  id="username" 
+                <AtSign className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  id="username"
                   name="username"
-                  type="text" 
+                  type="text"
+                  inputMode="text"
                   autoComplete="username"
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="Ej: admin, juan.perez o finanzas" 
+                  placeholder="Ej: admin, juan.perez o finanzas"
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  required 
-                  className="h-10 pl-9 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  required
+                  className="h-11 sm:h-10 pl-9 text-base sm:text-sm rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Ingresa tu nombre de usuario sin espacios (sin necesidad de correo).
+                Ingresa tu nombre de usuario sin espacios (funciona en PC y celular).
               </p>
             </div>
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password" className="text-slate-700 dark:text-zinc-300 text-xs font-semibold">Contraseña</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="password" className="text-slate-700 dark:text-zinc-300 text-xs font-semibold">
+                  Contraseña
+                </Label>
                 <span className="text-[11px] text-slate-400 dark:text-zinc-500">
                   ¿Problemas? Pide reinicio al Admin
                 </span>
               </div>
-              <Input 
-                id="password" 
-                type="password" 
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required 
-                className="h-10 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  className="h-11 sm:h-10 pr-10 text-base sm:text-sm rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {error && (
-              <div className="text-xs text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 p-3 rounded-lg border border-rose-200 dark:border-rose-500/20">
+              <div
+                role="alert"
+                className="text-xs text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 p-3 rounded-lg border border-rose-200 dark:border-rose-500/20 leading-relaxed"
+              >
                 {error}
               </div>
             )}
 
-            <Button 
-              type="submit" 
-              className="w-full h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white font-semibold transition-all shadow-sm"
+            <Button
+              type="submit"
+              className="w-full h-11 sm:h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white font-semibold transition-all shadow-sm"
               disabled={loading}
             >
-              {loading ? "Iniciando sesión..." : "Ingresar al Panel"}
+              {loading ? "Conectando..." : "Ingresar al Panel"}
             </Button>
           </form>
         </CardContent>

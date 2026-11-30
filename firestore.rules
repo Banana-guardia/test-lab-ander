@@ -83,7 +83,11 @@ service cloud.firestore {
     // Cada usuario puede leer su propio perfil; solo Admin gestiona todos los roles
     // =========================================================================
     match /users/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow read: if isAuthenticated() && (
+        request.auth.uid == userId ||
+        (resource != null && resource.data.email == request.auth.token.email) ||
+        isAdmin()
+      );
       allow create, update, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && !('role' in request.resource.data.diff(resource.data).affectedKeys()));
     }
 
