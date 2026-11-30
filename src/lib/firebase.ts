@@ -929,22 +929,41 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
     const cName = String(candidate.name || candidate.nombres || "").trim().toLowerCase();
     const cOrigName = String(candidate.originalName || "").trim().toLowerCase();
 
-    return list.findIndex((item) => {
-      const iId = String(item.id || "").trim();
-      const iDoc = String(item.documento || "").trim();
-      const iName = String(item.name || "").trim().toLowerCase();
+    // 1. Priorizar coincidencia exacta por ID (protege a dos estudiantes distintos con documento duplicado por error)
+    if (cId || cOrigId) {
+      const byId = list.findIndex((item) => {
+        const iId = String(item.id || "").trim();
+        return Boolean(iId && ((cId && iId === cId) || (cOrigId && iId === cOrigId)));
+      });
+      if (byId >= 0) return byId;
+    }
 
-      if (cId && iId === cId) return true;
-      if (cOrigId && iId === cOrigId) return true;
-      if (cOrigDoc && iDoc && iDoc === cOrigDoc) return true;
-      if (cDoc && iDoc && iDoc === cDoc) return true;
-      if (cOrigName && iName && iName === cOrigName) return true;
-      if (cName && iName && iName === cName) return true;
-      return false;
-    });
+    // 2. Coincidencia exacta por nombre (original o actual)
+    if (cName || cOrigName) {
+      const byName = list.findIndex((item) => {
+        const iName = String(item.name || "").trim().toLowerCase();
+        return Boolean(iName && ((cOrigName && iName === cOrigName) || (cName && iName === cName)));
+      });
+      if (byName >= 0) return byName;
+    }
+
+    // 3. Coincidencia por documento (solo si no existe un conflicto de ID distinto)
+    if (cDoc || cOrigDoc) {
+      const byDoc = list.findIndex((item) => {
+        const iDoc = String(item.documento || "").trim();
+        const iId = String(item.id || "").trim();
+        if (cId && iId && cId !== iId && cId.startsWith("ath_") && iId.startsWith("ath_")) {
+          return false;
+        }
+        return Boolean(iDoc && ((cOrigDoc && iDoc === cOrigDoc) || (cDoc && iDoc === cDoc)));
+      });
+      if (byDoc >= 0) return byDoc;
+    }
+
+    return -1;
   };
 
-  // 1. Base semilla (19 deportistas iniciales) — se omite si el admin reemplazó la base por su CSV real
+  // 1. Base global oficial de deportistas — se omite únicamente si el admin reemplazó la base con otro CSV
   if (!suppressDemoSeeds) {
     initialAthletes.forEach((ia: any, idx) => {
       list.push(normalizeAthlete(ia, ia.id || `demo-${idx}`));
@@ -985,8 +1004,11 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
 
     return deletedEntries.some((del) => {
       if (del.id && iId === del.id) return true;
-      if (del.documento && iDoc && iDoc === del.documento) return true;
+      if (del.id && iId && del.id !== iId && del.id.startsWith("ath_") && iId.startsWith("ath_")) {
+        return false;
+      }
       if (del.name && iName === del.name.trim().toLowerCase()) return true;
+      if (del.documento && iDoc && iDoc === del.documento && !del.id) return true;
       return false;
     });
   };
@@ -1073,17 +1095,27 @@ export async function saveAthleteToDatabase(
     const stored: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
     const filtered = stored.filter((item) => {
       if (item.id && (item.id === savedRecord.id || item.id === editingAthlete?.id)) return false;
+      // Si ambos tienen IDs oficiales distintos (`ath_...`), no sobreescribir aunque compartan documento repetido
       if (
-        editingAthlete?.documento &&
-        item.documento &&
-        String(item.documento).trim() === String(editingAthlete.documento).trim()
+        item.id &&
+        savedRecord.id &&
+        item.id !== savedRecord.id &&
+        String(item.id).startsWith("ath_") &&
+        String(savedRecord.id).startsWith("ath_")
       ) {
-        return false;
+        return true;
       }
       if (
         editingAthlete?.name &&
         item.name &&
         String(item.name).trim().toLowerCase() === String(editingAthlete.name).trim().toLowerCase()
+      ) {
+        return false;
+      }
+      if (
+        editingAthlete?.documento &&
+        item.documento &&
+        String(item.documento).trim() === String(editingAthlete.documento).trim()
       ) {
         return false;
       }
@@ -1133,12 +1165,25 @@ export async function deleteAthleteFromDatabase(target: {
 
   try {
     const stored: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
-    const filtered = stored.filter(
-      (a) =>
+    const filtered = stored.filter((a) => {
+      if (a.id === target.id) return false;
+      if (
+        a.id &&
+        target.id &&
         a.id !== target.id &&
-        (!target.documento || a.documento !== target.documento) &&
-        (!target.name || (a.name || "").trim().toLowerCase() !== target.name.trim().toLowerCase())
-    );
+        String(a.id).startsWith("ath_") &&
+        String(target.id).startsWith("ath_")
+      ) {
+        return true;
+      }
+      if (target.name && (a.name || "").trim().toLowerCase() === target.name.trim().toLowerCase()) {
+        return false;
+      }
+      if (target.documento && a.documento === target.documento && !target.id) {
+        return false;
+      }
+      return true;
+    });
     localStorage.setItem("soul_local_athletes", JSON.stringify(filtered));
 
     const deleted: any[] = JSON.parse(localStorage.getItem("soul_deleted_athletes") || "[]");

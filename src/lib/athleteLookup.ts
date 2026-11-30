@@ -250,7 +250,7 @@ export async function lookupPublicAthleteByDocument(
     ...localAthletes,
     ...(isDemoAthletesSuppressed()
       ? []
-      : initialAthletes.map((a, idx) => ({ id: a.id || `seed-${idx}-${a.documento}`, ...a })))
+      : initialAthletes.map((a, idx) => ({ ...a, id: a.id || `seed-${idx}-${a.documento}` })))
   ];
 
   for (const raw of fallbackPool) {

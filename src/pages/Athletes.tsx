@@ -40,7 +40,7 @@ import {
   Download,
   FileSpreadsheet
 } from "lucide-react";
-import { seedInitialDataIfEmpty, seedAdditionalAthletes } from "@/lib/seedData";
+import { seedInitialDataIfEmpty } from "@/lib/seedData";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
 import {
   parseAthletesCsv,
@@ -234,10 +234,6 @@ export default function Athletes() {
     const unsubscribeAthletes = onSnapshot(
       collection(db, "athletes"),
       (snapshot) => {
-        if (snapshot.size < 15 && !isDemoAthletesSuppressed()) {
-          seedAdditionalAthletes().catch(() => {});
-        }
-
         const list: any[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1604,12 +1600,12 @@ export default function Athletes() {
                         )}
                         <a
                           href={docItem.dataUrl}
-                          download={docItem.name || docItem.title}
+                          download={docItem.dataUrl.startsWith("data:") ? (docItem.name || docItem.title) : undefined}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-block text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
                         >
-                          Ver / Descargar →
+                          {docItem.dataUrl.startsWith("http") ? "Abrir en Drive →" : "Ver / Descargar →"}
                         </a>
                       </div>
                     )}

@@ -24,7 +24,7 @@ export const ATHLETE_CSV_COLUMNS: AthleteCsvColumnDef[] = [
   {
     key: "documento",
     header: "documento",
-    aliases: ["documento", "numero_documento", "num_documento", "cedula", "numero_identidad", "identificacion", "id_documento", "doc", "ti", "cc"]
+    aliases: ["documento", "numero_documento", "numero_de_documento", "num_documento", "cedula", "numero_identidad", "identificacion", "id_documento", "doc", "ti", "cc"]
   },
   {
     key: "age",
@@ -64,7 +64,7 @@ export const ATHLETE_CSV_COLUMNS: AthleteCsvColumnDef[] = [
   {
     key: "group",
     header: "grupo",
-    aliases: ["grupo", "equipo", "nivel", "group", "team"]
+    aliases: ["grupo", "equipo", "nivel", "nivel_actual", "group", "team"]
   },
   {
     key: "status",
@@ -94,62 +94,62 @@ export const ATHLETE_CSV_COLUMNS: AthleteCsvColumnDef[] = [
   {
     key: "phone",
     header: "telefono",
-    aliases: ["telefono", "celular", "whatsapp", "telefono_contacto", "movil", "phone", "tel"]
+    aliases: ["telefono", "celular", "whatsapp", "telefono_contacto", "telefono_de_contacto", "numero_de_whatsapp_para_enviar_facturacion", "movil", "phone", "tel"]
   },
   {
     key: "email",
     header: "correo",
-    aliases: ["correo", "email", "correo_electronico", "e_mail", "mail"]
+    aliases: ["correo", "email", "correo_electronico", "direccion_de_correo_electronico", "e_mail", "mail"]
   },
   {
     key: "parentName",
     header: "acudiente",
-    aliases: ["acudiente", "acudientes", "padre", "madre", "nombre_acudiente", "padres", "parent_name", "guardian"]
+    aliases: ["acudiente", "acudientes", "padre", "madre", "nombre_acudiente", "nombre_completo_del_padre_madre_o_tutor_legal", "padres", "parent_name", "guardian"]
   },
   {
     key: "parentPhone",
     header: "telefono_acudiente",
-    aliases: ["telefono_acudiente", "celular_acudiente", "whatsapp_acudiente", "contacto_acudiente", "parent_phone"]
+    aliases: ["telefono_acudiente", "celular_acudiente", "whatsapp_acudiente", "contacto_acudiente", "telefono_del_responsable_legal", "parent_phone"]
   },
   {
     key: "eps",
     header: "eps",
-    aliases: ["eps", "salud", "aseguradora", "entidad_salud"]
+    aliases: ["eps", "e_p_s", "salud", "aseguradora", "entidad_salud"]
   },
   {
     key: "alergias",
     header: "alergias",
-    aliases: ["alergias", "alergia", "condiciones_medicas", "observaciones_medicas", "allergies"]
+    aliases: ["alergias", "alergia", "condiciones_medicas", "observaciones_medicas", "describa_cual", "allergies"]
   },
   {
     key: "talla",
     header: "talla",
-    aliases: ["talla", "talla_uniforme", "talla_camiseta", "uniforme", "size"]
+    aliases: ["talla", "talla_uniforme", "talla_de_uniforme", "talla_camiseta", "uniforme", "size"]
   },
   {
     key: "localidad",
     header: "localidad",
-    aliases: ["localidad", "zona", "comuna", "municipio", "ciudad"]
+    aliases: ["localidad", "localidad_de_residencia", "zona", "comuna", "municipio", "ciudad"]
   },
   {
     key: "barrio",
     header: "barrio",
-    aliases: ["barrio", "sector", "neighborhood"]
+    aliases: ["barrio", "barrio_donde_vive", "sector", "neighborhood"]
   },
   {
     key: "direccion",
     header: "direccion",
-    aliases: ["direccion", "domicilio", "residencia", "address"]
+    aliases: ["direccion", "direccion_de_residencia", "domicilio", "residencia", "address"]
   },
   {
     key: "experiencia",
     header: "experiencia",
-    aliases: ["experiencia", "tiempo_entrenando", "nivel_experiencia", "experience"]
+    aliases: ["experiencia", "tiempo_entrenando", "cuanto_tiempo_llevas_entrenando", "nivel_experiencia", "experience"]
   },
   {
     key: "pertenecioOtroClub",
     header: "otro_club",
-    aliases: ["otro_club", "pertenecio_otro_club", "club_anterior", "ha_pertenecido_a_otro_club"]
+    aliases: ["otro_club", "pertenecio_otro_club", "club_anterior", "ha_pertenecido_a_otro_club", "ha_pertenecido_anteriormente_a_otro_club_de_voleibol", "nombre_de_club"]
   }
 ];
 
@@ -389,6 +389,37 @@ function cleanPhoneValue(raw?: string): string {
   return digits || String(raw).trim();
 }
 
+function normalizeGroupFromCsv(raw?: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "Selección A";
+  const norm = normalizeHeaderKey(trimmed);
+  if (norm === "competitivo" || norm === "avanzado") return "Selección A";
+  if (norm === "intermedio") return "Selección B";
+  if (norm === "basico") return "Formativo Tarde";
+  if (norm.includes("iniciacion") || norm.includes("principiante") || norm.includes("formativo")) {
+    if (norm.includes("tarde")) return "Formativo Tarde";
+    return "Formativo Mañana";
+  }
+  return trimmed;
+}
+
+function isNonAthleteSummaryRow(name: string, documento: string): boolean {
+  const n = normalizeHeaderKey(name);
+  if (!n) return true;
+  if (
+    n.includes("camisas_de_entrenamiento") ||
+    n === "item" ||
+    n === "theraband" ||
+    n === "total" ||
+    n.includes("wefwed") ||
+    documento === "23412341234" ||
+    /^(xs|s|m|l|xl|xxl)$/.test(n)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Parsea un archivo CSV de deportistas y devuelve los registros normalizados + advertencias.
  */
@@ -458,12 +489,12 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
     });
 
     const name = (rowObj.name || "").trim();
-    if (!name) {
-      warnings.push(`Fila ${rowIdx + 1}: omitida porque no tiene nombre de deportista.`);
+    const documento = cleanDocumentValue(rowObj.documento);
+    if (!name || isNonAthleteSummaryRow(name, documento)) {
+      warnings.push(`Fila ${rowIdx + 1}: omitida (fila resumen, vacía o registro de prueba).`);
       continue;
     }
 
-    const documento = cleanDocumentValue(rowObj.documento);
     const fechaNacimiento = rowObj.fechaNacimiento || null;
     const parsedAge = parseOptionalNumber(rowObj.age);
     const derivedAge = computeAgeFromDate(fechaNacimiento || undefined);
@@ -493,7 +524,7 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
     const parentPhone = cleanPhoneValue(rowObj.parentPhone);
     const plan = rowObj.plan ? normalizePlanName(rowObj.plan) : "Plan Alfa";
     const category = rowObj.category ? rowObj.category.trim() : inferCategoryFromAge(age);
-    const group = rowObj.group ? rowObj.group.trim() : "Selección A";
+    const group = normalizeGroupFromCsv(rowObj.group);
 
     const parsedRecord: ParsedCsvAthlete = {
       name,

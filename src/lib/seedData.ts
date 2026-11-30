@@ -1,27 +1,8 @@
 import { db } from "@/lib/firebase";
-import { collection, getDocs, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, getDocs, addDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { clubAthletesData } from "@/lib/clubAthletesData";
 
-export const initialAthletes = [
-  { id: "DVnGOXAzGKw6b9dZSdO9", name: "Andi Rojas", documento: "1093496820", age: 21, category: "Mayores", group: "Formativo Mañana", status: "Activo", phone: "3213248713", email: "andirojas0821@gmail.com", plan: "Plan Básico", financialStatus: "Al día", lastPaymentDate: "28 de oct de 2026", lastPaymentReference: "TX-SOUL-001" },
-  { id: "WV5q6R9yc200hwJFGUdJ", name: "Angelica Maria Guzman Ramirez", documento: "1098765123", age: 17, category: "Juvenil", group: "Selección A", status: "Activo", phone: "3103079979", email: "angelica.guzman@gmail.com", plan: "Plan Básico", financialStatus: "En mora" },
-  { name: "Carlos Ramírez", documento: "1023456789", age: 16, category: "Juvenil", group: "Selección A", status: "Activo", phone: "3101234567", email: "carlos.ramirez@gmail.com", plan: "Plan Alfa", financialStatus: "Al día", lastPaymentDate: "05 Oct 2026", lastPaymentReference: "TX-001" },
-  { name: "Sofía Martínez", documento: "1098765432", age: 14, category: "Infantil", group: "Formativo Tarde", status: "Inactivo", phone: "3119876543", email: "sofia.m@gmail.com", plan: "Plan Básico", financialStatus: "En mora" },
-  { name: "Diego Gómez", documento: "1014567890", age: 18, category: "Mayores", group: "Selección B", status: "Activo", phone: "3154567890", email: "diego.gomez@hotmail.com", plan: "Plan Beta", financialStatus: "Al día", lastPaymentDate: "10 Oct 2026", lastPaymentReference: "TX-005" },
-  { name: "Valentina Torres", documento: "1032654987", age: 15, category: "Pre-Juvenil", group: "Formativo Mañana", status: "Activo", phone: "3206549871", email: "valen.torres@gmail.com", plan: "Plan Family", financialStatus: "Pago parcial", lastPaymentDate: "04 Oct 2026", lastPaymentReference: "TX-002" },
-  { name: "Andrés Silva", documento: "1019876543", age: 17, category: "Juvenil", group: "Selección A", status: "Activo", phone: "3145678901", email: "andres.silva@outlook.com", plan: "Plan Plus", financialStatus: "Al día" },
-  { name: "Mariana Restrepo", documento: "1028765432", age: 15, category: "Juvenil", group: "Formativo Mañana", status: "Activo", phone: "3124567890", email: "mariana.restrepo@gmail.com", plan: "Plan Básico", financialStatus: "Al día", lastPaymentDate: "03 Oct 2026", lastPaymentReference: "TX-006" },
-  { name: "Juan Pablo Castaño", documento: "1017894561", age: 17, category: "Juvenil", group: "Selección A", status: "Activo", phone: "3139871234", email: "juanp.castano@gmail.com", plan: "Plan Alfa", financialStatus: "Al día", lastPaymentDate: "05 Oct 2026", lastPaymentReference: "TX-007" },
-  { name: "Camila Andrea Vargas", documento: "1034567812", age: 14, category: "Infantil", group: "Formativo Tarde", status: "Activo", phone: "3187654321", email: "camila.vargas@outlook.com", plan: "Plan Básico", financialStatus: "En mora" },
-  { name: "Santiago Mendoza", documento: "1021987654", age: 18, category: "Mayores", group: "Selección B", status: "Activo", phone: "3156781234", email: "santiago.mendoza@hotmail.com", plan: "Plan Beta", financialStatus: "Al día", lastPaymentDate: "08 Oct 2026", lastPaymentReference: "TX-008" },
-  { name: "Isabella Morales", documento: "1012345678", age: 16, category: "Pre-Juvenil", group: "Formativo Mañana", status: "Activo", phone: "3214569870", email: "isabella.morales@gmail.com", plan: "Plan Plus", financialStatus: "Al día", lastPaymentDate: "02 Oct 2026", lastPaymentReference: "TX-009" },
-  { name: "Mateo Hernández", documento: "1035678901", age: 15, category: "Juvenil", group: "Formativo Tarde", status: "Activo", phone: "3103456789", email: "mateo.hernandez@gmail.com", plan: "Plan Básico", financialStatus: "Al día", lastPaymentDate: "05 Oct 2026", lastPaymentReference: "TX-010" },
-  { name: "Gabriela Rincón", documento: "1024567891", age: 16, category: "Juvenil", group: "Selección A", status: "Activo", phone: "3176543210", email: "gaby.rincon@gmail.com", plan: "Plan Family", financialStatus: "Al día", lastPaymentDate: "04 Oct 2026", lastPaymentReference: "TX-011" },
-  { name: "Sebastián Quintero", documento: "1016789012", age: 17, category: "Mayores", group: "Selección B", status: "Activo", phone: "3198765432", email: "sebastian.quintero@hotmail.com", plan: "Plan Alfa", financialStatus: "Pago parcial", lastPaymentDate: "01 Oct 2026", lastPaymentReference: "TX-012" },
-  { name: "Lucía Fernández", documento: "1025678912", age: 13, category: "Infantil", group: "Formativo Mañana", status: "Activo", phone: "3165432109", email: "lucia.fernandez@gmail.com", plan: "Plan Básico", financialStatus: "En mora" },
-  { name: "Samuel David Ospina", documento: "1013456789", age: 19, category: "Mayores", group: "Selección A", status: "Activo", phone: "3129876543", email: "samuel.ospina@gmail.com", plan: "Plan Beta", financialStatus: "Al día", lastPaymentDate: "06 Oct 2026", lastPaymentReference: "TX-013" },
-  { name: "Valeria Duarte", documento: "1031245678", age: 14, category: "Pre-Juvenil", group: "Formativo Tarde", status: "Activo", phone: "3143210987", email: "valeria.duarte@gmail.com", plan: "Plan Básico", financialStatus: "Al día", lastPaymentDate: "05 Oct 2026", lastPaymentReference: "TX-014" },
-  { name: "Nicolás Bermúdez", documento: "1026789123", age: 16, category: "Juvenil", group: "Selección B", status: "Activo", phone: "3118765432", email: "nicolas.bermudez@gmail.com", plan: "Plan Alfa", financialStatus: "Al día", lastPaymentDate: "05 Oct 2026", lastPaymentReference: "TX-015" }
-];
+export const initialAthletes = clubAthletesData;
 
 export const initialGroups = [
   { name: "Selección A", category: "Juvenil", coach: "Juan Pérez", location: "Sede Norte", schedule: "Lun-Mié-Vie 18:00", athletes: 15 },
@@ -79,14 +60,28 @@ export async function seedInitialDataIfEmpty(force = false) {
       return;
     }
 
-    // 1. Check Athletes
+    // 1. Check Athletes (escritura idempotente por ID determinístico, sin duplicados y sin notificaciones externas)
     const athletesSnap = await getDocs(collection(db, "athletes"));
     if (athletesSnap.empty || force) {
-      for (const item of initialAthletes) {
-        await addDoc(collection(db, "athletes"), {
-          ...item,
-          createdAt: serverTimestamp(),
-        });
+      const CHUNK_SIZE = 20;
+      for (let i = 0; i < initialAthletes.length; i += CHUNK_SIZE) {
+        const chunk = initialAthletes.slice(i, i + CHUNK_SIZE);
+        const results = await Promise.allSettled(
+          chunk.map((item) => {
+            const targetId = item.id || `ath_${String(item.documento || "").trim()}`;
+            return setDoc(
+              doc(db, "athletes", targetId),
+              {
+                ...item,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+          })
+        );
+        if (i === 0 && results.every((r) => r.status === "rejected")) {
+          break;
+        }
       }
     }
 
@@ -141,44 +136,67 @@ export async function seedInitialDataIfEmpty(force = false) {
   }
 }
 
+let seedingAthletesInFlight: Promise<number> | null = null;
+
 /**
- * Agrega deportistas adicionales a Firestore sin duplicar los que ya existen
- * (coteja por nombre y documento).
+ * Agrega deportistas adicionales a Firestore de forma idempotente (ID determinístico),
+ * sin duplicar los existentes y sin disparar notificaciones de WhatsApp.
  */
 export async function seedAdditionalAthletes(): Promise<number> {
-  try {
-    const athletesSnap = await getDocs(collection(db, "athletes"));
-    const existingNames = new Set<string>();
-    const existingDocs = new Set<string>();
+  if (seedingAthletesInFlight) return seedingAthletesInFlight;
 
-    athletesSnap.forEach((docSnap) => {
-      const data = docSnap.data();
-      if (data.name) existingNames.add(String(data.name).trim().toLowerCase());
-      if (data.nombres) existingNames.add(String(data.nombres).trim().toLowerCase());
-      if (data.documento) existingDocs.add(String(data.documento).trim());
-      if (data.numeroIdentidad) existingDocs.add(String(data.numeroIdentidad).trim());
-    });
+  seedingAthletesInFlight = (async () => {
+    try {
+      const athletesSnap = await getDocs(collection(db, "athletes"));
+      const existingIds = new Set<string>();
+      const existingNames = new Set<string>();
 
-    let addedCount = 0;
-    for (const item of initialAthletes) {
-      const nameKey = item.name.trim().toLowerCase();
-      const docKey = String(item.documento).trim();
+      athletesSnap.forEach((docSnap) => {
+        existingIds.add(docSnap.id);
+        const data = docSnap.data();
+        if (data.name) existingNames.add(String(data.name).trim().toLowerCase());
+        if (data.nombres) existingNames.add(String(data.nombres).trim().toLowerCase());
+      });
 
-      if (!existingNames.has(nameKey) && !existingDocs.has(docKey)) {
-        await addDoc(collection(db, "athletes"), {
-          ...item,
-          estado_pago: item.financialStatus === "En mora" ? "en_mora" : "al_dia",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-        addedCount++;
+      const missing = initialAthletes.filter((item) => {
+        const targetId = item.id || `ath_${String(item.documento || "").trim()}`;
+        const nameKey = item.name.trim().toLowerCase();
+        return !existingIds.has(targetId) && !existingNames.has(nameKey);
+      });
+
+      let addedCount = 0;
+      const CHUNK_SIZE = 20;
+      for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+        const chunk = missing.slice(i, i + CHUNK_SIZE);
+        const results = await Promise.allSettled(
+          chunk.map((item) => {
+            const targetId = item.id || `ath_${String(item.documento || "").trim()}`;
+            return setDoc(
+              doc(db, "athletes", targetId),
+              {
+                ...item,
+                estado_pago: item.financialStatus === "En mora" ? "en_mora" : "al_dia",
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              },
+              { merge: true }
+            );
+          })
+        );
+        const chunkSuccess = results.filter((r) => r.status === "fulfilled").length;
+        addedCount += chunkSuccess;
+        if (i === 0 && chunkSuccess === 0) break;
       }
-    }
 
-    console.log(`[seedAdditionalAthletes] Se sincronizaron ${addedCount} nuevos deportistas en Firestore.`);
-    return addedCount;
-  } catch (error) {
-    console.error("Error al sincronizar deportistas adicionales en Firestore:", error);
-    return 0;
-  }
+      console.log(`[seedAdditionalAthletes] Se sincronizaron ${addedCount} nuevos deportistas en Firestore.`);
+      return addedCount;
+    } catch (error) {
+      console.error("Error al sincronizar deportistas adicionales en Firestore:", error);
+      return 0;
+    } finally {
+      seedingAthletesInFlight = null;
+    }
+  })();
+
+  return seedingAthletesInFlight;
 }

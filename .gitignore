@@ -13,6 +13,7 @@ dist-ssr
 *.local
 checkpoints/
 pagina soul/
+deportistas_soul_global.csv
 
 # Editor directories and files
 .vscode/*
