@@ -1228,16 +1228,16 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
           </div>
         )}
 
-        {/* BARRA DE NAVEGACIÓN SUPERIOR — CHASIS DEPORTIVO AGRESIVO (OBSIDIANA + ROJO) */}
-        <header className="sticky top-0 z-50 bg-[#140B0D] border-b-[3px] border-[#8A0F24] text-[#FFFFFF] shadow-[0_8px_28px_rgba(20,11,13,0.45)]">
-          {/* Franja superior izquierda: Acceso directo al Login del Staff / Admin */}
-          <div className="border-b border-[#8A0F24]/40 bg-[#0D0608]">
-            <div className="max-w-7xl mx-auto px-4 sm:px-8 py-1.5 flex items-center justify-start">
+        {/* BARRA DE NAVEGACIÓN SUPERIOR — COMPACTA EN UNA SOLA FILA (OBSIDIANA + ROJO) */}
+        <header className="sticky top-0 z-50 bg-[#140B0D] border-b-2 border-[#8A0F24] text-[#FFFFFF] shadow-[0_6px_22px_rgba(20,11,13,0.42)]">
+          {/* Franja superior delgada: Acceso directo al Login del Staff / Admin */}
+          <div className="border-b border-[#8A0F24]/35 bg-[#0D0608]">
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-0.5 flex items-center justify-start">
               <Link
                 to="/login"
-                className="group inline-flex items-center gap-2 px-3.5 py-1 rounded-none bg-[#220F14] border border-[#8A0F24]/80 text-[11px] sm:text-xs font-semibold text-[#F5EFE6] hover:bg-[#8A0F24] hover:border-[#FBF7F0]/40 transition-colors"
+                className="group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-none bg-[#220F14] border border-[#8A0F24]/70 text-[10px] sm:text-[11px] font-semibold text-[#F5EFE6] hover:bg-[#8A0F24] hover:border-[#FBF7F0]/40 transition-colors"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-[#E11D48] group-hover:text-white shrink-0" />
+                <ShieldCheck className="w-3 h-3 text-[#E11D48] group-hover:text-white shrink-0" />
                 <span className="opacity-90">¿Eres parte del staff?</span>
                 <span className="font-extrabold uppercase tracking-wider text-[#F5EFE6] group-hover:underline underline-offset-2">
                   Inicia sesión
@@ -1246,16 +1246,16 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
             </div>
           </div>
 
-          <div className="h-1.5 w-full sport-stripes" />
+          <div className="h-1 w-full sport-stripes" />
 
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex flex-col lg:flex-row items-center justify-between gap-3.5">
-            {/* Logo e Identidad */}
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 sm:py-2 flex flex-col lg:flex-row items-center justify-between gap-2 lg:gap-3">
+            {/* Logo e Identidad compacto */}
             <button
               type="button"
               onClick={() => navigateToSpace("hero")}
-              className="flex items-center gap-3 text-left shrink-0"
+              className="flex items-center gap-2.5 text-left shrink-0"
             >
-              <div className="w-12 h-12 rounded-full border-2 border-[#8A0F24] p-0.5 bg-[#2A070F] overflow-hidden shrink-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#8A0F24] p-0.5 bg-[#2A070F] overflow-hidden shrink-0">
                 <img
                   src={themeAssets.logoUrl}
                   onError={(e) => {
@@ -1266,19 +1266,19 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                 />
               </div>
               <div>
-                <span className="font-sport font-black italic text-2xl sm:text-3xl tracking-wider uppercase text-[#FFFFFF] block leading-none">
+                <span className="font-sport font-black italic text-xl sm:text-2xl tracking-wider uppercase text-[#FFFFFF] block leading-none">
                   SOUL <span className="text-[#E11D48]">VOLEY</span>
                 </span>
-                <span className="block mt-0.5 text-[#DDD4C4]">
-                  <EstiloSoul withHash className="text-lg leading-none" />
+                <span className="block text-[#DDD4C4]">
+                  <EstiloSoul withHash className="text-sm sm:text-base leading-none" />
                 </span>
               </div>
             </button>
 
-            {/* Navegación Principal — Bloques Angulares Deportivos */}
+            {/* Navegación Principal — Una sola línea limpia en escritorio */}
             <nav
               aria-label="Navegación principal"
-              className="flex flex-wrap items-center justify-center gap-1.5 bg-[#220F14] px-2.5 py-1.5 border border-[#8A0F24]/60"
+              className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-1 bg-[#220F14] px-2 py-1 border border-[#8A0F24]/60"
             >
               {SPACES_NAV.map((item) => {
                 const isActive = activeSpace === item.id;
@@ -1287,7 +1287,7 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                     key={item.id}
                     type="button"
                     onClick={() => navigateToSpace(item.id)}
-                    className={`px-3.5 py-1.5 font-sport font-extrabold uppercase tracking-wider text-base transition-colors ${
+                    className={`px-2.5 xl:px-3 py-1 font-sport font-extrabold uppercase tracking-wide text-sm xl:text-[15px] whitespace-nowrap transition-colors ${
                       isActive
                         ? "-skew-x-12 bg-[#8A0F24] text-[#FFFFFF] border border-[#FFFFFF]/30"
                         : "text-[#E5E0D8] hover:text-[#FFFFFF] hover:bg-[#3A121C]"
@@ -1303,20 +1303,20 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
             </nav>
 
             {/* CTA Rápidos en Cabecera */}
-            <div className="hidden xl:flex items-center gap-2.5 shrink-0">
+            <div className="hidden xl:flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setCourtesySaved(false);
                   setCourtesyModalOpen(true);
                 }}
-                className="px-4 py-2 -skew-x-12 border-2 border-[#FFFFFF]/70 bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF] hover:text-[#140B0D] font-sport font-black uppercase tracking-wider text-base transition-colors"
+                className="px-3.5 py-1 -skew-x-12 border-2 border-[#FFFFFF]/70 bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF] hover:text-[#140B0D] font-sport font-black uppercase tracking-wider text-sm whitespace-nowrap transition-colors"
               >
                 <span className="inline-block skew-x-12">Cortesía</span>
               </button>
               <Link
                 to="/inscripcion"
-                className="px-5 py-2 -skew-x-12 bg-[#8A0F24] border-2 border-[#8A0F24] text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black uppercase tracking-wider text-base transition-colors"
+                className="px-4 py-1 -skew-x-12 bg-[#8A0F24] border-2 border-[#8A0F24] text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black uppercase tracking-wider text-sm whitespace-nowrap transition-colors"
               >
                 <span className="inline-block skew-x-12">Inscríbete</span>
               </Link>
@@ -2983,17 +2983,17 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
       )}
 
       {/* =========================================================================
-          BARRA DE NAVEGACIÓN SUPERIOR — BOTONES EN ACENTO DORADO + "SOUL" CURSIVA
+          BARRA DE NAVEGACIÓN SUPERIOR — COMPACTA EN UNA SOLA FILA
           ========================================================================= */}
       <header
-        className="sticky top-0 z-50 backdrop-blur-xl border-b shadow-[0_8px_32px_rgba(0,0,0,0.55)]"
+        className="sticky top-0 z-50 backdrop-blur-xl border-b shadow-[0_6px_24px_rgba(0,0,0,0.5)]"
         style={{
           backgroundColor: "rgb(var(--color-background-rgb) / 0.88)",
           borderColor: "rgb(var(--color-accent-rgb) / 0.42)",
           color: "var(--color-text-primary)"
         }}
       >
-        {/* Franja superior izquierda: Acceso directo al Login del Staff / Admin */}
+        {/* Franja superior delgada: Acceso directo al Login del Staff / Admin */}
         <div
           className="border-b"
           style={{
@@ -3001,17 +3001,17 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
             borderColor: "rgb(var(--color-accent-rgb) / 0.2)"
           }}
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center justify-start">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-0.5 flex items-center justify-start">
             <Link
               to="/login"
-              className="group inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_16px_rgb(var(--color-accent-rgb)/0.35)]"
+              className="group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition-all duration-200 hover:shadow-[0_0_14px_rgb(var(--color-accent-rgb)/0.35)]"
               style={{
                 backgroundColor: "rgb(var(--color-surface-rgb) / 0.88)",
                 borderColor: "rgb(var(--color-accent-rgb) / 0.55)",
                 color: "var(--color-text-primary)"
               }}
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+              <ShieldCheck className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
               <span className="opacity-90">¿Eres parte del staff?</span>
               <span className="font-extrabold uppercase tracking-wider text-[var(--color-accent)] group-hover:underline underline-offset-2">
                 Inicia sesión
@@ -3020,19 +3020,19 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row items-center justify-between gap-3.5">
-          {/* Logo e Identidad con "SOUL" en cursiva */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 sm:py-2 flex flex-col lg:flex-row items-center justify-between gap-2 lg:gap-3">
+          {/* Logo e Identidad compacto */}
           <button
             type="button"
             onClick={() => navigateToSpace("hero")}
-            className="flex items-center gap-3 text-left shrink-0"
+            className="flex items-center gap-2.5 text-left shrink-0"
           >
             <div
-              className="w-12 h-12 rounded-full border-2 p-0.5 overflow-hidden shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 p-0.5 overflow-hidden shrink-0"
               style={{
                 borderColor: "var(--color-accent)",
                 backgroundColor: "var(--color-surface)",
-                boxShadow: "0 0 18px rgb(var(--color-accent-rgb) / 0.32)"
+                boxShadow: "0 0 14px rgb(var(--color-accent-rgb) / 0.3)"
               }}
             >
               <img
@@ -3045,20 +3045,20 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
               />
             </div>
             <div>
-              <span className="font-sport font-black text-2xl sm:text-3xl tracking-wider uppercase block leading-none text-[var(--color-text-primary)]">
+              <span className="font-sport font-black text-xl sm:text-2xl tracking-wider uppercase block leading-none text-[var(--color-text-primary)]">
                 <SoulWord className="text-[var(--color-accent)]" />{" "}
                 <span className="opacity-95">VOLEY</span>
               </span>
-              <span className="block mt-0.5 text-[var(--color-accent)]">
-                <EstiloSoul withHash className="text-lg leading-none" />
+              <span className="block text-[var(--color-accent)]">
+                <EstiloSoul withHash className="text-sm sm:text-base leading-none" />
               </span>
             </div>
           </button>
 
-          {/* Navegación Principal — Botones Dorados / Acento Metálico */}
+          {/* Navegación Principal — Una sola línea limpia en escritorio */}
           <nav
             aria-label="Navegación principal"
-            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
+            className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-1 xl:gap-1.5"
           >
             {SPACES_NAV.map((item) => {
               const isActive = activeSpace === item.id;
@@ -3067,9 +3067,9 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
                   key={item.id}
                   type="button"
                   onClick={() => navigateToSpace(item.id)}
-                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all duration-200 ${
+                  className={`px-2.5 xl:px-3 py-1.5 rounded-full text-[11px] xl:text-xs font-extrabold uppercase tracking-wide whitespace-nowrap transition-all duration-200 ${
                     isActive
-                      ? "soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 shadow-[0_0_22px_rgb(var(--color-accent-rgb)/0.45)]"
+                      ? "soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 shadow-[0_0_18px_rgb(var(--color-accent-rgb)/0.42)]"
                       : "bg-[color:rgb(var(--color-surface-rgb)/0.88)] border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] hover:border-white/80 hover:bg-[color:rgb(var(--color-accent-rgb)/0.2)]"
                   }`}
                 >
@@ -3080,21 +3080,21 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
             })}
           </nav>
 
-          {/* CTA Rápidos en Cabecera en Acento Metálico */}
-          <div className="hidden xl:flex items-center gap-2.5 shrink-0">
+          {/* CTA Rápidos en Cabecera */}
+          <div className="hidden xl:flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setCourtesySaved(false);
                 setCourtesyModalOpen(true);
               }}
-              className="px-4 py-2 rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.8)] bg-[color:rgb(var(--color-surface-rgb)/0.9)] text-[var(--color-accent)] hover:bg-[color:rgb(var(--color-accent-rgb)/0.2)] font-extrabold text-xs uppercase tracking-wider transition-colors"
+              className="px-3 py-1.5 rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.8)] bg-[color:rgb(var(--color-surface-rgb)/0.9)] text-[var(--color-accent)] hover:bg-[color:rgb(var(--color-accent-rgb)/0.2)] font-extrabold text-[11px] uppercase tracking-wider whitespace-nowrap transition-colors"
             >
               Cortesía
             </button>
             <Link
               to="/inscripcion"
-              className="px-5 py-2 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-xs uppercase tracking-wider shadow-[0_4px_18px_rgb(var(--color-accent-rgb)/0.38)] transition-transform hover:-translate-y-0.5"
+              className="px-3.5 py-1.5 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-[11px] uppercase tracking-wider whitespace-nowrap shadow-[0_4px_14px_rgb(var(--color-accent-rgb)/0.35)] transition-transform hover:-translate-y-0.5"
             >
               Inscríbete
             </Link>
@@ -3102,7 +3102,7 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
         </div>
       </header>
 
-      {/* Marco superior temático (guirnalda de luces navideñas / telarañas de Halloween) */}
+      {/* Marco superior temático (cintillo festivo / telarañas de Halloween) */}
       <SeasonalTopFrame effect={activeTheme.decorationEffect} />
 
       {/* =========================================================================

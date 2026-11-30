@@ -27,7 +27,7 @@ export const SEASONAL_DECORATION_OPTIONS: {
     value: "christmas",
     label: "Navidad (Nieve, luces festivas y gorro navideño)",
     shortTag: "Navidad",
-    description: "Copos de nieve cayendo, guirnalda de luces, muérdago y gorro sobre el escudo."
+    description: "Copos de nieve cayendo, destellos dorados, cintillo festivo y gorro sobre el escudo."
   },
   {
     value: "halloween",

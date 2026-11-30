@@ -70,7 +70,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     id: "navidad-soul",
     name: "Navidad",
     description:
-      "Edición navideña de alta gama con fondo editorial de pino y luces, guirnalda realista, gorro de terciopelo 3D sobre el escudo, medallón barroco, nieve cristalina y banner de voleibol.",
+      "Edición navideña de alta gama con fondo editorial de pino y luces, gorro de terciopelo 3D sobre el escudo, medallón barroco, nieve cristalina y banner de voleibol.",
     isActive: false,
     isDefault: false,
     decorationEffect: "christmas",

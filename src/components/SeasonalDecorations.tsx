@@ -131,7 +131,7 @@ function SparkStar({ className, style }: { className?: string; style?: CSSProper
 
 /**
  * Marco superior temático de alta definición (se renderiza justo debajo de la barra superior).
- * - Navidad: guirnalda realista de pino escarchado con luces.
+ * - Navidad: cintillo festivo fino en verde, carmesí y dorado.
  * - Halloween: telarañas góticas en ambas esquinas superiores.
  * - Torneo: cinta luminosa de Temporada de Campeonato (oro y carmesí de coliseo).
  * - San Valentín / Día de la Madre / Día del Padre / Independencia de Colombia: cintillo editorial temático.
@@ -139,33 +139,13 @@ function SparkStar({ className, style }: { className?: string; style?: CSSProper
 export function SeasonalTopFrame({ effect = "none" }: { effect?: SeasonalDecorationEffect }) {
   if (effect === "christmas") {
     return (
-      <div
-        className="pointer-events-none relative z-30 w-full overflow-hidden -mb-14 sm:-mb-20 lg:-mb-24 select-none"
-        aria-hidden="true"
-      >
-        <div className="relative max-w-[1680px] mx-auto">
-          <img
-            src="/themes/navidad-garland.png"
-            alt=""
-            className="w-full h-24 sm:h-32 lg:h-40 object-cover object-top drop-shadow-[0_14px_22px_rgba(0,0,0,0.72)]"
-          />
-          {GARLAND_GLINTS.map((g, i) => (
-            <span
-              key={i}
-              className="absolute rounded-full animate-soul-twinkle"
-              style={{
-                left: g.left,
-                top: g.top,
-                width: `${g.size}px`,
-                height: `${g.size}px`,
-                animationDelay: g.delay,
-                background:
-                  "radial-gradient(circle, rgba(255,248,210,0.95) 0%, rgba(244,208,111,0.55) 45%, transparent 72%)",
-                boxShadow: "0 0 18px rgba(244,208,111,0.85)"
-              }}
-            />
-          ))}
-        </div>
+      <div className="pointer-events-none relative z-30 w-full select-none" aria-hidden="true">
+        <div
+          className="h-1.5 w-full shadow-[0_4px_22px_rgba(244,208,111,0.42)]"
+          style={{
+            background: "linear-gradient(90deg, #14532D 0%, #8F1426 28%, #F4D06F 50%, #8F1426 72%, #14532D 100%)"
+          }}
+        />
       </div>
     );
   }

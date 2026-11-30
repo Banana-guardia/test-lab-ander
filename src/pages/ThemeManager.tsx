@@ -920,13 +920,15 @@ export default function ThemeManager() {
                       />
                     )}
 
-                    {/* Adorno superior real en simulador según efecto de temporada */}
+                    {/* Adorno superior en simulador según efecto de temporada */}
                     {editingDraft.decorationEffect === "christmas" && (
-                      <img
-                        src="/themes/navidad-garland.png"
-                        alt=""
+                      <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-0 inset-x-0 w-full h-12 object-cover object-top z-20 drop-shadow-[0_6px_12px_rgba(0,0,0,0.7)]"
+                        className="pointer-events-none absolute top-0 inset-x-0 h-1.5 z-20 shadow-[0_3px_14px_rgba(244,208,111,0.4)]"
+                        style={{
+                          background:
+                            "linear-gradient(90deg, #14532D 0%, #8F1426 28%, #F4D06F 50%, #8F1426 72%, #14532D 100%)"
+                        }}
                       />
                     )}
                     {editingDraft.decorationEffect === "halloween" && (
