@@ -45,8 +45,13 @@ service cloud.firestore {
       allow write: if isAdminOrMarketing();
     }
 
+    match /configuracion/enrollment_settings {
+      allow read: if true;
+      allow write: if isAdmin() || currentUserRole() == 'management';
+    }
+
     match /configuracion/{docId} {
-      allow read, write: if isAuthenticated() && docId != 'marketing_landing' && docId != 'theme_catalog';
+      allow read, write: if isAuthenticated() && docId != 'marketing_landing' && docId != 'theme_catalog' && docId != 'enrollment_settings';
     }
 
     // =========================================================================

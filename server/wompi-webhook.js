@@ -1116,9 +1116,67 @@ export async function handlePortalPaymentNotificationsRoute(req, res) {
 // ============================================================================
 
 const SOLICITUDES_FILE = path.join(LOGS_DIR, 'solicitudes.json');
+const ENROLLMENT_CONFIG_FILE = path.join(LOGS_DIR, 'enrollment-config.json');
 const solicitudesStreamClients = new Set();
 const notifiedSolicitudIds = new Set();
-const DEFAULT_ADMIN_WHATSAPP_PHONE = '3213248713';
+const DEFAULT_ADMIN_WHATSAPP_PHONE = '3054353865';
+
+function sanitizeAdminPhoneDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('57')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+function readEnrollmentAlertConfig() {
+  try {
+    if (fs.existsSync(ENROLLMENT_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ENROLLMENT_CONFIG_FILE, 'utf8'));
+      const clean = sanitizeAdminPhoneDigits(parsed?.adminWhatsappPhone || '');
+      if (clean.length >= 10 && clean.length <= 15) {
+        return {
+          adminWhatsappPhone: clean,
+          updatedAt: Number(parsed?.updatedAt) || 0
+        };
+      }
+    }
+  } catch (_) {}
+  const envPhone = sanitizeAdminPhoneDigits(process.env.ADMIN_WHATSAPP_PHONE || '');
+  return {
+    adminWhatsappPhone: envPhone.length >= 10 ? envPhone : DEFAULT_ADMIN_WHATSAPP_PHONE,
+    updatedAt: 0
+  };
+}
+
+function writeEnrollmentAlertConfig(rawPhone, updatedAt = Date.now()) {
+  const clean = sanitizeAdminPhoneDigits(rawPhone);
+  if (clean.length < 10 || clean.length > 15) {
+    throw new Error('Número de WhatsApp inválido. Debe tener entre 10 y 15 dígitos.');
+  }
+  const payload = {
+    adminWhatsappPhone: clean,
+    updatedAt: Number(updatedAt) || Date.now()
+  };
+  fs.mkdirSync(LOGS_DIR, { recursive: true });
+  fs.writeFileSync(ENROLLMENT_CONFIG_FILE, JSON.stringify(payload, null, 2), 'utf8');
+  return payload;
+}
+
+function resolveEnrollmentAdminPhone(record = {}) {
+  const stored = readEnrollmentAlertConfig();
+  const payloadPhone = sanitizeAdminPhoneDigits(record.notify_whatsapp_phone || '');
+  const payloadUpdatedAt = Number(record.notify_whatsapp_updated_at) || 0;
+
+  if (
+    payloadPhone.length >= 10 &&
+    payloadPhone.length <= 15 &&
+    (stored.updatedAt === 0 || payloadUpdatedAt > stored.updatedAt)
+  ) {
+    return payloadPhone;
+  }
+  return stored.adminWhatsappPhone || DEFAULT_ADMIN_WHATSAPP_PHONE;
+}
 
 /**
  * Construye el mensaje de WhatsApp con el resumen completo del nuevo prospecto
@@ -1218,7 +1276,7 @@ function broadcastSolicitudesStream(list, latestRecord = null) {
 
 export async function handleSolicitudesRoute(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -1228,6 +1286,50 @@ export async function handleSolicitudesRoute(req, res) {
   }
 
   const cleanUrl = (req.url || '').split('?')[0];
+
+  // Configuración dinámica del número de WhatsApp que recibe alertas de nuevas inscripciones
+  if (cleanUrl === '/api/solicitudes/config') {
+    if (req.method === 'GET') {
+      const cfg = readEnrollmentAlertConfig();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          adminWhatsappPhone: cfg.adminWhatsappPhone,
+          updatedAt: cfg.updatedAt,
+          defaultPhone: DEFAULT_ADMIN_WHATSAPP_PHONE
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'PUT' || req.method === 'POST') {
+      try {
+        const bodyRaw = await readRequestBody(req);
+        const body = bodyRaw ? JSON.parse(bodyRaw) : {};
+        const saved = writeEnrollmentAlertConfig(body.adminWhatsappPhone || body.phone || '', body.updatedAt);
+        console.log(
+          `📲 [Solicitudes Config] Número WhatsApp de nuevas inscripciones actualizado a ${saved.adminWhatsappPhone}.`
+        );
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            adminWhatsappPhone: saved.adminWhatsappPhone,
+            updatedAt: saved.updatedAt
+          })
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Número inválido' }));
+      }
+      return;
+    }
+
+    res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
+    return;
+  }
 
   if (req.method === 'GET' && cleanUrl === '/api/solicitudes/stream') {
     res.writeHead(200, {
@@ -1282,7 +1384,7 @@ export async function handleSolicitudesRoute(req, res) {
       writeStoredSolicitudes(filtered);
       broadcastSolicitudesStream(filtered, record);
 
-      const adminPhone = (process.env.ADMIN_WHATSAPP_PHONE || DEFAULT_ADMIN_WHATSAPP_PHONE).trim();
+      const adminPhone = resolveEnrollmentAdminPhone(record);
       const shouldNotifyWhatsApp = Boolean(adminPhone && !alreadyExists && !notifiedSolicitudIds.has(record.id));
       if (shouldNotifyWhatsApp) {
         notifiedSolicitudIds.add(record.id);

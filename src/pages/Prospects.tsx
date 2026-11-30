@@ -31,10 +31,20 @@ import {
   Eye,
   HeartPulse,
   FileText,
-  X
+  X,
+  Pencil,
+  Save,
+  RotateCcw
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { normalizePlanName } from "@/lib/plans";
+import {
+  DEFAULT_ENROLLMENT_WHATSAPP_PHONE,
+  loadEnrollmentAlertConfig,
+  saveEnrollmentAlertPhone,
+  formatEnrollmentPhoneDisplay,
+  sanitizeEnrollmentPhone
+} from "@/lib/enrollmentSettings";
 
 export interface SolicitudArchivos {
   certificadoEpsNombre?: string | null;
@@ -100,6 +110,64 @@ export default function Prospects() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [selectedSolicitudForReview, setSelectedSolicitudForReview] = useState<Solicitud | null>(null);
+
+  // Número de WhatsApp editable al que llegan los mensajes de nuevas inscripciones
+  const [alertPhone, setAlertPhone] = useState<string>(DEFAULT_ENROLLMENT_WHATSAPP_PHONE);
+  const [editingAlertPhone, setEditingAlertPhone] = useState<boolean>(false);
+  const [alertPhoneDraft, setAlertPhoneDraft] = useState<string>(DEFAULT_ENROLLMENT_WHATSAPP_PHONE);
+  const [savingAlertPhone, setSavingAlertPhone] = useState<boolean>(false);
+  const [alertPhoneError, setAlertPhoneError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadEnrollmentAlertConfig().then((cfg) => {
+      if (!active) return;
+      setAlertPhone(cfg.phone);
+      setAlertPhoneDraft(cfg.phone);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveAlertPhone = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setAlertPhoneError(null);
+    try {
+      setSavingAlertPhone(true);
+      const saved = await saveEnrollmentAlertPhone(alertPhoneDraft);
+      setAlertPhone(saved.phone);
+      setAlertPhoneDraft(saved.phone);
+      setEditingAlertPhone(false);
+      setNotification(
+        `Número de WhatsApp para nuevas inscripciones actualizado a +57 ${formatEnrollmentPhoneDisplay(saved.phone)}.`
+      );
+      setTimeout(() => setNotification(null), 6000);
+    } catch (err: any) {
+      setAlertPhoneError(err?.message || "No se pudo guardar el número de WhatsApp.");
+    } finally {
+      setSavingAlertPhone(false);
+    }
+  };
+
+  const handleResetDefaultAlertPhone = async () => {
+    setAlertPhoneError(null);
+    try {
+      setSavingAlertPhone(true);
+      const saved = await saveEnrollmentAlertPhone(DEFAULT_ENROLLMENT_WHATSAPP_PHONE);
+      setAlertPhone(saved.phone);
+      setAlertPhoneDraft(saved.phone);
+      setEditingAlertPhone(false);
+      setNotification(
+        `Número restablecido a +57 ${formatEnrollmentPhoneDisplay(saved.phone)}.`
+      );
+      setTimeout(() => setNotification(null), 5000);
+    } catch (err: any) {
+      setAlertPhoneError(err?.message || "No se pudo restablecer el número.");
+    } finally {
+      setSavingAlertPhone(false);
+    }
+  };
 
   // 1. Escuchar Deportistas existentes (Firestore + LocalStorage) para saber quiénes ya fueron migrados
   useEffect(() => {
@@ -510,6 +578,111 @@ export default function Prospects() {
             </Button>
           </Link>
         </div>
+      </div>
+
+      {/* Configuración editable del número WhatsApp receptor de alertas de nuevas inscripciones */}
+      <div className="bg-white dark:bg-zinc-900 border border-emerald-200/80 dark:border-emerald-500/25 rounded-xl p-4 sm:p-5 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <MessageCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  WhatsApp receptor de nuevas inscripciones
+                </h2>
+                <Badge
+                  variant="outline"
+                  className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 text-[11px] font-mono"
+                >
+                  +57 {formatEnrollmentPhoneDisplay(alertPhone)}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Los avisos de cada nueva inscripción web se envían a este número. Puedes cambiarlo aquí en cualquier momento.
+              </p>
+            </div>
+          </div>
+
+          {!editingAlertPhone ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setAlertPhoneDraft(alertPhone);
+                setAlertPhoneError(null);
+                setEditingAlertPhone(true);
+              }}
+              className="text-xs font-semibold border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 self-start lg:self-center shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5 mr-1.5" />
+              Cambiar número
+            </Button>
+          ) : (
+            <form onSubmit={handleSaveAlertPhone} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+              <div className="relative flex-1 sm:w-52">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 select-none">
+                  +57
+                </span>
+                <Input
+                  type="tel"
+                  inputMode="numeric"
+                  value={alertPhoneDraft}
+                  onChange={(e) => setAlertPhoneDraft(e.target.value.replace(/[^\d+\s-]/g, ""))}
+                  placeholder="3054353865"
+                  aria-label="Número de WhatsApp para alertas de inscripciones"
+                  className="pl-11 h-10 sm:h-9 text-base sm:text-sm font-mono font-semibold"
+                  required
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingAlertPhone}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-9 text-xs"
+                >
+                  <Save className="w-3.5 h-3.5 mr-1.5" />
+                  {savingAlertPhone ? "Guardando..." : "Guardar"}
+                </Button>
+                {sanitizeEnrollmentPhone(alertPhone) !== DEFAULT_ENROLLMENT_WHATSAPP_PHONE && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={savingAlertPhone}
+                    onClick={handleResetDefaultAlertPhone}
+                    className="h-9 text-xs"
+                    title={`Restablecer a ${DEFAULT_ENROLLMENT_WHATSAPP_PHONE}`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                    3054353865
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={savingAlertPhone}
+                  onClick={() => {
+                    setEditingAlertPhone(false);
+                    setAlertPhoneError(null);
+                  }}
+                  className="h-9 text-xs"
+                >
+                  Cancelar
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+        {alertPhoneError && (
+          <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 mt-2 font-medium">
+            {alertPhoneError}
+          </p>
+        )}
       </div>
 
       {/* Tarjetas de Métricas */}

@@ -3,6 +3,12 @@ import { Link } from "react-router-dom";
 import { db, sendPortalPaymentNotification } from "@/lib/firebase";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { PAYMENT_PLANS, ENROLLMENT_LABEL, getPlanDetails } from "@/lib/plans";
+import {
+  DEFAULT_ENROLLMENT_WHATSAPP_PHONE,
+  loadEnrollmentAlertConfig,
+  formatEnrollmentPhoneDisplay,
+  toWhatsAppE164
+} from "@/lib/enrollmentSettings";
 import { formatCurrency } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,7 +34,8 @@ import {
   ClipboardCheck,
   Pencil,
   ShieldCheck,
-  ArrowLeft
+  ArrowLeft,
+  MessageCircle
 } from "lucide-react";
 
 /** Clases estandarizadas para diferenciar claramente los espacios de respuesta (inputs) de las preguntas (labels) */
@@ -278,6 +285,25 @@ export default function EnrollmentWizard() {
   const [consentAccepted, setConsentAccepted] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submittedSuccess, setSubmittedSuccess] = useState<boolean>(false);
+  const [enrollmentAlertPhone, setEnrollmentAlertPhone] = useState<string>(DEFAULT_ENROLLMENT_WHATSAPP_PHONE);
+  const [enrollmentAlertUpdatedAt, setEnrollmentAlertUpdatedAt] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    const refreshAlertPhone = () => {
+      loadEnrollmentAlertConfig().then((cfg) => {
+        if (!active) return;
+        setEnrollmentAlertPhone(cfg.phone);
+        setEnrollmentAlertUpdatedAt(cfg.updatedAt);
+      });
+    };
+    refreshAlertPhone();
+    window.addEventListener("soul-enrollment-config-updated", refreshAlertPhone);
+    return () => {
+      active = false;
+      window.removeEventListener("soul-enrollment-config-updated", refreshAlertPhone);
+    };
+  }, []);
 
   const [form, setForm] = useState<EnrollmentFormState>({
     nombresCompletos: "",
@@ -649,7 +675,12 @@ export default function EnrollmentWizard() {
 
       let savedAnywhere = false;
 
-      const solicitudRecord = { id: solicitudId, ...solicitudPayload };
+      const solicitudRecord = {
+        id: solicitudId,
+        ...solicitudPayload,
+        notify_whatsapp_phone: enrollmentAlertPhone,
+        notify_whatsapp_updated_at: enrollmentAlertUpdatedAt
+      };
       try {
         const stored: any[] = JSON.parse(localStorage.getItem("soul_local_solicitudes") || "[]");
         stored.unshift(solicitudRecord);
@@ -755,6 +786,19 @@ export default function EnrollmentWizard() {
   };
 
   if (submittedSuccess) {
+    const whatsappNotifyMessage = [
+      "🏐 *NUEVA INSCRIPCIÓN - SOUL VOLEY*",
+      `👤 *Estudiante:* ${form.nombresCompletos} (${form.tipoDocumento} ${form.numeroDocumento})`,
+      `📱 *Teléfono:* ${form.telefonoContacto}`,
+      `📏 *Biometría:* ${form.edad} años | ${form.alturaCm} cm | ${form.pesoKg} kg${computedBmi ? ` | IMC ${computedBmi}` : ""}`,
+      `👨‍👩‍👧 *Acudiente(s):* ${form.nombresPadresAcudientes}`,
+      `🏥 *EPS:* ${form.epsEstudiante} | *Alergias:* ${form.alergias}`,
+      `📋 *Plan elegido:* ${form.planAPagar} (${formatCurrency(totalAmount)})`
+    ].join("\n");
+    const whatsappNotifyHref = `https://wa.me/${toWhatsAppE164(enrollmentAlertPhone)}?text=${encodeURIComponent(
+      whatsappNotifyMessage
+    )}`;
+
     return (
       <div className="max-w-2xl mx-auto py-4 sm:py-10 px-1 sm:px-4 [color-scheme:light]">
         <Card className="bg-white dark:bg-white border-2 border-slate-200 dark:border-slate-200 text-slate-900 dark:text-slate-900 shadow-lg shadow-slate-200/70 rounded-2xl sm:rounded-3xl">
@@ -784,7 +828,7 @@ export default function EnrollmentWizard() {
               <div>• Plan Elegido: {form.planAPagar} — Valor en portapapeles: <strong className="text-emerald-700">{totalAmount}</strong></div>
             </div>
 
-            <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row flex-wrap justify-center gap-3 pt-2">
               <Button
                 type="button"
                 onClick={async () => {
@@ -803,6 +847,15 @@ export default function EnrollmentWizard() {
               >
                 Continuar a Nequi / Wompi
               </Button>
+              <a
+                href={whatsappNotifyHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl px-5 shadow-sm transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>Enviar aviso por WhatsApp ({formatEnrollmentPhoneDisplay(enrollmentAlertPhone)})</span>
+              </a>
               <Button
                 type="button"
                 variant="outline"

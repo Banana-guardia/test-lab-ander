@@ -129,8 +129,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 1C. Endpoint de Solicitudes de Inscripción (+ stream SSE)
-  if (cleanPath === '/api/solicitudes' || cleanPath === '/api/solicitudes/stream') {
+  // 1C. Endpoint de Solicitudes de Inscripción (+ stream SSE y configuración de WhatsApp de alertas)
+  if (
+    cleanPath === '/api/solicitudes' ||
+    cleanPath === '/api/solicitudes/stream' ||
+    cleanPath === '/api/solicitudes/config'
+  ) {
     handleSolicitudesRoute(req, res);
     return;
   }
