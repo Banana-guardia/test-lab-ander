@@ -60,22 +60,23 @@
 
     /* =====================================================================
        VARIABLES DINÁMICAS DEL MOTOR DE TEMAS PÚBLICO (ThemeProvider)
+       Base por defecto: Mármol Beige Oficial + Obsidiana + Rojo Carmesí
        ===================================================================== */
-    --color-primary: #5B1894;
-    --color-primary-rgb: 91 24 148;
-    --color-secondary: #181622;
-    --color-secondary-rgb: 24 22 34;
-    --color-accent: #E5C158;
-    --color-accent-rgb: 229 193 88;
-    --color-background: #09060F;
-    --color-background-rgb: 9 6 15;
-    --color-surface: #15121F;
-    --color-surface-rgb: 21 18 31;
-    --color-text-primary: #FFFFFF;
-    --color-text-primary-rgb: 255 255 255;
-    --color-text-secondary: #D4D4D8;
-    --color-text-secondary-rgb: 212 212 216;
-    --color-on-accent: #140C02;
+    --color-primary: #8A0F24;
+    --color-primary-rgb: 138 15 36;
+    --color-secondary: #140B0D;
+    --color-secondary-rgb: 20 11 13;
+    --color-accent: #E11D48;
+    --color-accent-rgb: 225 29 72;
+    --color-background: #EDE3D2;
+    --color-background-rgb: 237 227 210;
+    --color-surface: #6E1225;
+    --color-surface-rgb: 110 18 37;
+    --color-text-primary: #140B0D;
+    --color-text-primary-rgb: 20 11 13;
+    --color-text-secondary: #2C1A1D;
+    --color-text-secondary-rgb: 44 26 29;
+    --color-on-accent: #FFFFFF;
     --color-on-primary: #FFFFFF;
     --font-heading: 'Barlow Condensed', 'Oswald', 'Arial Narrow', Impact, sans-serif;
     --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

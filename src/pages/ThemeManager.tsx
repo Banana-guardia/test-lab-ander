@@ -85,8 +85,8 @@ const ASSET_SLOTS: {
   {
     key: "backgroundPatternUrl",
     label: "Patrón o Textura de Fondo",
-    description: "Textura sutil detrás de la atmósfera del sitio (ej. mármol, copos, arena).",
-    placeholder: "/bg-soul-official.jpg o https://..."
+    description: "Textura sutil detrás de la atmósfera del sitio (ej. mármol beige, mármol vino, copos, arena).",
+    placeholder: "/bg-soul-marble-beige.jpg o https://..."
   },
   {
     key: "badgeOrDecorationUrl",

@@ -1037,6 +1037,1845 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     </div>
   );
 
+  /** Diseño normal por defecto del club: Estética deportiva SOUL sobre Mármol Beige */
+  const isBeigeMarbleDefault =
+    (activeTheme.id === "base-club" || Boolean(activeTheme.isDefault)) &&
+    (activeTheme.decorationEffect || "none") === "none";
+
+  if (isBeigeMarbleDefault) {
+    const beigeBgUrl = themeAssets.backgroundPatternUrl?.trim() || "/bg-soul-marble-beige.jpg";
+    const usesLegacyRedMarbleFile = beigeBgUrl.toLowerCase().includes("bg-soul-official");
+
+    const renderBeigeSocialLinksGrid = () => (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full">
+        {SOCIAL_LINKS.map((social) => {
+          const Icon = social.icon;
+          return (
+            <a
+              key={social.name}
+              href={social.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-4 px-5 py-4 rounded-none bg-[#6E1225] border-2 border-[#140B0D] text-[#FFFFFF] hover:bg-[#140B0D] hover:border-[#8A0F24] sport-btn-shadow group"
+            >
+              <div className="w-12 h-12 rounded-none bg-[#140B0D] border border-[#8A0F24] text-[#FFFFFF] group-hover:bg-[#8A0F24] flex items-center justify-center shrink-0 transition-colors">
+                <Icon className="w-6 h-6" />
+              </div>
+              <div className="text-left min-w-0">
+                <span className="block font-sport font-black italic uppercase text-2xl tracking-wide leading-none">
+                  {social.name}
+                </span>
+                <span className="block text-sm text-[#DDD4C4] font-semibold truncate mt-1">
+                  {social.handle}
+                </span>
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    );
+
+    const renderBeigeLocationBlock = () => (
+      <div
+        id="ubicacion-club"
+        className="rounded-none bg-[#6E1225] text-[#F5F2EB] border-[3px] border-[#140B0D] sport-card-shadow overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+      >
+        <div className="lg:col-span-5 p-7 sm:p-10 flex flex-col justify-between gap-6 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[#140B0D] text-left">
+          <div className="space-y-5">
+            <span className="inline-block -skew-x-12 px-4 py-1.5 bg-[#140B0D] border-l-4 border-[#D91E3E] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest">
+              <span className="inline-block skew-x-12">Sede Oficial • Cancha</span>
+            </span>
+
+            <h3 className="font-sport font-black italic uppercase text-4xl sm:text-5xl text-[#FFFFFF] tracking-tight leading-[0.95]">
+              Entrena con nosotros en Bogotá
+            </h3>
+
+            <p className="text-base sm:text-lg text-[#E5E0D8] leading-relaxed">
+              Contamos con canchas reglamentarias de voleibol de piso con acceso rápido y zonas de parqueo para deportistas y familias.
+            </p>
+
+            <div className="space-y-3.5 pt-2">
+              <div className="flex items-start gap-4 p-4 rounded-none bg-[#140B0D]/80 border-l-4 border-[#D91E3E]">
+                <MapPin className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
+                    Sede Principal • Parque del Country Sur
+                  </p>
+                  <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">
+                    Carrera 10C con Calle 31 Sur (cerca a estación TransMilenio Country Sur), Bogotá D.C., Colombia
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-4 p-4 rounded-none bg-[#140B0D]/80 border-l-4 border-[#D91E3E]">
+                <Clock className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
+                    Horarios de Atención y Cancha
+                  </p>
+                  <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">
+                    Lun a Vie: 4:00 PM – 10:00 PM • Sáb y Dom: 7:00 AM – 12:00 PM
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-4 p-4 rounded-none bg-[#140B0D]/80 border-l-4 border-[#D91E3E]">
+                <Phone className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
+                    Línea Directa y WhatsApp
+                  </p>
+                  <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">+57 {WHATSAPP_DISPLAY}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <a
+              href="https://www.google.com/maps/search/?api=1&query=Parque+Country+Sur+Bogota+Colombia"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#140B0D] hover:bg-[#140B0D] hover:text-[#FFFFFF] font-sport font-black italic uppercase tracking-wider text-xl sport-btn-shadow"
+            >
+              <Navigation className="w-5 h-5" />
+              <span>Abrir Google Maps</span>
+            </a>
+
+            <a
+              href={`https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(
+                "Hola estilosoul, ¿me compartes la ubicación exacta de la cancha para hoy?"
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-none bg-[#140B0D] border-2 border-[#FBF7F0]/40 text-[#FFFFFF] hover:bg-[#8A0F24] font-sport font-black italic uppercase tracking-wider text-xl transition-colors"
+            >
+              <span>Cómo llegar</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 flex flex-col bg-[#6C1427]/90 min-h-[360px] lg:min-h-[460px]">
+          <iframe
+            title="Mapa de Ubicación Club de Voleibol SOUL - Parque del Country Sur, Bogotá"
+            src="https://maps.google.com/maps?q=Parque%20Country%20Sur%20Bogota%20Colombia&t=&z=16&ie=UTF8&iwloc=&output=embed"
+            className="w-full flex-1 min-h-[340px] border-0"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+          <div className="px-6 py-4 bg-[#4D0C1A] border-t border-[#963146]/65 flex flex-wrap items-center justify-between gap-2 text-sm text-[#DDD4C4]">
+            <span className="font-semibold text-[#F5F2EB]">
+              Parque del Country Sur — Bogotá D.C., Colombia
+            </span>
+            <EstiloSoul withHash className="text-xl text-[#DDD4C4]" />
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div
+        data-theme-effect="none"
+        data-soul-default="beige-marble"
+        className="font-landing w-full min-h-screen flex flex-col bg-[#EDE3D2] text-[#231417] selection:bg-[#7A1328] selection:text-[#FFFFFF] relative overflow-x-hidden"
+      >
+        {/* Fondo Mármol Beige Oficial por Defecto */}
+        <div
+          className="fixed inset-0 pointer-events-none z-0"
+          style={
+            usesLegacyRedMarbleFile
+              ? {
+                  backgroundImage: `url('${beigeBgUrl}')`,
+                  backgroundSize: "cover",
+                  backgroundPosition: "center center",
+                  backgroundRepeat: "no-repeat",
+                  filter: "grayscale(1) invert(1) contrast(1.55) brightness(1.06)",
+                  mixBlendMode: "multiply",
+                  opacity: 0.42
+                }
+              : {
+                  backgroundImage: `url('${beigeBgUrl}')`,
+                  backgroundSize: "cover",
+                  backgroundPosition: "center center",
+                  backgroundRepeat: "no-repeat",
+                  opacity: 0.94
+                }
+          }
+        />
+        <div className="fixed inset-0 pointer-events-none z-0 bg-[#EDE3D2]/15" />
+
+        {/* BARRA DE MODO VISTA PREVIA POR URL (?previewTheme=ID) */}
+        {isPreviewMode && (
+          <div className="relative z-[60] px-4 py-2.5 border-b-2 border-[#140B0D] bg-[#8A0F24] text-white text-xs sm:text-sm font-bold flex flex-wrap items-center justify-center gap-3 shadow-lg">
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>
+                Modo Vista Previa activo: <strong>{activeTheme.name}</strong> (aún no publicado para visitantes)
+              </span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await activateTheme(activeTheme.id);
+                  clearPreview();
+                }}
+                className="px-3 py-1 rounded-none bg-[#140B0D] text-white hover:bg-zinc-800 text-xs font-extrabold uppercase tracking-wider transition-colors"
+              >
+                Activar ahora
+              </button>
+              <Link
+                to="/admin/disenos"
+                className="px-3 py-1 rounded-none bg-[#FBF7F0] text-[#140B0D] hover:bg-white text-xs font-extrabold uppercase tracking-wider transition-colors"
+              >
+                Volver al catálogo
+              </Link>
+              <button
+                type="button"
+                onClick={clearPreview}
+                className="px-2.5 py-1 rounded-none border border-white/40 hover:bg-black/20 text-xs font-bold transition-colors"
+              >
+                Salir
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* BARRA DE NAVEGACIÓN SUPERIOR — CHASIS DEPORTIVO AGRESIVO (OBSIDIANA + ROJO) */}
+        <header className="sticky top-0 z-50 bg-[#140B0D] border-b-[3px] border-[#8A0F24] text-[#FFFFFF] shadow-[0_8px_28px_rgba(20,11,13,0.45)]">
+          {/* Franja superior izquierda: Acceso directo al Login del Staff / Admin */}
+          <div className="border-b border-[#8A0F24]/40 bg-[#0D0608]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-8 py-1.5 flex items-center justify-start">
+              <Link
+                to="/login"
+                className="group inline-flex items-center gap-2 px-3.5 py-1 rounded-none bg-[#220F14] border border-[#8A0F24]/80 text-[11px] sm:text-xs font-semibold text-[#F5EFE6] hover:bg-[#8A0F24] hover:border-[#FBF7F0]/40 transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#E11D48] group-hover:text-white shrink-0" />
+                <span className="opacity-90">¿Eres parte del staff?</span>
+                <span className="font-extrabold uppercase tracking-wider text-[#F5EFE6] group-hover:underline underline-offset-2">
+                  Inicia sesión
+                </span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full sport-stripes" />
+
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex flex-col lg:flex-row items-center justify-between gap-3.5">
+            {/* Logo e Identidad */}
+            <button
+              type="button"
+              onClick={() => navigateToSpace("hero")}
+              className="flex items-center gap-3 text-left shrink-0"
+            >
+              <div className="w-12 h-12 rounded-full border-2 border-[#8A0F24] p-0.5 bg-[#2A070F] overflow-hidden shrink-0">
+                <img
+                  src={themeAssets.logoUrl}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                  }}
+                  alt="Club SOUL"
+                  className="w-full h-full object-contain rounded-full"
+                />
+              </div>
+              <div>
+                <span className="font-sport font-black italic text-2xl sm:text-3xl tracking-wider uppercase text-[#FFFFFF] block leading-none">
+                  SOUL <span className="text-[#E11D48]">VOLEY</span>
+                </span>
+                <span className="block mt-0.5 text-[#DDD4C4]">
+                  <EstiloSoul withHash className="text-lg leading-none" />
+                </span>
+              </div>
+            </button>
+
+            {/* Navegación Principal — Bloques Angulares Deportivos */}
+            <nav
+              aria-label="Navegación principal"
+              className="flex flex-wrap items-center justify-center gap-1.5 bg-[#220F14] px-2.5 py-1.5 border border-[#8A0F24]/60"
+            >
+              {SPACES_NAV.map((item) => {
+                const isActive = activeSpace === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateToSpace(item.id)}
+                    className={`px-3.5 py-1.5 font-sport font-extrabold uppercase tracking-wider text-base transition-colors ${
+                      isActive
+                        ? "-skew-x-12 bg-[#8A0F24] text-[#FFFFFF] border border-[#FFFFFF]/30"
+                        : "text-[#E5E0D8] hover:text-[#FFFFFF] hover:bg-[#3A121C]"
+                    }`}
+                  >
+                    <span className={`inline-block ${isActive ? "skew-x-12" : ""}`}>
+                      <span className="hidden sm:inline">{item.label}</span>
+                      <span className="sm:hidden">{item.shortLabel}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* CTA Rápidos en Cabecera */}
+            <div className="hidden xl:flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCourtesySaved(false);
+                  setCourtesyModalOpen(true);
+                }}
+                className="px-4 py-2 -skew-x-12 border-2 border-[#FFFFFF]/70 bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF] hover:text-[#140B0D] font-sport font-black uppercase tracking-wider text-base transition-colors"
+              >
+                <span className="inline-block skew-x-12">Cortesía</span>
+              </button>
+              <Link
+                to="/inscripcion"
+                className="px-5 py-2 -skew-x-12 bg-[#8A0F24] border-2 border-[#8A0F24] text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black uppercase tracking-wider text-base transition-colors"
+              >
+                <span className="inline-block skew-x-12">Inscríbete</span>
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        {/* CONTENIDO PRINCIPAL */}
+        <main className="flex-1 flex flex-col relative z-10">
+          {/* ESPACIO 1 — INICIO / HERO DEPORTIVO SOBRE MÁRMOL BEIGE */}
+          {activeSpace === "hero" && (
+            <section
+              id="hero"
+              className="flex-1 min-h-[calc(100vh-116px)] py-10 sm:py-14 px-4 sm:px-8 flex flex-col justify-center items-center text-center"
+            >
+              <div className="max-w-4xl mx-auto w-full flex flex-col items-center">
+                {/* Cinta Superior Deportiva */}
+                <div className="inline-flex items-center -skew-x-12 px-5 py-2 bg-[#140B0D] border-l-[5px] border-[#8A0F24] text-[#FFFFFF] mb-7">
+                  <span className="inline-flex items-center gap-2 skew-x-12 font-sport font-extrabold text-sm sm:text-base tracking-widest uppercase">
+                    <Flame className="w-4 h-4 text-[#E11D48] shrink-0" />
+                    <span>Voleibol de Piso • Parque del Country Sur • Bogotá</span>
+                  </span>
+                </div>
+
+                {/* Emblema Oficial del Club como Protagonista */}
+                <div className="mb-7 relative inline-flex items-center justify-center">
+                  <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full border-[4px] border-[#140B0D] p-2.5 bg-[#6E1225] sport-card-shadow-red flex items-center justify-center">
+                    <img
+                      src={themeAssets.logoUrl}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                      }}
+                      alt="Emblema Oficial Club de Voleibol SOUL"
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  </div>
+                </div>
+
+                {/* Título Principal Agresivo de Alto Impacto */}
+                <h1 className="font-sport font-black italic uppercase text-5xl sm:text-7xl lg:text-8xl text-[#140B0D] tracking-tight leading-[0.9]">
+                  CLUB DE VOLEIBOL{" "}
+                  <span className="text-[#8A0F24]">SOUL</span>
+                </h1>
+
+                {/* Firma Oficial en Cursiva */}
+                <div className="mt-3">
+                  <EstiloSoul withHash className="text-4xl sm:text-5xl text-[#8A0F24] leading-none" />
+                </div>
+
+                {/* Frase Deportiva Limpia */}
+                <p className="font-sport font-extrabold uppercase tracking-wider text-xl sm:text-2xl text-[#140B0D] mt-5 max-w-2xl">
+                  “Libertad para ser tu mejor versión.”
+                </p>
+
+                {/* Franja Corta de Impacto */}
+                <div className="w-28 h-2 sport-stripes border border-[#140B0D] mt-5" />
+
+                {/* LLAMADOS A LA ACCIÓN PRINCIPALES (CTA) */}
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-4 w-full sm:w-auto mt-8">
+                  <Link
+                    to="/inscripcion"
+                    className="inline-flex items-center justify-center gap-2.5 px-9 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
+                  >
+                    <span>Inscríbete</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtesySaved(false);
+                      setCourtesyModalOpen(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-2.5 px-9 py-3.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
+                  >
+                    <Calendar className="w-5 h-5 text-[#E11D48]" />
+                    <span>Agenda tu cortesía</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("informacion")}
+                    className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#140B0D] hover:bg-[#8A0F24] hover:text-[#FFFFFF] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
+                  >
+                    <Info className="w-5 h-5" />
+                    <span>El Club</span>
+                  </button>
+                </div>
+
+                {/* Banner Opcional si Marketing agregó heroBannerUrl */}
+                {themeAssets.heroBannerUrl && (
+                  <div className="w-full max-w-3xl mt-10 rounded-none overflow-hidden border-[3px] border-[#140B0D] sport-card-shadow relative">
+                    <img
+                      src={themeAssets.heroBannerUrl}
+                      alt={`Banner ${activeTheme.name}`}
+                      className="w-full h-52 sm:h-64 object-cover object-center"
+                    />
+                  </div>
+                )}
+
+                {/* Barra Compacta de 3 Indicadores Deportivos */}
+                <div className="grid grid-cols-3 gap-3.5 sm:gap-5 w-full max-w-2xl mt-10">
+                  <div className="py-3.5 px-3 rounded-none bg-[#6E1225] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow">
+                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">06 DÍAS</p>
+                    <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
+                      Entreno semanal
+                    </p>
+                  </div>
+                  <div className="py-3.5 px-3 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow-red">
+                    <p className="font-sport font-black italic text-3xl sm:text-4xl text-[#E11D48] leading-none">
+                      04 NIVELES
+                    </p>
+                    <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
+                      Base a Selección
+                    </p>
+                  </div>
+                  <div className="py-3.5 px-3 rounded-none bg-[#6E1225] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow">
+                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">GRATIS</p>
+                    <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
+                      1ª Clase cortesía
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 2 — INFORMACIÓN BÁSICA Y SERVICIOS */}
+          {activeSpace === "informacion" && (
+            <section
+              id="informacion"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
+            >
+              <div className="max-w-7xl mx-auto w-full space-y-10">
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b-4 border-[#140B0D] pb-6">
+                  <div className="max-w-3xl">
+                    <span className="inline-block -skew-x-12 px-4 py-1.5 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest mb-3">
+                      <span className="inline-block skew-x-12">ADN Competitivo del Club</span>
+                    </span>
+                    <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-[0.94]">
+                      Conoce la propuesta de{" "}
+                      <EstiloSoul withHash className="text-5xl sm:text-6xl text-[#8A0F24]" />
+                    </h2>
+                    <p className="text-lg sm:text-xl text-[#2C1A1D] mt-3 leading-relaxed font-semibold">
+                      Entrenamientos estructurados por edad y nivel, planes flexibles y primera clase de cortesía gratuita en Bogotá.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <Link
+                      to="/inscripcion"
+                      className="px-6 py-3 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-xl inline-flex items-center gap-2 sport-btn-shadow"
+                    >
+                      <span>Inscríbete</span>
+                      <ArrowRight className="w-5 h-5" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCourtesySaved(false);
+                        setCourtesyModalOpen(true);
+                      }}
+                      className="px-6 py-3 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic uppercase tracking-wider text-xl sport-btn-shadow"
+                    >
+                      Agenda tu cortesía
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3 Pilares Atléticos */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {[
+                    {
+                      num: "01",
+                      icon: Flame,
+                      title: "Disciplina en Cancha",
+                      desc: "Superación y constancia técnica en cada sesión de entrenamiento y juego.",
+                      img: "/catalogo/spike.jpg",
+                      alt: "Remate en cancha de voleibol"
+                    },
+                    {
+                      num: "02",
+                      icon: HeartHandshake,
+                      title: "Pertenencia de Equipo",
+                      desc: "Unión, comunicación y orgullo de familia deportiva dentro y fuera del campo.",
+                      img: "/catalogo/defense.jpg",
+                      alt: "Defensa de equipo en voleibol"
+                    },
+                    {
+                      num: "03",
+                      icon: Award,
+                      title: "Desarrollo Integral",
+                      desc: "Preparación técnica, física y competitiva desde edades tempranas hasta selección.",
+                      img: "/catalogo/block.jpg",
+                      alt: "Bloqueo profesional en voleibol"
+                    }
+                  ].map((pillar) => {
+                    const PIcon = pillar.icon;
+                    return (
+                      <div
+                        key={pillar.title}
+                        className="rounded-none bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow overflow-hidden flex flex-col"
+                      >
+                        <div className="h-1.5 w-full sport-stripes" />
+                        <div className="relative h-36 overflow-hidden border-b-[3px] border-[#140B0D]">
+                          <img
+                            src={pillar.img}
+                            alt={pillar.alt}
+                            className="w-full h-full object-cover object-center contrast-110"
+                          />
+                          <div className="absolute bottom-3 left-3 w-11 h-11 rounded-none bg-[#140B0D] border-2 border-[#8A0F24] flex items-center justify-center text-[#FFFFFF]">
+                            <PIcon className="w-5 h-5" />
+                          </div>
+                          <span className="absolute top-2 right-3 font-sport font-black italic text-4xl text-[#FFFFFF]/80 leading-none">
+                            {pillar.num}
+                          </span>
+                        </div>
+                        <div className="p-6 space-y-2">
+                          <h3 className="font-sport font-black italic uppercase text-2xl sm:text-3xl text-[#FFFFFF] tracking-wide leading-none">
+                            {pillar.title}
+                          </h3>
+                          <p className="text-base text-[#F0E6DC] leading-relaxed">{pillar.desc}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                  {/* Servicios y Propuesta */}
+                  <div className="lg:col-span-6 p-7 sm:p-9 rounded-none bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow flex flex-col justify-between gap-8">
+                    <div className="space-y-6">
+                      <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] tracking-wide border-b-2 border-[#140B0D] pb-3">
+                        Propuesta y Servicios
+                      </h3>
+                      <p className="text-base sm:text-lg text-[#E5E0D8] leading-relaxed">
+                        En el Club de Voleibol SOUL trabajamos fundamentos técnicos, preparación física específica y sistema de juego para ligas y torneos.
+                      </p>
+
+                      <ul className="space-y-4">
+                        <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
+                          <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Categorías disponibles:</strong> Iniciación Mixta, Fundamentación U15 / Sub-18, Tecnificación Femenina y Masculina, Juvenil U17, Sub-21 y Mayores.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
+                          <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Inscripción oficial:</strong> $120.000 (incluye uniforme y afiliación anual).
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
+                          <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Planes mensuales:</strong> Desde $80.000 pronto pago (8, 12 y 16 clases por ciclo).
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
+                          <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Clase de cortesía gratuita:</strong> Evaluación inicial sin costo para ubicarte en el grupo ideal.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="flex flex-wrap gap-3 pt-4 border-t border-[#963146]/65">
+                      <button
+                        type="button"
+                        onClick={() => navigateToSpace("precios")}
+                        className="px-6 py-3.5 rounded-none bg-[#F5F2EB] text-[#4A0B18] border-2 border-[#140B0D] hover:bg-[#DDD4C4] font-bold text-base transition-colors"
+                      >
+                        Ver Lista de Precios
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateToSpace("ubicacion")}
+                        className="px-6 py-3.5 rounded-none bg-[#140B0D] border-2 border-[#140B0D] text-[#F5F2EB] hover:bg-[#8A0F24] font-bold text-base transition-colors"
+                      >
+                        Ver Ubicación y Mapa
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Resumen de Horarios */}
+                  <div className="lg:col-span-6 p-7 sm:p-9 rounded-none bg-[#140B0D] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow-red flex flex-col justify-between gap-8">
+                    <div className="space-y-6">
+                      <div className="flex items-center justify-between gap-4 border-b-2 border-[#8A0F24] pb-3">
+                        <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] tracking-wide">
+                          Resumen de Horarios
+                        </h3>
+                        <Calendar className="w-7 h-7 text-[#E11D48] shrink-0" />
+                      </div>
+
+                      <div className="divide-y divide-[#963146]/65 border-t border-b border-[#963146]/65">
+                        {SCHEDULES.map((sched) => (
+                          <div
+                            key={sched.day}
+                            className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                          >
+                            <div>
+                              <span className="text-base sm:text-lg font-extrabold text-[#F5F2EB] tracking-wide">
+                                {sched.day}
+                              </span>
+                              <p className="text-sm sm:text-base text-[#D6CEC2]">
+                                {sched.items.map((i) => i.category).slice(0, 2).join(" • ")}
+                                {sched.items.length > 2 ? ` (+${sched.items.length - 2})` : ""}
+                              </p>
+                            </div>
+                            <span className="font-mono text-base font-bold text-[#DDD4C4] shrink-0">
+                              {sched.shortRange}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() => navigateToSpace("horarios")}
+                        className="px-6 py-3.5 rounded-none bg-[#DDD4C4] text-[#140B0D] hover:bg-[#F5F2EB] font-bold text-base inline-flex items-center gap-2 transition-colors"
+                      >
+                        <span>Ver horarios detallados</span>
+                        <ArrowRight className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateToSpace("pagos")}
+                        className="px-6 py-3.5 rounded-none bg-[#8A0F24] border border-[#BD4D63]/75 text-[#F5F2EB] hover:bg-[#A8132D] font-bold text-base transition-colors"
+                      >
+                        Ir al Portal de Pagos
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 3 — HORARIOS DE ENTRENAMIENTO DETALLADOS */}
+          {activeSpace === "horarios" && (
+            <section
+              id="horarios"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8"
+            >
+              <div className="max-w-7xl mx-auto">
+                <div className="text-center mb-10">
+                  <div className="inline-flex flex-wrap items-center justify-center gap-3">
+                    <span className="inline-block -skew-x-12 bg-[#8A0F24] border-2 border-[#140B0D] text-[#FFFFFF] font-sport font-black italic text-4xl sm:text-6xl px-6 py-1.5 uppercase tracking-wide sport-btn-shadow">
+                      <span className="inline-block skew-x-12">Horarios de</span>
+                    </span>
+                    <span className="font-sport font-black italic text-4xl sm:text-6xl text-[#140B0D] uppercase tracking-wide">
+                      Entrenamiento
+                    </span>
+                  </div>
+                  <p className="text-[#2C1A1D] text-lg sm:text-xl mt-4 max-w-2xl mx-auto font-semibold">
+                    Jornadas semanales clasificadas por nivel y categoría oficial en voleibol de piso.
+                  </p>
+                </div>
+
+                {/* Barra Deportiva de Preparación en Cancha */}
+                <div className="mb-10 rounded-none bg-[#140B0D] text-[#FFFFFF] border-[3px] border-[#140B0D] sport-card-shadow-red overflow-hidden">
+                  <div className="h-2 w-full sport-stripes" />
+                  <div className="grid grid-cols-1 md:grid-cols-12 items-center">
+                    <div className="md:col-span-3 h-36 md:h-full overflow-hidden border-b-2 md:border-b-0 md:border-r-2 border-[#8A0F24]">
+                      <img
+                        src="/catalogo/serve.jpg"
+                        alt="Concentración antes del saque en entrenamiento de voleibol"
+                        className="w-full h-full object-cover object-center contrast-110"
+                      />
+                    </div>
+                    <div className="md:col-span-9 p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <span className="font-sport font-black uppercase tracking-widest text-sm text-[#E11D48]">
+                          Sede Activa // Parque del Country Sur
+                        </span>
+                        <h3 className="font-sport font-black italic text-2xl sm:text-3xl text-[#FFFFFF] uppercase tracking-wide">
+                          Prepárate para entrenar al 100% en cancha
+                        </h3>
+                        <p className="text-sm sm:text-base text-[#DDD4C4]">
+                          Llega 10 minutos antes con ropa deportiva, tenis de agarre, hidratación y rodilleras recomendadas.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCourtesySaved(false);
+                          setCourtesyModalOpen(true);
+                        }}
+                        className="px-6 py-3 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#FFFFFF]/30 hover:bg-[#A8132D] font-sport font-black italic text-xl uppercase tracking-wider shrink-0 transition-colors"
+                      >
+                        Reservar prueba
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                  {SCHEDULES.map((sched, sIdx) => (
+                    <div
+                      key={sched.day}
+                      className="bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow rounded-none overflow-hidden flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="bg-[#140B0D] px-6 py-4 border-b-[3px] border-[#8A0F24] flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3.5">
+                            <div className="w-11 h-11 rounded-none bg-[#8A0F24] flex items-center justify-center text-[#FFFFFF] shrink-0">
+                              <Calendar className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <h3 className="font-sport font-black italic text-3xl text-[#FFFFFF] tracking-wide uppercase leading-none">
+                                {sched.day}
+                              </h3>
+                              <span className="text-xs font-mono font-bold text-[#DDD4C4] uppercase">
+                                {sched.shortRange}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="font-sport font-black italic text-3xl text-[#FFFFFF]/25 select-none">
+                            0{sIdx + 1}
+                          </span>
+                        </div>
+
+                        <div className="p-6 space-y-3.5">
+                          {sched.items.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="p-4 rounded-none bg-[#140B0D]/75 border-l-4 border-[#E11D48]"
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <p className="font-mono text-base font-extrabold text-[#FFFFFF]">
+                                  {item.time}
+                                </p>
+                                <span className="-skew-x-12 text-xs font-sport font-extrabold uppercase tracking-wider px-2.5 py-0.5 bg-[#8A0F24] text-[#FFFFFF]">
+                                  <span className="inline-block skew-x-12">{item.levelTag}</span>
+                                </span>
+                              </div>
+                              <p className="font-sport font-black italic text-xl text-[#F5EFE6] uppercase tracking-wide">
+                                {item.category}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="px-6 py-3.5 bg-[#4D0C1A] border-t-2 border-[#140B0D] flex items-center justify-between text-sm text-[#DDD4C4]">
+                        <span className="font-sport font-extrabold uppercase tracking-wider">Club SOUL</span>
+                        <EstiloSoul withHash className="text-2xl text-[#FFFFFF]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => navigateToSpace("precios")}
+                    className="px-8 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic text-2xl uppercase tracking-wider flex items-center gap-2.5 sport-btn-shadow"
+                  >
+                    <span>Ver Lista de Precios</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtesySaved(false);
+                      setCourtesyModalOpen(true);
+                    }}
+                    className="px-8 py-3.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic text-2xl uppercase tracking-wider sport-btn-shadow"
+                  >
+                    Agenda tu cortesía
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 4 — LISTA DE PRECIOS Y PLANES */}
+          {activeSpace === "precios" && (
+            <section
+              id="precios"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8"
+            >
+              <div className="max-w-7xl mx-auto">
+                <div className="flex flex-col md:flex-row items-center justify-between gap-6 mb-12 pb-6 border-b-4 border-[#140B0D]">
+                  <div>
+                    <span className="inline-block -skew-x-12 px-4 py-1 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm tracking-widest uppercase mb-2">
+                      <span className="inline-block skew-x-12">Tarifas y Membresías 2026</span>
+                    </span>
+                    <h2 className="font-sport font-black italic text-5xl sm:text-6xl text-[#140B0D] uppercase tracking-tight leading-none mt-1">
+                      Lista de <span className="text-[#8A0F24]">Precios</span>
+                    </h2>
+                    <p className="text-[#2C1A1D] text-lg mt-2 max-w-2xl font-semibold">
+                      Planes adaptados a tu frecuencia de entrenamiento y objetivos competitivos en voleibol de piso.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    <div className="text-right hidden sm:block">
+                      <span className="font-sport font-black uppercase text-sm text-[#8A0F24] tracking-widest block">
+                        Oficial
+                      </span>
+                      <span className="font-sport font-black italic text-2xl text-[#140B0D] tracking-wider">
+                        SOUL VOLLEYBALL
+                      </span>
+                    </div>
+                    <div className="w-20 h-20 rounded-full border-[3px] border-[#140B0D] p-1.5 bg-[#6E1225] flex items-center justify-center">
+                      <img
+                        src={themeAssets.logoUrl}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                        }}
+                        alt="Escudo Oficial SOUL"
+                        className="w-full h-full object-contain rounded-full"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+                  {PRICE_LIST.map((plan) => (
+                    <div
+                      key={plan.id}
+                      className="bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow rounded-none flex flex-col justify-between overflow-hidden relative"
+                    >
+                      <div>
+                        <div className="h-1.5 w-full sport-stripes" />
+                        <div className="bg-[#140B0D] px-5 py-3.5 border-b-2 border-[#8A0F24] flex items-center justify-between gap-2">
+                          <span className="font-sport font-extrabold text-sm text-[#DDD4C4] uppercase tracking-widest">
+                            {plan.tag}
+                          </span>
+                          <span className="-skew-x-12 text-xs font-sport font-black uppercase text-[#FFFFFF] bg-[#8A0F24] px-2.5 py-0.5">
+                            <span className="inline-block skew-x-12">{plan.classes}</span>
+                          </span>
+                        </div>
+
+                        <div className="p-5">
+                          {plan.isOnlinePayment && (
+                            <div className="mb-3 inline-block bg-[#FBF7F0] text-[#140B0D] border border-[#140B0D] font-sport font-black uppercase text-xs px-2.5 py-0.5 tracking-wider">
+                              Pago en línea Wompi
+                            </div>
+                          )}
+
+                          <h3 className="font-sport font-black italic uppercase text-3xl text-[#FFFFFF] mb-4 tracking-wide leading-none">
+                            {plan.name}
+                          </h3>
+
+                          <div className="space-y-4 pt-4 border-t-2 border-[#140B0D]/50">
+                            <div>
+                              <p className="font-sport font-bold text-sm text-[#DDD4C4] uppercase tracking-wider">
+                                Pronto Pago
+                              </p>
+                              <p className="font-sport font-black italic text-4xl text-[#FFFFFF] tracking-tight leading-none mt-1">
+                                {formatCurrency(plan.prontoPago)}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="font-sport font-bold text-xs text-[#D6CEC2] uppercase tracking-wider">
+                                Precio Normal
+                              </p>
+                              <p className="text-lg font-bold text-[#F0E6DC] font-mono mt-0.5">
+                                {formatCurrency(plan.normal)}
+                              </p>
+                            </div>
+
+                            <div className="pt-3 border-t border-[#140B0D]/40">
+                              <p className="text-sm text-[#F5EFE6] font-bold flex items-center gap-2">
+                                <Users className="w-4 h-4 text-[#FFFFFF] shrink-0" />
+                                <span>{plan.athletesText}</span>
+                              </p>
+                              {plan.note && (
+                                <p className="text-xs text-[#DDD4C4] mt-1">{plan.note}</p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="px-5 py-3 bg-[#4D0C1A] border-t-2 border-[#140B0D] flex items-center justify-between text-xs text-[#DDD4C4]">
+                        <span className="font-sport font-extrabold uppercase tracking-wider">Membresía</span>
+                        <EstiloSoul withHash className="text-xl text-[#FFFFFF]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Banner de Inscripción Agresivo en Obsidiana + Rojo */}
+                <div className="mt-12 max-w-4xl mx-auto rounded-none bg-[#140B0D] text-[#FFFFFF] text-center border-[3px] border-[#8A0F24] sport-card-shadow-red overflow-hidden">
+                  <div className="h-2.5 w-full sport-stripes" />
+                  <div className="p-8 sm:p-10">
+                    <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm px-4 py-1 uppercase tracking-widest mb-4">
+                      <span className="inline-block skew-x-12">Matrícula & Uniforme Oficial</span>
+                    </span>
+                    <h3 className="font-sport font-black italic text-4xl sm:text-5xl text-[#FFFFFF] tracking-tight uppercase leading-[0.96]">
+                      INSCRIPCIÓN: <span className="text-[#E11D48]">$120.000</span> (INCLUYE UNIFORME Y AFILIACIÓN ANUAL)
+                    </h3>
+                    <div className="mt-3">
+                      <EstiloSoul withHash className="text-4xl text-[#DDD4C4]" />
+                    </div>
+
+                    <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+                      <Link
+                        to="/inscripcion"
+                        className="px-8 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#FFFFFF]/30 hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-2xl inline-flex items-center gap-2 transition-colors"
+                      >
+                        <span>Inscríbete ahora</span>
+                        <ArrowRight className="w-5 h-5" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCourtesySaved(false);
+                          setCourtesyModalOpen(true);
+                        }}
+                        className="px-8 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#FBF7F0] hover:bg-[#DDD4C4] font-sport font-black italic uppercase tracking-wider text-2xl transition-colors"
+                      >
+                        Agenda tu cortesía
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 5 — PORTAL DE PAGOS (CON VERIFICACIÓN OBLIGATORIA DE DOCUMENTO COMPLETO) */}
+          {activeSpace === "pagos" && (
+            <section
+              id="pagos"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8"
+            >
+              <div className="max-w-6xl mx-auto space-y-8">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b-4 border-[#140B0D] pb-6">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                      <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm tracking-widest uppercase px-3.5 py-1">
+                        <span className="inline-block skew-x-12">Portal de Pagos</span>
+                      </span>
+                      <span className="border-2 border-[#140B0D] text-[#140B0D] bg-[#FBF7F0] font-sport font-extrabold uppercase tracking-wider text-sm px-3.5 py-0.5">
+                        Verificación por Documento Completo
+                      </span>
+                    </div>
+                    <h2 className="font-sport font-black italic text-4xl sm:text-6xl text-[#140B0D] tracking-tight uppercase leading-none">
+                      Portal de Pagos <span className="text-[#8A0F24]">Oficial</span>
+                    </h2>
+                    <p className="text-[#2C1A1D] text-base sm:text-lg mt-2 font-semibold">
+                      Consulta tu estado de cuenta con tu número de documento completo, paga tu mensualidad o inscríbete a los torneos activos.
+                    </p>
+                  </div>
+
+                  {/* Selector Mensualidades vs Torneos */}
+                  <div className="flex items-center gap-2 bg-[#140B0D] p-1.5 border-2 border-[#140B0D] sport-btn-shadow self-start shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentSubTab("mensualidades")}
+                      className={`flex items-center gap-2 px-5 py-2.5 whitespace-nowrap font-sport font-black italic uppercase tracking-wider text-lg transition-colors ${
+                        paymentSubTab === "mensualidades"
+                          ? "bg-[#8A0F24] text-[#FFFFFF]"
+                          : "text-[#DDD4C4] hover:text-[#FFFFFF] hover:bg-[#2E1017]"
+                      }`}
+                    >
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                      <span>Mensualidades</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentSubTab("torneos")}
+                      className={`flex items-center gap-2 px-5 py-2.5 whitespace-nowrap font-sport font-black italic uppercase tracking-wider text-lg transition-colors ${
+                        paymentSubTab === "torneos"
+                          ? "bg-[#8A0F24] text-[#FFFFFF]"
+                          : "text-[#DDD4C4] hover:text-[#FFFFFF] hover:bg-[#2E1017]"
+                      }`}
+                    >
+                      <Trophy className="w-4 h-4 shrink-0" />
+                      <span>Torneos ({tournaments.length})</span>
+                    </button>
+                  </div>
+                </div>
+
+                {statusMessage && (
+                  <div
+                    className={`p-5 rounded-none border-2 flex items-start justify-between gap-4 sport-card-shadow ${
+                      statusMessage.type === "success"
+                        ? "bg-[#1A241E] border-[#140B0D] text-[#F5F2EB]"
+                        : statusMessage.type === "error"
+                        ? "bg-[#6B1526] border-[#140B0D] text-[#F5F2EB]"
+                        : "bg-[#140B0D] border-[#8A0F24] text-[#F5F2EB]"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      {statusMessage.type === "success" ? (
+                        <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                      ) : statusMessage.type === "error" ? (
+                        <AlertTriangle className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                      ) : (
+                        <Info className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <p className="font-bold text-base">{statusMessage.title}</p>
+                        <p className="text-sm text-[#E5E0D8] mt-1">{statusMessage.description}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStatusMessage(null)}
+                      className="text-base text-[#DDD4C4] hover:text-[#FFFFFF] px-2 py-1 font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                {paymentSubTab === "mensualidades" ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
+                    {/* Columna Izquierda: Verificación de Documento y Pago */}
+                    <div className="lg:col-span-7 space-y-6">
+                      <Card className="bg-[#6E1225] border-2 border-[#140B0D] text-[#F5F2EB] sport-card-shadow rounded-none overflow-hidden">
+                        <div className="h-1.5 w-full sport-stripes" />
+                        <CardHeader className="border-b border-[#963146]/65 pb-5">
+                          <CardTitle className="text-xl font-extrabold text-[#F5F2EB] uppercase tracking-wide flex items-center gap-2.5">
+                            <UserCheck className="w-6 h-6 text-[#DDD4C4]" />
+                            Verificar Deportista y Procesar Pago
+                          </CardTitle>
+                          <CardDescription className="text-[#D6CEC2] text-base">
+                            Ingresa el número de documento completo del deportista para cargar su plan asignado y estado de cuenta.
+                          </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-6 space-y-6">
+                          <form onSubmit={handleLookupByDocument} className="space-y-2.5">
+                            <label
+                              htmlFor="portal-doc-input"
+                              className="text-sm font-bold text-[#DDD4C4] block uppercase tracking-wider"
+                            >
+                              Número de documento completo del deportista <span className="text-rose-200">*</span>
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2.5">
+                              <div className="relative flex items-center flex-1">
+                                <Search className="w-5 h-5 text-[#DDD4C4] absolute left-4 pointer-events-none" />
+                                <input
+                                  id="portal-doc-input"
+                                  type="text"
+                                  inputMode="numeric"
+                                  autoComplete="off"
+                                  value={documentInput}
+                                  onChange={(e) => {
+                                    const cleaned = e.target.value.replace(/[^0-9a-zA-Z\s.-]/g, "");
+                                    setDocumentInput(cleaned);
+                                    if (selectedAthlete) {
+                                      setSelectedAthlete(null);
+                                      setVerifiedDocument("");
+                                    }
+                                    if (lookupError) setLookupError(null);
+                                  }}
+                                  placeholder="Ej. 1098765432 (sin puntos ni espacios)"
+                                  className="w-full bg-[#4D0C1A] border-2 border-[#140B0D] rounded-none pl-12 pr-10 py-3.5 text-base font-mono text-[#FFFFFF] placeholder-[#E5C9CE] placeholder:font-sans focus:outline-none focus:border-[#F5F2EB]"
+                                />
+                                {documentInput && (
+                                  <button
+                                    type="button"
+                                    onClick={handleClearDocumentLookup}
+                                    aria-label="Limpiar documento"
+                                    className="absolute right-3.5 text-[#DDD4C4] hover:text-[#FFFFFF] text-base px-1 font-bold"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={searchingAthletes}
+                                className="px-6 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#140B0D] hover:bg-[#140B0D] hover:text-[#FFFFFF] font-sport font-black italic text-xl uppercase tracking-wider sport-btn-shadow disabled:opacity-60 shrink-0"
+                              >
+                                {searchingAthletes ? "Consultando..." : "Consultar"}
+                              </button>
+                            </div>
+                            <p className="text-xs text-[#E5E0D8]/85 px-0.5">
+                              Ingresa el documento completo del deportista (T.I., C.C., R.C. o C.E.) sin puntos ni espacios para validar su cuenta.
+                            </p>
+
+                            {lookupError && (
+                              <div
+                                role="alert"
+                                className="p-3.5 rounded-none bg-[#140B0D] border-l-4 border-[#E11D48] text-[#F5EFE6] text-xs sm:text-sm flex items-start gap-2.5"
+                              >
+                                <AlertTriangle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+                                <span>{lookupError}</span>
+                              </div>
+                            )}
+                          </form>
+
+                          {selectedAthlete ? (
+                            <div className="space-y-5">
+                              <div className="p-5 rounded-none bg-[#4D0C1A] border-2 border-[#140B0D] space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="text-xs text-[#DDD4C4] uppercase tracking-widest font-bold">
+                                        Estado de Cuenta del Deportista
+                                      </p>
+                                      <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 bg-[#140B0D] border border-[#8A0F24] text-[#F5EFE6]">
+                                        Doc. verificado: {verifiedDocument}
+                                      </span>
+                                    </div>
+                                    <h3 className="text-2xl font-extrabold text-[#FFFFFF] mt-1">
+                                      {selectedAthlete.name}
+                                    </h3>
+                                    <p className="text-sm sm:text-base text-[#D6CEC2]">
+                                      {selectedAthlete.group} • {selectedAthlete.category}
+                                    </p>
+                                  </div>
+
+                                  <div className="text-right">
+                                    <span
+                                      className={`text-xs font-extrabold uppercase px-3.5 py-1.5 border inline-flex items-center gap-1.5 ${
+                                        paymentEligibility.isUpToDate
+                                          ? "border-emerald-400/60 bg-emerald-950/80 text-emerald-200"
+                                          : paymentEligibility.isOverdue
+                                          ? "border-rose-400/60 bg-[#140B0D] text-rose-200"
+                                          : "border-amber-400/60 bg-amber-950/80 text-amber-200"
+                                      }`}
+                                    >
+                                      {paymentEligibility.isUpToDate ? (
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <AlertTriangle className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>{selectedAthlete.financialStatus}</span>
+                                    </span>
+                                    <p className="text-base font-mono font-bold text-[#FFFFFF] mt-1.5">
+                                      {paymentEligibility.isUpToDate
+                                        ? "Saldo pendiente: $0"
+                                        : `Saldo pendiente: ${formatCurrency(paymentEligibility.payableAmount)}`}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {paymentEligibility.isUpToDate ? (
+                                  <div className="p-4 sm:p-5 rounded-none bg-emerald-950/75 border-l-4 border-emerald-400 text-emerald-50 space-y-2">
+                                    <div className="flex items-center gap-2 font-extrabold text-emerald-200 text-base">
+                                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                      <span>{paymentEligibility.statusHeadline}</span>
+                                    </div>
+                                    <p className="text-sm text-emerald-100/90 leading-relaxed">
+                                      {paymentEligibility.statusExplanation}
+                                    </p>
+                                    <div className="pt-1 text-xs text-emerald-200/85 flex flex-wrap gap-4">
+                                      <span>Plan activo: <strong>{currentPlanInfo.name}</strong></span>
+                                      {selectedAthlete.lastPaymentDate && (
+                                        <span>Último pago: <strong>{selectedAthlete.lastPaymentDate}</strong></span>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="pt-4 border-t border-[#963146]/65 bg-[#140B0D] p-4 space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                      <div>
+                                        <span className="text-xs text-[#DDD4C4] uppercase tracking-wider font-semibold block">
+                                          Plan Asignado
+                                        </span>
+                                        <span className="text-lg font-extrabold text-[#FFFFFF] uppercase">
+                                          {currentPlanInfo.name}
+                                        </span>
+                                      </div>
+                                      <div className="text-right">
+                                        <span className="text-xs text-[#DDD4C4] uppercase font-semibold block">
+                                          {paymentEligibility.isOverdue
+                                            ? "Valor Total en Mora (Tarifa Plena)"
+                                            : "Saldo Restante a Pagar"}
+                                        </span>
+                                        <span className="text-2xl font-extrabold text-[#E11D48] font-mono">
+                                          {formatCurrency(totalAmount)}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {paymentEligibility.isOverdue && (
+                                      <div className="p-3.5 bg-[#6E1225] border-l-4 border-[#E11D48] text-[#F5EFE6] text-xs sm:text-sm flex items-start gap-2.5">
+                                        <AlertTriangle className="w-4 h-4 text-[#DDD4C4] shrink-0 mt-0.5" />
+                                        <div>
+                                          <p className="font-bold text-[#FFFFFF]">
+                                            Descuento de Pronto Pago no disponible
+                                          </p>
+                                          <p className="text-[#E5E0D8] mt-0.5 leading-relaxed">
+                                            {paymentEligibility.statusExplanation}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {paymentEligibility.isPartial && selectedAthlete.valorAbonado > 0 && (
+                                      <div className="pt-3 border-t border-[#8A0F24]/50 text-sm flex justify-between text-[#DDD4C4] font-semibold">
+                                        <span>Abono registrado previamente:</span>
+                                        <strong className="font-mono text-[#FFFFFF]">
+                                          {formatCurrency(selectedAthlete.valorAbonado)}
+                                        </strong>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="p-6 rounded-none border-2 border-dashed border-[#DDD4C4]/50 bg-[#4D0C1A] text-center text-sm sm:text-base text-[#E5E0D8] space-y-2">
+                              <p className="font-bold text-[#FFFFFF]">Tu privacidad está protegida</p>
+                              <p className="text-sm text-[#E5E0D8]">
+                                Ingresa el <strong>número de documento completo del deportista</strong> (sin puntos ni espacios) y haz clic en <strong>Consultar</strong> para ver tu estado de cuenta y habilitar el pago.
+                              </p>
+                            </div>
+                          )}
+
+                          {selectedAthlete && (
+                            <div className="pt-4 border-t border-[#963146]/65 space-y-3">
+                              <div className="flex flex-col sm:flex-row gap-3">
+                                {paymentEligibility.canPayMonthly && (
+                                  <Button
+                                    type="button"
+                                    onClick={() =>
+                                      handleOpenWompi(
+                                        undefined,
+                                        `${selectedAthlete.plan} (${selectedAthlete.financialStatus}) — ${selectedAthlete.name}`,
+                                        OFFICIAL_NEQUI_WOMPI_URL
+                                      )
+                                    }
+                                    className="flex-1 bg-[#FBF7F0] hover:bg-[#DDD4C4] text-[#140B0D] border-2 border-[#140B0D] font-extrabold rounded-none py-6 gap-2 text-base uppercase tracking-wide sport-btn-shadow"
+                                  >
+                                    <CreditCard className="w-5 h-5" />
+                                    <span>Pagar {formatCurrency(totalAmount)} en Wompi</span>
+                                    <ExternalLink className="w-4 h-4" />
+                                  </Button>
+                                )}
+
+                                <Button
+                                  type="button"
+                                  onClick={handleContactClubWhatsApp}
+                                  className={`${
+                                    paymentEligibility.canPayMonthly ? "sm:w-auto" : "w-full"
+                                  } bg-[#140B0D] border-2 border-[#140B0D] hover:bg-[#2E1017] text-[#F5F2EB] font-bold rounded-none py-6 px-6 gap-2 text-sm sm:text-base shrink-0`}
+                                >
+                                  <MessageSquare className="w-5 h-5 text-[#E11D48] shrink-0" />
+                                  <span>
+                                    {paymentEligibility.isUpToDate
+                                      ? "Consultar mi estado por WhatsApp"
+                                      : "Enviar comprobante por WhatsApp"}
+                                  </span>
+                                </Button>
+                              </div>
+
+                              <p className="text-xs text-[#E5E0D8]/90 flex items-start gap-1.5 px-1 leading-relaxed">
+                                <Info className="w-3.5 h-3.5 text-[#DDD4C4] shrink-0 mt-0.5" />
+                                <span>
+                                  {paymentEligibility.isUpToDate
+                                    ? "El botón de WhatsApp abre un chat directo con la administración del Club SOUL (305 435 3865) para resolver dudas o solicitar tu paz y salvo."
+                                    : "Al hacer clic en «Enviar comprobante por WhatsApp», se abrirá un chat con tesorería del Club SOUL (305 435 3865) y un mensaje prellenado para adjuntar tu soporte de pago o resolver inquietudes sobre tu saldo."}
+                                </span>
+                              </p>
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </div>
+
+                    {/* Columna Derecha: Guía Clara de Pago Seguro */}
+                    <div className="lg:col-span-5 space-y-6">
+                      <Card className="bg-[#140B0D] border-2 border-[#140B0D] text-[#F5F2EB] sport-card-shadow-red rounded-none overflow-hidden">
+                        <div className="h-1.5 w-full sport-stripes" />
+                        <CardHeader className="border-b-2 border-[#8A0F24] pb-5">
+                          <CardTitle className="text-lg font-extrabold text-[#FFFFFF] uppercase tracking-wide flex items-center gap-2">
+                            <ShieldCheck className="w-5 h-5 text-[#E11D48]" />
+                            Cómo funciona el Portal de Pagos
+                          </CardTitle>
+                          <CardDescription className="text-[#DDD4C4] text-sm">
+                            Consulta privada, tarifas claras y validación directa con el Club SOUL.
+                          </CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="pt-5 space-y-3.5 text-sm text-[#E5E0D8]">
+                          <div className="p-3.5 bg-[#220F14] border-l-4 border-[#8A0F24]">
+                            <p className="font-bold text-[#FFFFFF] text-xs uppercase tracking-wider mb-1">
+                              1. Consulta privada por documento
+                            </p>
+                            <p className="text-xs sm:text-sm leading-relaxed text-[#DDD4C4]">
+                              Ningún listado de deportistas es visible al entrar. Debes ingresar el <strong>número de documento completo del deportista</strong> para validar tu cuenta y habilitar el pago.
+                            </p>
+                          </div>
+
+                          <div className="p-3.5 bg-[#220F14] border-l-4 border-[#8A0F24]">
+                            <p className="font-bold text-[#FFFFFF] text-xs uppercase tracking-wider mb-1">
+                              2. Reglas de mensualidad
+                            </p>
+                            <p className="text-xs sm:text-sm leading-relaxed text-[#DDD4C4]">
+                              Si apareces <strong>Al día</strong>, tu mes ya está cubierto y no se habilitan cobros. Si estás <strong>En mora</strong>, aplica únicamente la tarifa plena o saldo vencido (sin pronto pago).
+                            </p>
+                          </div>
+
+                          <div className="p-3.5 bg-[#220F14] border-l-4 border-[#8A0F24]">
+                            <p className="font-bold text-[#FFFFFF] text-xs uppercase tracking-wider mb-1">
+                              3. Pago en Wompi + Soporte por WhatsApp
+                            </p>
+                            <p className="text-xs sm:text-sm leading-relaxed text-[#DDD4C4]">
+                              Al abrir Nequi / Wompi copiamos el valor exacto automáticamente. Luego puedes usar <strong>«Enviar comprobante por WhatsApp»</strong> para confirmar tu pago con tesorería.
+                            </p>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </div>
+                  </div>
+                ) : (
+                  /* SUB-SECCIÓN DE TORNEOS ACTIVOS (CON VERIFICACIÓN OBLIGATORIA DE DOCUMENTO) */
+                  <div className="space-y-6">
+                    <div className="p-5 sm:p-6 rounded-none bg-[#140B0D] border-2 border-[#8A0F24] text-[#F5F2EB] sport-card-shadow-red">
+                      {selectedAthlete && verifiedDocument ? (
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
+                            <div>
+                              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                                Deportista verificado para pago de torneos
+                              </p>
+                              <p className="text-base font-bold text-[#FFFFFF]">
+                                {selectedAthlete.name}{" "}
+                                <span className="font-mono text-sm text-[#DDD4C4]">
+                                  (Doc. {verifiedDocument})
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleClearDocumentLookup}
+                            className="px-4 py-2 rounded-none border border-[#DDD4C4]/50 text-xs font-bold uppercase tracking-wider text-[#F5EFE6] hover:bg-[#8A0F24] transition-colors"
+                          >
+                            Cambiar documento
+                          </button>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleLookupByDocument} className="space-y-3">
+                          <div>
+                            <label
+                              htmlFor="portal-torneo-doc-input"
+                              className="text-sm font-bold text-[#FFFFFF] block uppercase tracking-wider"
+                            >
+                              Número de documento completo del deportista <span className="text-[#E11D48]">*</span>
+                            </label>
+                            <p className="text-xs sm:text-sm text-[#DDD4C4] mt-0.5">
+                              Antes de pagar la inscripción a un torneo, valida el documento completo del deportista (sin puntos ni espacios).
+                            </p>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2.5">
+                            <div className="relative flex items-center flex-1">
+                              <Search className="w-5 h-5 text-[#DDD4C4] absolute left-4 pointer-events-none" />
+                              <input
+                                id="portal-torneo-doc-input"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                value={documentInput}
+                                onChange={(e) => {
+                                  const cleaned = e.target.value.replace(/[^0-9a-zA-Z\s.-]/g, "");
+                                  setDocumentInput(cleaned);
+                                  if (lookupError) setLookupError(null);
+                                }}
+                                placeholder="Ej. 1098765432 (sin puntos ni espacios)"
+                                className="w-full bg-[#220F14] border-2 border-[#8A0F24]/75 rounded-none pl-12 pr-10 py-3 text-base font-mono text-[#FFFFFF] placeholder-[#DDD4C4]/70 placeholder:font-sans focus:outline-none focus:border-[#FBF7F0]"
+                              />
+                              {documentInput && (
+                                <button
+                                  type="button"
+                                  onClick={handleClearDocumentLookup}
+                                  aria-label="Limpiar documento"
+                                  className="absolute right-4 text-[#DDD4C4] hover:text-[#FFFFFF] text-base px-1 font-bold"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={searchingAthletes}
+                              className="px-6 py-3 rounded-none bg-[#8A0F24] hover:bg-[#A8132D] text-[#FFFFFF] border-2 border-[#FFFFFF]/25 font-sport font-black italic text-lg uppercase tracking-wider disabled:opacity-60 shrink-0 transition-colors"
+                            >
+                              {searchingAthletes ? "Validando..." : "Validar documento"}
+                            </button>
+                          </div>
+                          {lookupError && (
+                            <div
+                              role="alert"
+                              className="p-3 bg-[#6E1225] border-l-4 border-[#E11D48] text-[#F5EFE6] text-xs sm:text-sm flex items-start gap-2"
+                            >
+                              <AlertTriangle className="w-4 h-4 text-[#DDD4C4] shrink-0 mt-0.5" />
+                              <span>{lookupError}</span>
+                            </div>
+                          )}
+                        </form>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {tournaments.map((torneo) => (
+                        <div
+                          key={torneo.id}
+                          className="bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow rounded-none p-7 flex flex-col justify-between"
+                        >
+                          <div>
+                            <span className="inline-block -skew-x-12 text-xs font-sport font-black uppercase tracking-wider text-[#FFFFFF] bg-[#140B0D] border-l-4 border-[#E11D48] px-3.5 py-1 mb-4">
+                              <span className="inline-block skew-x-12">{torneo.categoryTag}</span>
+                            </span>
+                            <h3 className="font-sport font-black italic uppercase text-3xl text-[#FFFFFF] leading-none">
+                              {torneo.name}
+                            </h3>
+                            <p className="text-base text-[#E5E0D8] mt-3 leading-relaxed">
+                              {torneo.description}
+                            </p>
+
+                            <div className="mt-5 pt-4 border-t border-[#963146]/65 space-y-2 text-base text-[#D6CEC2]">
+                              {torneo.date && (
+                                <p className="flex items-center gap-2.5">
+                                  <Calendar className="w-4 h-4 text-[#DDD4C4]" />
+                                  <span>
+                                    Fecha: <strong className="text-[#F5F2EB]">{torneo.date}</strong>
+                                  </span>
+                                </p>
+                              )}
+                              {torneo.sede && (
+                                <p className="flex items-center gap-2.5">
+                                  <MapPin className="w-4 h-4 text-[#DDD4C4]" />
+                                  <span>
+                                    Sede: <strong className="text-[#F5F2EB]">{torneo.sede}</strong>
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-6 pt-5 border-t border-[#963146]/65 flex items-center justify-between gap-3">
+                            <div>
+                              <span className="text-sm text-[#DDD4C4] uppercase font-bold block">
+                                Inscripción
+                              </span>
+                              <span className="text-2xl font-extrabold text-[#F5F2EB] font-mono">
+                                {formatCurrency(torneo.price)}
+                              </span>
+                            </div>
+
+                            <Button
+                              type="button"
+                              onClick={() =>
+                                handleOpenWompi(torneo.price, torneo.name, OFFICIAL_NEQUI_WOMPI_URL)
+                              }
+                              className="bg-[#FBF7F0] hover:bg-[#DDD4C4] text-[#140B0D] border-2 border-[#140B0D] font-extrabold text-sm uppercase tracking-wide rounded-none px-5 py-5 gap-2 sport-btn-shadow"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                              <span>Pagar</span>
+                              <ExternalLink className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 6 — UBICACIÓN Y MAPA */}
+          {activeSpace === "ubicacion" && (
+            <section
+              id="ubicacion"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
+            >
+              <div className="max-w-7xl mx-auto w-full space-y-8">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b-4 border-[#140B0D] pb-6">
+                  <div>
+                    <span className="inline-block -skew-x-12 px-4 py-1 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest mb-2">
+                      <span className="inline-block skew-x-12">Dónde Entrenamos</span>
+                    </span>
+                    <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-none">
+                      Ubicación y <span className="text-[#8A0F24]">Mapa de Canchas</span>
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("horarios")}
+                      className="px-5 py-2.5 rounded-none bg-[#FBF7F0] border-2 border-[#140B0D] text-[#140B0D] hover:bg-[#140B0D] hover:text-[#FFFFFF] font-sport font-black italic uppercase tracking-wider text-xl sport-btn-shadow"
+                    >
+                      Ver Horarios
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("contacto")}
+                      className="px-5 py-2.5 rounded-none bg-[#8A0F24] border-2 border-[#140B0D] text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-xl sport-btn-shadow"
+                    >
+                      Redes y Contacto
+                    </button>
+                  </div>
+                </div>
+
+                {renderBeigeLocationBlock()}
+              </div>
+            </section>
+          )}
+
+          {/* ESPACIO 7 — CONTACTO Y REDES SOCIALES */}
+          {activeSpace === "contacto" && (
+            <section
+              id="contacto"
+              className="flex-1 min-h-[calc(100vh-116px)] py-14 sm:py-16 px-4 sm:px-8 flex flex-col justify-center"
+            >
+              <div className="max-w-6xl mx-auto w-full space-y-10">
+                <div className="max-w-3xl mx-auto text-center flex flex-col items-center">
+                  <div className="w-24 h-24 rounded-full border-[3px] border-[#140B0D] p-2 bg-[#6E1225] mb-4 sport-card-shadow-red">
+                    <img
+                      src={themeAssets.logoUrl}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = "/logo.png";
+                      }}
+                      alt="Club SOUL"
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  </div>
+
+                  <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-none mb-2">
+                    Únete al equipo <span className="text-[#8A0F24]">SOUL</span>
+                  </h2>
+
+                  <EstiloSoul withHash className="text-4xl sm:text-5xl text-[#8A0F24] mb-3" />
+
+                  <p className="text-[#2C1A1D] text-lg sm:text-xl leading-relaxed font-semibold">
+                    Conéctate directamente con nuestras redes oficiales o reserva tu cupo hoy mismo.
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-center gap-4 mt-7">
+                    <Link
+                      to="/inscripcion"
+                      className="px-8 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-2xl sport-btn-shadow"
+                    >
+                      Inscríbete
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCourtesySaved(false);
+                        setCourtesyModalOpen(true);
+                      }}
+                      className="px-8 py-3.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic uppercase tracking-wider text-2xl sport-btn-shadow"
+                    >
+                      Agenda tu cortesía
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateToSpace("ubicacion")}
+                      className="px-8 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#140B0D] hover:bg-[#8A0F24] hover:text-[#FFFFFF] font-sport font-black italic uppercase tracking-wider text-2xl sport-btn-shadow"
+                    >
+                      Ver Mapa
+                    </button>
+                  </div>
+                </div>
+
+                {/* Redes Sociales */}
+                <div className="space-y-4">
+                  <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#140B0D] text-center">
+                    Nuestras <span className="text-[#8A0F24]">Redes Oficiales</span>
+                  </h3>
+                  {renderBeigeSocialLinksGrid()}
+                </div>
+
+                <footer className="pt-6 border-t-[3px] border-[#140B0D] text-center text-base font-bold text-[#2C1A1D]">
+                  <p>Club de Voleibol SOUL © 2026. Todos los derechos reservados. Voleibol de Piso.</p>
+                </footer>
+              </div>
+            </section>
+          )}
+
+          {/* MODAL — AGENDAR CLASE DE CORTESÍA */}
+          {courtesyModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140B0D]/80 p-4 overflow-y-auto">
+              <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-none bg-[#140B0D] text-[#FFFFFF] border-[3px] border-[#8A0F24] sport-card-shadow-red relative text-left">
+                <div className="h-2 w-full sport-stripes" />
+                <div className="p-6 sm:p-8 relative">
+                  <button
+                    type="button"
+                    onClick={() => setCourtesyModalOpen(false)}
+                    aria-label="Cerrar"
+                    className="absolute top-5 right-5 text-[#DDD4C4] hover:text-[#FFFFFF] p-1"
+                  >
+                    <X className="w-6 h-6" />
+                  </button>
+
+                  <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm px-3.5 py-1 uppercase tracking-widest mb-3">
+                    <span className="inline-block skew-x-12">Primera Clase Gratuita</span>
+                  </span>
+                  <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] leading-none">
+                    Agenda tu cortesía en <EstiloSoul className="text-3xl sm:text-4xl text-[#E11D48]" />
+                  </h3>
+                  <p className="text-base text-[#D6CEC2] mt-2">
+                    Déjanos tus datos para reservar tu cupo en cancha o confírmalo de inmediato por WhatsApp.
+                  </p>
+
+                  {courtesySaved ? (
+                    <div className="mt-6 space-y-5">
+                      <div className="p-5 rounded-none bg-[#6C1427]/90 border-l-4 border-[#FBF7F0] space-y-2">
+                        <div className="flex items-center gap-2.5 text-[#F5F2EB] font-bold text-lg">
+                          <CheckCircle2 className="w-6 h-6 text-[#DDD4C4]" />
+                          <span>Solicitud registrada correctamente</span>
+                        </div>
+                        <p className="text-base text-[#E5E0D8]">
+                          Nuestro equipo revisará tu solicitud y te confirmará la cancha asignada. También puedes confirmar ahora mismo por WhatsApp:
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-3">
+                        <a
+                          href={courtesyWhatsAppHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-4 px-5 rounded-none bg-[#F5F2EB] text-[#4A0B18] hover:bg-[#DDD4C4] font-extrabold text-base flex items-center justify-center gap-2.5 transition-colors"
+                        >
+                          <WhatsAppIcon className="w-5 h-5" />
+                          <span>Confirmar horario por WhatsApp</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setCourtesyModalOpen(false)}
+                          className="w-full py-3.5 px-5 rounded-none bg-[#73172B] border border-[#AD3F55]/70 text-[#F5F2EB] hover:bg-[#861C32] font-bold text-base transition-colors"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSubmitCourtesy} className="mt-6 space-y-4">
+                      <div>
+                        <label className="block text-sm font-bold text-[#DDD4C4] mb-1.5">
+                          Nombre completo *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={courtesyForm.nombre}
+                          onChange={(e) => setCourtesyForm((p) => ({ ...p, nombre: e.target.value }))}
+                          placeholder="Ej. Laura Gómez"
+                          className="w-full bg-[#220F14] border border-[#AD3F55]/70 rounded-none px-4 py-3 text-base text-[#FFFFFF] placeholder-[#E5C9CE]/70 focus:outline-none focus:border-[#F5F2EB]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-sm font-bold text-[#DDD4C4] mb-1.5">
+                            WhatsApp / Teléfono *
+                          </label>
+                          <input
+                            type="tel"
+                            required
+                            value={courtesyForm.telefono}
+                            onChange={(e) => setCourtesyForm((p) => ({ ...p, telefono: e.target.value }))}
+                            placeholder="Ej. 305 123 4567"
+                            className="w-full bg-[#220F14] border border-[#AD3F55]/70 rounded-none px-4 py-3 text-base text-[#FFFFFF] placeholder-[#E5C9CE]/70 focus:outline-none focus:border-[#F5F2EB]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-bold text-[#DDD4C4] mb-1.5">Edad</label>
+                          <input
+                            type="number"
+                            min={6}
+                            max={65}
+                            value={courtesyForm.edad}
+                            onChange={(e) => setCourtesyForm((p) => ({ ...p, edad: e.target.value }))}
+                            placeholder="Ej. 16"
+                            className="w-full bg-[#220F14] border border-[#AD3F55]/70 rounded-none px-4 py-3 text-base text-[#FFFFFF] placeholder-[#E5C9CE]/70 focus:outline-none focus:border-[#F5F2EB]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        <div>
+                          <label className="block text-sm font-bold text-[#DDD4C4] mb-1.5">
+                            ¿Cuánto tiempo llevas entrenando? *
+                          </label>
+                          <select
+                            value={courtesyForm.tiempoEntrenando}
+                            onChange={(e) => {
+                              const selected =
+                                COURTESY_TRAINING_TIME_OPTIONS.find((opt) => opt.value === e.target.value) ||
+                                COURTESY_TRAINING_TIME_OPTIONS[0];
+                              setCourtesyForm((p) => ({
+                                ...p,
+                                tiempoEntrenando: selected.value,
+                                nivel: selected.nivel
+                              }));
+                            }}
+                            className="w-full bg-[#220F14] border border-[#AD3F55]/70 rounded-none px-4 py-3 text-base text-[#FFFFFF] focus:outline-none focus:border-[#F5F2EB]"
+                          >
+                            {COURTESY_TRAINING_TIME_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value} className="bg-[#140B0D] text-white">
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-sm text-[#DDD4C4] mt-1.5 font-medium">
+                            Categoría asignada: <strong className="text-[#F5F2EB]">{courtesyForm.nivel}</strong>
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-[#DDD4C4] mb-1.5">
+                            Jornada preferida
+                          </label>
+                          <select
+                            value={courtesyForm.diaPreferido}
+                            onChange={(e) =>
+                              setCourtesyForm((p) => ({ ...p, diaPreferido: e.target.value }))
+                            }
+                            className="w-full bg-[#220F14] border border-[#AD3F55]/70 rounded-none px-4 py-3 text-base text-[#FFFFFF] focus:outline-none focus:border-[#F5F2EB]"
+                          >
+                            <option value="Lunes / Miércoles (Tarde)" className="bg-[#140B0D] text-white">
+                              Lunes / Miércoles (Tarde)
+                            </option>
+                            <option value="Martes / Jueves (Tarde-Noche)" className="bg-[#140B0D] text-white">
+                              Martes / Jueves (Tarde-Noche)
+                            </option>
+                            <option value="Viernes (Tarde-Noche)" className="bg-[#140B0D] text-white">
+                              Viernes (Tarde-Noche)
+                            </option>
+                            <option value="Sábado / Domingo (Mañana)" className="bg-[#140B0D] text-white">
+                              Sábado / Domingo (Mañana)
+                            </option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-3 pt-3">
+                        <button
+                          type="submit"
+                          disabled={courtesySaving}
+                          className="w-full py-4 px-5 rounded-none bg-[#F5F2EB] text-[#4A0B18] hover:bg-[#DDD4C4] font-extrabold text-base uppercase tracking-wider transition-colors disabled:opacity-60"
+                        >
+                          {courtesySaving ? "Registrando solicitud..." : "Reservar mi clase de cortesía"}
+                        </button>
+
+                        <a
+                          href={courtesyWhatsAppHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-3.5 px-5 rounded-none bg-[#8A0F24] border-2 border-[#FFFFFF]/25 text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-xl flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <WhatsAppIcon className="w-5 h-5" />
+                          <span>Agendar directo por WhatsApp ({WHATSAPP_DISPLAY})</span>
+                        </a>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL DE CONFIRMACIÓN PRE-REDIRECCIÓN WOMPI */}
+          {paymentModalData?.open && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140B0D]/80 p-4">
+              <div className="w-full max-w-md rounded-none bg-[#140B0D] text-[#FFFFFF] border-[3px] border-[#8A0F24] sport-card-shadow-red overflow-hidden text-center relative">
+                <div className="h-2 w-full sport-stripes" />
+                <div className="p-7 sm:p-8 space-y-5 relative">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentModalData(null)}
+                    aria-label="Cerrar"
+                    className="absolute top-4 right-4 text-[#DDD4C4] hover:text-[#FFFFFF] text-lg px-2 py-1 font-bold"
+                  >
+                    ✕
+                  </button>
+
+                  <div className="w-16 h-16 rounded-none bg-[#73172B] border-2 border-[#DDD4C4] flex items-center justify-center mx-auto text-[#F5F2EB]">
+                    <CheckCircle2 className="w-9 h-9" />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="inline-block bg-[#F5F2EB] text-[#4A0B18] text-xs font-extrabold px-3.5 py-1 uppercase tracking-widest">
+                      Pasarela Oficial Nequi / Wompi
+                    </span>
+                    <h3 className="text-2xl font-extrabold text-[#FFFFFF] leading-tight">
+                      Valor copiado al portapapeles
+                      <span className="text-[#DDD4C4] block mt-1 font-mono font-extrabold">
+                        ({formatCurrency(paymentModalData.amount)})
+                      </span>
+                    </h3>
+                    <p className="text-base text-[#E5E0D8] font-semibold">
+                      {paymentModalData.conceptLabel}
+                    </p>
+                    {paymentModalData.notificationRef && (
+                      <p className="text-sm text-[#F5F2EB] font-semibold bg-[#6C1427]/90 border border-[#BD4D63]/75 px-3.5 py-2 inline-block">
+                        Notificación enviada • Ref:{" "}
+                        <span className="font-mono">{paymentModalData.notificationRef}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="p-4 bg-[#220F14] border-l-4 border-[#8A0F24] text-base text-[#E5E0D8] leading-relaxed">
+                    En la siguiente pantalla de <strong className="text-[#FFFFFF]">Nequi / Wompi</strong>, mantén presionada la casilla del valor y selecciona{" "}
+                    <strong className="text-[#F5F2EB] underline">Pegar</strong>.
+                    <span className="font-mono text-sm text-[#DDD4C4] block mt-2">
+                      Valor en portapapeles: <strong className="text-[#FFFFFF]">{paymentModalData.amount}</strong>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-3 pt-1">
+                    <a
+                      href={paymentModalData.targetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setPaymentModalData(null)}
+                      className="w-full py-4 px-5 rounded-none bg-[#8A0F24] hover:bg-[#A8132D] text-[#FFFFFF] border-2 border-[#FFFFFF]/25 font-sport font-black italic text-xl uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <span>Continuar a Nequi / Wompi</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await copyPlainAmountToClipboard(paymentModalData.amount);
+                        setPaymentModalData((prev) => (prev ? { ...prev, copiedAgain: true } : null));
+                      }}
+                      className="w-full py-3.5 px-4 rounded-none bg-[#220F14] hover:bg-[#3A121C] border border-[#DDD4C4]/40 text-[#F5EFE6] font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>
+                        {paymentModalData.copiedAgain ? "Valor copiado de nuevo" : "Copiar valor de nuevo"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div
       data-theme-effect={activeTheme.decorationEffect || "none"}

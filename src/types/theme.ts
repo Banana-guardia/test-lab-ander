@@ -209,7 +209,7 @@ export const FONT_SIZE_SCALE_OPTIONS: {
 export const DEFAULT_THEME_ASSETS: ThemeAssets = {
   logoUrl: "/logo.png",
   heroBannerUrl: "",
-  backgroundPatternUrl: "",
+  backgroundPatternUrl: "/bg-soul-marble-beige.jpg",
   badgeOrDecorationUrl: ""
 };
 
@@ -221,9 +221,10 @@ export const CLUB_ASSET_PRESETS: { label: string; url: string; slotHint: keyof T
   { label: "Defensa de Piso", url: "/catalogo/defense.jpg", slotHint: "heroBannerUrl" },
   { label: "Bloqueo en Red", url: "/catalogo/block.jpg", slotHint: "heroBannerUrl" },
   { label: "Saque Profesional", url: "/catalogo/serve.jpg", slotHint: "heroBannerUrl" },
+  { label: "Mármol Beige Oficial (Por Defecto)", url: "/bg-soul-marble-beige.jpg", slotHint: "backgroundPatternUrl" },
+  { label: "Mármol Vino Oficial", url: "/bg-soul-official.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Fondo Editorial Navidad (Pino y Luces)", url: "/themes/navidad-backdrop.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Fondo Editorial Halloween (Bosque y Luna)", url: "/themes/halloween-backdrop.jpg", slotHint: "backgroundPatternUrl" },
-  { label: "Mármol Vino Oficial", url: "/bg-soul-official.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Textura Combate Oscura", url: "/catalogo/bg-combate.jpg", slotHint: "backgroundPatternUrl" },
   { label: "Medallón 3D Navidad", url: "/themes/navidad-badge.jpg", slotHint: "badgeOrDecorationUrl" },
   { label: "Medallón 3D Halloween", url: "/themes/halloween-badge.jpg", slotHint: "badgeOrDecorationUrl" }

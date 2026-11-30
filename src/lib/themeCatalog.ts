@@ -17,21 +17,21 @@ const BROADCAST_CHANNEL_NAME = "soul-theme-catalog";
 export const SEED_THEMES: ThemeConfig[] = [
   {
     id: "base-club",
-    name: "Base del Club",
+    name: "Base del Club (Mármol Beige)",
     description:
-      "Identidad oficial SOUL en morado vibrante, negro grafito y dorado metálico con tarjetas píldora.",
+      "Diseño oficial SOUL por defecto sobre fondo de mármol beige cálido con cabecera obsidiana, bloques rojo vino y estilo deportivo de alto impacto.",
     isActive: true,
     isDefault: true,
     decorationEffect: "none",
     schedule: { startDate: "", endDate: "" },
     colors: {
-      primary: "#5B1894",
-      secondary: "#181622",
-      accent: "#E5C158",
-      background: "#09060F",
-      surface: "#15121F",
-      textPrimary: "#FFFFFF",
-      textSecondary: "#D4D4D8"
+      primary: "#8A0F24",
+      secondary: "#140B0D",
+      accent: "#E11D48",
+      background: "#EDE3D2",
+      surface: "#6E1225",
+      textPrimary: "#140B0D",
+      textSecondary: "#2C1A1D"
     },
     typography: {
       headingFont: "Barlow Condensed",
@@ -41,7 +41,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     assets: {
       logoUrl: "/logo.png",
       heroBannerUrl: "",
-      backgroundPatternUrl: "",
+      backgroundPatternUrl: "/bg-soul-marble-beige.jpg",
       badgeOrDecorationUrl: ""
     }
   },
@@ -182,11 +182,24 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
     (raw.id === "navidad-soul" || raw.id === "halloween-soul") &&
     (!raw.decorationEffect || usesLegacySeasonalSvg);
 
+  // Migrar automáticamente el antiguo tema base morado/oscuro al nuevo diseño por defecto en Mármol Beige
+  const needsBaseBeigeMarbleUpgrade =
+    Boolean(seedMatch) &&
+    raw.id === "base-club" &&
+    (!raw.assets?.backgroundPatternUrl || raw.assets?.backgroundPatternUrl === "") &&
+    (String(raw.colors?.background || "").trim().toUpperCase() === "#09060F" ||
+      String(raw.colors?.primary || "").trim().toUpperCase() === "#5B1894");
+
+  const shouldUseSeedColorsAndAssets = needsBaseBeigeMarbleUpgrade && Boolean(seedMatch);
+
   return {
     id: String(raw.id || `tema-${Date.now()}`).trim(),
-    name: String(raw.name || "Diseño sin título").trim(),
+    name:
+      shouldUseSeedColorsAndAssets && seedMatch
+        ? seedMatch.name
+        : String(raw.name || "Diseño sin título").trim(),
     description:
-      needsSeasonalAssetUpgrade && seedMatch
+      (needsSeasonalAssetUpgrade || shouldUseSeedColorsAndAssets) && seedMatch
         ? seedMatch.description
         : typeof raw.description === "string"
         ? raw.description
@@ -198,30 +211,34 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
       startDate: raw.schedule?.startDate || "",
       endDate: raw.schedule?.endDate || ""
     },
-    colors: {
-      primary: sanitizeHex(raw.colors?.primary, fallbackBase.colors.primary),
-      secondary: sanitizeHex(raw.colors?.secondary, fallbackBase.colors.secondary),
-      accent: sanitizeHex(raw.colors?.accent, fallbackBase.colors.accent),
-      background: sanitizeHex(raw.colors?.background, fallbackBase.colors.background),
-      surface: sanitizeHex(raw.colors?.surface, fallbackBase.colors.surface),
-      textPrimary: sanitizeHex(raw.colors?.textPrimary, fallbackBase.colors.textPrimary),
-      textSecondary: sanitizeHex(raw.colors?.textSecondary, fallbackBase.colors.textSecondary)
-    },
+    colors:
+      shouldUseSeedColorsAndAssets && seedMatch
+        ? { ...seedMatch.colors }
+        : {
+            primary: sanitizeHex(raw.colors?.primary, fallbackBase.colors.primary),
+            secondary: sanitizeHex(raw.colors?.secondary, fallbackBase.colors.secondary),
+            accent: sanitizeHex(raw.colors?.accent, fallbackBase.colors.accent),
+            background: sanitizeHex(raw.colors?.background, fallbackBase.colors.background),
+            surface: sanitizeHex(raw.colors?.surface, fallbackBase.colors.surface),
+            textPrimary: sanitizeHex(raw.colors?.textPrimary, fallbackBase.colors.textPrimary),
+            textSecondary: sanitizeHex(raw.colors?.textSecondary, fallbackBase.colors.textSecondary)
+          },
     typography: {
       headingFont: raw.typography?.headingFont || fallbackBase.typography.headingFont,
       bodyFont: raw.typography?.bodyFont || fallbackBase.typography.bodyFont,
       fontSizeScale: validScale
     },
-    assets: needsSeasonalAssetUpgrade && seedMatch
-      ? { ...seedMatch.assets }
-      : {
-          logoUrl: typeof raw.assets?.logoUrl === "string" ? raw.assets.logoUrl : DEFAULT_THEME_ASSETS.logoUrl,
-          heroBannerUrl: typeof raw.assets?.heroBannerUrl === "string" ? raw.assets.heroBannerUrl : "",
-          backgroundPatternUrl:
-            typeof raw.assets?.backgroundPatternUrl === "string" ? raw.assets.backgroundPatternUrl : "",
-          badgeOrDecorationUrl:
-            typeof raw.assets?.badgeOrDecorationUrl === "string" ? raw.assets.badgeOrDecorationUrl : ""
-        },
+    assets:
+      (needsSeasonalAssetUpgrade || shouldUseSeedColorsAndAssets) && seedMatch
+        ? { ...seedMatch.assets }
+        : {
+            logoUrl: typeof raw.assets?.logoUrl === "string" ? raw.assets.logoUrl : DEFAULT_THEME_ASSETS.logoUrl,
+            heroBannerUrl: typeof raw.assets?.heroBannerUrl === "string" ? raw.assets.heroBannerUrl : "",
+            backgroundPatternUrl:
+              typeof raw.assets?.backgroundPatternUrl === "string" ? raw.assets.backgroundPatternUrl : "",
+            badgeOrDecorationUrl:
+              typeof raw.assets?.badgeOrDecorationUrl === "string" ? raw.assets.badgeOrDecorationUrl : ""
+          },
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy
   };
