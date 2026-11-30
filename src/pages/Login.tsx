@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { signInWithEmailAndPassword, signOut, updateProfile } from "firebase/auth";
 import {
   auth,
   db,
+  createCoachAuthUser,
+  buildStaffProfileTag,
+  parseStaffProfileTag,
   resolveDatabaseAccount,
   saveActiveSession,
   clearActiveSession,
@@ -106,12 +109,28 @@ export default function Login() {
             isFirstLogin = true;
           }
           authenticatedEmail = fallbackEmail;
-          authenticatedUser = {
-            uid: `db-${fallbackEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
-            email: fallbackEmail,
-            username: fallbackUsername,
-            displayName: preAccount.displayName
-          };
+
+          // Si la cuenta de staff existía localmente/semilla pero aún no estaba creada en Firebase Auth,
+          // la aprovisionamos automáticamente en la nube para que también pueda ingresar desde celular.
+          try {
+            await createCoachAuthUser(fallbackEmail, cleanPassword, {
+              displayName: preAccount.displayName || fallbackUsername,
+              role: preAccount.role || "coach",
+              username: fallbackUsername,
+              mustChangePassword: !savedPass || cleanPassword === "Soul2026*"
+            });
+            const provisionedCred = await signInWithEmailAndPassword(auth, fallbackEmail, cleanPassword);
+            authenticatedUser = Object.assign(provisionedCred.user, {
+              username: fallbackUsername
+            });
+          } catch {
+            authenticatedUser = {
+              uid: `db-${fallbackEmail.replace(/[^a-zA-Z0-9]/g, "_")}`,
+              email: fallbackEmail,
+              username: fallbackUsername,
+              displayName: preAccount.displayName
+            };
+          }
         }
       }
 
@@ -152,25 +171,44 @@ export default function Login() {
         ? false
         : finalAccount.mustChangePassword || isProvisionalLogin || isFirstLogin;
 
-      // Intentar sincronizar documento en Firestore 'users' de forma silenciosa (no bloqueante)
-      try {
-        if (authenticatedUser.uid && !String(authenticatedUser.uid).startsWith("db-")) {
-          await setDoc(
-            doc(db, "users", authenticatedUser.uid),
-            {
-              uid: authenticatedUser.uid,
-              username: finalAccount.username,
-              email: finalAccount.authEmail,
-              displayName: finalAccount.displayName,
+      // Auto-sincronizar el rol exacto en el perfil de Firebase Auth (en segundo plano)
+      // para que futuros inicios de sesión desde celular/otros dispositivos respeten siempre el rol asignado.
+      if (auth.currentUser && !isOwner) {
+        const currentMeta = parseStaffProfileTag(auth.currentUser.photoURL);
+        if (
+          !currentMeta ||
+          currentMeta.role !== role ||
+          currentMeta.username !== finalAccount.username ||
+          currentMeta.mustChangePassword !== mustChangePassword
+        ) {
+          void updateProfile(auth.currentUser, {
+            displayName: auth.currentUser.displayName || finalAccount.displayName,
+            photoURL: buildStaffProfileTag({
               role,
-              mustChangePassword,
-              updatedAt: serverTimestamp()
-            },
-            { merge: true }
-          );
+              username: finalAccount.username,
+              mustChangePassword
+            })
+          }).catch(() => {});
         }
-      } catch {
-        // Ignorar si las reglas de Firestore restringen escritura
+      }
+
+      // Sincronizar documento en Firestore 'users' en segundo plano (nunca bloquear redirección en datos móviles)
+      if (authenticatedUser.uid && !String(authenticatedUser.uid).startsWith("db-")) {
+        void setDoc(
+          doc(db, "users", authenticatedUser.uid),
+          {
+            uid: authenticatedUser.uid,
+            username: finalAccount.username,
+            email: finalAccount.authEmail,
+            displayName: finalAccount.displayName,
+            role,
+            mustChangePassword,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        ).catch(() => {
+          // Ignorar si las reglas de Firestore restringen escritura
+        });
       }
 
       authenticatedUser.username = finalAccount.username;

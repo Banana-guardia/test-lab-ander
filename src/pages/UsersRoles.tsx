@@ -8,6 +8,7 @@ import {
   usernameToAuthEmail,
   extractUsername,
   isOwnerAdminAccount,
+  CLUB_ADMIN_DIRECTORY,
   OWNER_ADMIN_EMAIL,
   OWNER_ADMIN_USERNAME
 } from "@/lib/firebase";
@@ -46,7 +47,8 @@ import {
   AtSign,
   X,
   Search,
-  Sparkles
+  Sparkles,
+  Smartphone
 } from "lucide-react";
 
 export interface SystemUser {
@@ -146,6 +148,7 @@ export default function UsersRoles() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [usernameTouched, setUsernameTouched] = useState(false);
 
@@ -179,6 +182,24 @@ export default function UsersRoles() {
       const key = keyFor(cu);
       if (!byKey.has(key)) {
         byKey.set(key, cu);
+      }
+    });
+
+    // Asegurar que los administradores oficiales designados del club (ej. @jhairsoul) aparezcan con rol Administrador Total
+    Object.values(CLUB_ADMIN_DIRECTORY).forEach((adminRec) => {
+      const key = adminRec.email.toLowerCase().trim();
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, {
+          id: `club_admin_${adminRec.username}`,
+          username: adminRec.username,
+          email: key,
+          displayName: adminRec.displayName,
+          role: "admin",
+          mustChangePassword: false
+        });
+      } else if (existing.role !== "admin") {
+        byKey.set(key, { ...existing, role: "admin" });
       }
     });
 
@@ -313,6 +334,128 @@ export default function UsersRoles() {
     return () => unsubscribe();
   }, [currentUser, currentRole]);
 
+  // Helper para sincronizar cuenta y rol directamente en Firebase Auth + Firestore (acceso garantizado PC/celular)
+  const syncUserToCloudAccess = async (
+    targetUser: SystemUser,
+    overrideRole?: NonNullUserRole,
+    overrideMustChange?: boolean
+  ): Promise<{ synced: boolean; uid?: string; reason?: string }> => {
+    const cleanEmail = targetUser.email.trim().toLowerCase();
+    const cleanUsername = extractUsername(cleanEmail, targetUser.username);
+    if (!cleanEmail || isOwnerAdminAccount(cleanEmail)) {
+      return { synced: true, uid: targetUser.uid || targetUser.id };
+    }
+
+    const finalRole = overrideRole || targetUser.role;
+    const finalMustChange =
+      typeof overrideMustChange === "boolean" ? overrideMustChange : Boolean(targetUser.mustChangePassword);
+
+    let knownPass = "Soul2026*";
+    try {
+      const customPasswords = JSON.parse(localStorage.getItem(LOCAL_PASSWORDS_KEY) || "{}");
+      if (customPasswords[cleanEmail]) knownPass = customPasswords[cleanEmail];
+      else if (cleanUsername && customPasswords[cleanUsername]) knownPass = customPasswords[cleanUsername];
+    } catch {}
+
+    let resolvedUid =
+      targetUser.uid && !targetUser.uid.startsWith("coach_") && !targetUser.uid.startsWith("local_")
+        ? targetUser.uid
+        : cleanEmail.replace(/[^a-zA-Z0-9]/g, "_");
+    let authSynced = false;
+    let reason = "";
+
+    try {
+      resolvedUid = await createCoachAuthUser(cleanEmail, knownPass, {
+        displayName: targetUser.displayName || cleanUsername,
+        role: finalRole,
+        username: cleanUsername,
+        mustChangePassword: finalMustChange
+      });
+      authSynced = true;
+    } catch (err: any) {
+      reason = String(err?.code || err?.message || "auth-sync-failed");
+    }
+
+    upsertLocalUser({
+      id: resolvedUid,
+      uid: resolvedUid,
+      username: cleanUsername,
+      email: cleanEmail,
+      displayName: targetUser.displayName,
+      role: finalRole,
+      mustChangePassword: finalMustChange
+    });
+
+    try {
+      await setDoc(
+        doc(db, "users", resolvedUid),
+        {
+          uid: resolvedUid,
+          username: cleanUsername,
+          email: cleanEmail,
+          displayName: targetUser.displayName,
+          role: finalRole,
+          mustChangePassword: finalMustChange,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+    } catch {}
+
+    return { synced: authSynced, uid: resolvedUid, reason };
+  };
+
+  // Sincronizar un usuario existente a la nube para habilitar su ingreso inmediato desde PC y celular
+  const handleSyncSingleUser = async (targetUser: SystemUser) => {
+    const cleanUsername = extractUsername(targetUser.email, targetUser.username);
+    try {
+      setUpdatingId(targetUser.id);
+      const res = await syncUserToCloudAccess(targetUser);
+      if (res.synced) {
+        showToast(
+          `Acceso habilitado en la nube para @${cleanUsername} (${ROLE_DEFINITIONS[targetUser.role].label}). Ya puede ingresar desde PC y celular.`
+        );
+      } else if (res.reason === "auth/email-already-in-use") {
+        showToast(
+          `@${cleanUsername} ya tiene su propia clave personal activa en la nube; su perfil de rol quedó actualizado.`
+        );
+      } else {
+        showToast(`No se pudo sincronizar @${cleanUsername} con la nube. Verifica tu conexión a internet.`);
+      }
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  // Sincronizar todos los usuarios listados a la nube en un clic
+  const handleSyncAllUsersToCloud = async () => {
+    const targets = users.filter((u) => !isOwnerAdminAccount(u.email) && Boolean(u.email));
+    if (targets.length === 0) {
+      showToast("No hay usuarios adicionales para sincronizar.");
+      return;
+    }
+    try {
+      setSyncingAll(true);
+      let syncedCount = 0;
+      let alreadyPersonalCount = 0;
+      for (const u of targets) {
+        const res = await syncUserToCloudAccess(u);
+        if (res.synced) syncedCount++;
+        else if (res.reason === "auth/email-already-in-use") alreadyPersonalCount++;
+      }
+      const parts: string[] = [];
+      if (syncedCount > 0) parts.push(`${syncedCount} habilitado(s) en la nube`);
+      if (alreadyPersonalCount > 0) parts.push(`${alreadyPersonalCount} ya activos con clave personal`);
+      showToast(
+        parts.length > 0
+          ? `Sincronización completada: ${parts.join(" • ")}. Listos para ingresar desde PC y celular.`
+          : "No se pudieron sincronizar los usuarios. Verifica tu conexión a internet."
+      );
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   // Cambiar rol de un usuario en tiempo real
   const handleRoleChange = async (targetUser: SystemUser, newRole: AssignableRole) => {
     const cleanEmail = targetUser.email.trim().toLowerCase();
@@ -341,22 +484,7 @@ export default function UsersRoles() {
 
       setUsers((prev) => prev.map((u) => (u.email === cleanEmail ? { ...u, role: newRole } : u)));
 
-      try {
-        await setDoc(
-          doc(db, "users", docId),
-          {
-            uid: targetUser.uid || docId,
-            username: cleanUsername,
-            email: cleanEmail,
-            displayName: targetUser.displayName,
-            role: newRole,
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        );
-      } catch (err) {
-        console.warn("Rol guardado en respaldo local (Firestore no disponible):", err);
-      }
+      await syncUserToCloudAccess(targetUser, newRole);
 
       showToast(`Rol de ${targetUser.displayName} (@${cleanUsername}) actualizado a "${ROLE_DEFINITIONS[newRole].label}".`);
     } finally {
@@ -400,20 +528,7 @@ export default function UsersRoles() {
         prev.map((u) => (u.email === cleanEmail ? { ...u, mustChangePassword: nextState } : u))
       );
 
-      try {
-        await setDoc(
-          doc(db, "users", docId),
-          {
-            username: cleanUsername,
-            email: cleanEmail,
-            displayName: targetUser.displayName,
-            role: targetUser.role,
-            mustChangePassword: nextState,
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        );
-      } catch {}
+      await syncUserToCloudAccess(targetUser, targetUser.role, nextState);
 
       showToast(
         nextState
@@ -642,16 +757,29 @@ export default function UsersRoles() {
           </div>
         </div>
 
-        <Button
-          onClick={() => {
-            setUsernameTouched(false);
-            setIsModalOpen(true);
-          }}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0"
-        >
-          <UserPlus className="w-4 h-4 mr-2" />
-          Crear Usuario con Rol
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={syncingAll}
+            onClick={handleSyncAllUsersToCloud}
+            className="font-semibold text-xs sm:text-sm"
+            title="Habilita en la nube todos los usuarios creados para que puedan ingresar desde PC y celular"
+          >
+            <Smartphone className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-400" />
+            {syncingAll ? "Sincronizando..." : "Habilitar acceso móvil"}
+          </Button>
+          <Button
+            onClick={() => {
+              setUsernameTouched(false);
+              setIsModalOpen(true);
+            }}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+          >
+            <UserPlus className="w-4 h-4 mr-2" />
+            Crear Usuario con Rol
+          </Button>
+        </div>
       </div>
 
       {/* Tabla de Usuarios y Selector Directo de Rol */}
@@ -774,6 +902,20 @@ export default function UsersRoles() {
 
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
+                          {!isMainAdmin && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={updatingId === u.id}
+                              onClick={() => handleSyncSingleUser(u)}
+                              className="h-7 px-2 text-[11px] text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/40"
+                              title="Habilitar y sincronizar acceso de este usuario en la nube para PC y celular"
+                            >
+                              <Smartphone className="w-3 h-3 mr-1 shrink-0" />
+                              Habilitar
+                            </Button>
+                          )}
+
                           <Button
                             size="sm"
                             variant="outline"
@@ -845,7 +987,19 @@ export default function UsersRoles() {
                       <option value="marketing">Marketing (Diseños)</option>
                       <option value="coach">Entrenador (Cancha)</option>
                     </select>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {!isMainAdmin && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingId === u.id}
+                          onClick={() => handleSyncSingleUser(u)}
+                          className="h-7 px-2 text-[11px] text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/40"
+                        >
+                          <Smartphone className="w-3 h-3 mr-1 shrink-0" />
+                          Habilitar
+                        </Button>
+                      )}
                       <Button size="sm" variant="outline" onClick={() => handleToggleForcePassword(u)} className="h-7 px-2 text-[11px]">
                         {u.mustChangePassword ? "Quitar aviso" : "Exigir clave"}
                       </Button>

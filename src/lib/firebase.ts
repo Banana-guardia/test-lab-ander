@@ -200,6 +200,31 @@ export const OWNER_ADMIN_USERNAME = "admin";
 export const OWNER_ADMIN_ALIASES = new Set(["admin", "andirojas", "andirojas0821"]);
 export const INTERNAL_AUTH_DOMAIN = "soul.com";
 
+// Administradores oficiales designados del Club SOUL (permiso total garantizado en PC y celular)
+export const CLUB_ADMIN_DIRECTORY: Record<string, { displayName: string; username: string; email: string }> = {
+  jhairsoul: {
+    displayName: "Jhair (Admin SOUL)",
+    username: "jhairsoul",
+    email: `jhairsoul@${INTERNAL_AUTH_DOMAIN}`
+  }
+};
+
+export function findDesignatedClubAdmin(identifier?: string | null): {
+  displayName: string;
+  username: string;
+  email: string;
+} | null {
+  const raw = String(identifier || "").trim().replace(/^@+/, "").toLowerCase();
+  if (!raw) return null;
+  const uname = raw.includes("@") ? normalizeUsername(raw.split("@")[0]) : normalizeUsername(raw);
+  const direct = CLUB_ADMIN_DIRECTORY[uname];
+  if (!direct) return null;
+  if (!raw.includes("@") || raw === direct.email) {
+    return direct;
+  }
+  return null;
+}
+
 /**
  * Normaliza un nombre de usuario a formato limpio (minúsculas, sin acentos, sin espacios).
  * Ej: "@Laura Gómez" -> "laura.gomez"
@@ -363,6 +388,25 @@ export async function resolveDatabaseAccount(
     };
   }
 
+  // 1B. Verificar Administradores Oficiales del Club (ej. jhairsoul -> permiso total garantizado en PC y celular)
+  const designatedAdmin =
+    findDesignatedClubAdmin(rawInput) ||
+    findDesignatedClubAdmin(candidateAuthEmail) ||
+    findDesignatedClubAdmin(authUser?.email);
+  if (designatedAdmin) {
+    const profileMeta = parseStaffProfileTag(authUser?.photoURL);
+    const changedLocally = isPasswordChangedLocally(designatedAdmin.email, designatedAdmin.username);
+    return {
+      found: true,
+      isStaff: true,
+      role: "admin",
+      displayName: authUser?.displayName || designatedAdmin.displayName,
+      username: designatedAdmin.username,
+      authEmail: designatedAdmin.email,
+      mustChangePassword: profileMeta ? profileMeta.mustChangePassword && !changedLocally : false
+    };
+  }
+
   // Helper para determinar si un registro de usuario debe cambiar contraseña en su primer ingreso
   const resolveMustChange = (data: Record<string, any>, authEmail: string, uname: string): boolean => {
     if (data.mustChangePassword === true) return true;
@@ -460,7 +504,73 @@ export async function resolveDatabaseAccount(
     }
   }
 
-  // 3. Consultar en Firestore colección 'coaches' (solo entrenadores registrados)
+  const matchesRecord = (rec: any): boolean => {
+    const recEmail = String(rec?.email || "").trim().toLowerCase();
+    const recUsername = extractUsername(recEmail, rec?.username);
+    if (candidateAuthEmail && recEmail && recEmail === candidateAuthEmail) return true;
+    if (cleanUsername && recUsername && recUsername === cleanUsername) return true;
+    return false;
+  };
+
+  // 3. Buscar en usuarios de staff configurados localmente (`soul_local_users`) — respeta cambios de rol inmediatos
+  try {
+    const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
+    const matchedLocalUser = Array.isArray(localUsers) ? localUsers.find(matchesRecord) : null;
+    if (matchedLocalUser && matchedLocalUser.role) {
+      const resolvedEmail = String(matchedLocalUser.email || candidateAuthEmail).trim().toLowerCase();
+      const resolvedUsername = extractUsername(resolvedEmail, matchedLocalUser.username || cleanUsername);
+      const changedLocally = isPasswordChangedLocally(resolvedEmail, resolvedUsername);
+      return {
+        found: true,
+        isStaff: true,
+        role: normalizeUserRole(matchedLocalUser.role, "coach"),
+        displayName: matchedLocalUser.displayName || matchedLocalUser.name || authUser?.displayName || resolvedUsername,
+        username: resolvedUsername,
+        authEmail: resolvedEmail,
+        mustChangePassword:
+          typeof matchedLocalUser.mustChangePassword === "boolean"
+            ? matchedLocalUser.mustChangePassword && !changedLocally
+            : !changedLocally
+      };
+    }
+  } catch {}
+
+  // 4. Leer metadatos de rol guardados en Firebase Auth (`photoURL`) — acceso multi-dispositivo (celular/PC)
+  // IMPORTANTE: Se evalúa ANTES de `coaches`/`initialCoaches` para que cualquier usuario promovido a
+  // Admin, Finanzas o Marketing conserve su rol exacto y nunca sea degradado a Entrenador.
+  const effectiveAuthUser: AuthUserHint | null =
+    authUser ||
+    (auth.currentUser &&
+    ((uid && auth.currentUser.uid === uid) ||
+      (candidateAuthEmail && auth.currentUser.email?.toLowerCase() === candidateAuthEmail))
+      ? auth.currentUser
+      : null);
+
+  const isRealFirebaseAuthUser = Boolean(
+    effectiveAuthUser?.uid &&
+      !String(effectiveAuthUser.uid).startsWith("db-") &&
+      !String(effectiveAuthUser.uid).startsWith("local-")
+  );
+
+  if (isRealFirebaseAuthUser && effectiveAuthUser) {
+    const profileMeta = parseStaffProfileTag(effectiveAuthUser.photoURL);
+    if (profileMeta) {
+      const resolvedEmail = String(effectiveAuthUser.email || candidateAuthEmail).trim().toLowerCase();
+      const resolvedUsername = extractUsername(resolvedEmail, profileMeta.username || cleanUsername);
+      const changedLocally = isPasswordChangedLocally(resolvedEmail, resolvedUsername);
+      return {
+        found: true,
+        isStaff: true,
+        role: profileMeta.role,
+        displayName: effectiveAuthUser.displayName || resolvedUsername || "Staff SOUL",
+        username: resolvedUsername,
+        authEmail: resolvedEmail,
+        mustChangePassword: profileMeta.mustChangePassword && !changedLocally
+      };
+    }
+  }
+
+  // 5. Consultar en Firestore colección 'coaches' (solo entrenadores registrados)
   if (!firestoreCollectionDenied) {
     try {
       if (cleanUsername) {
@@ -502,38 +612,7 @@ export async function resolveDatabaseAccount(
     } catch {}
   }
 
-  const matchesRecord = (rec: any): boolean => {
-    const recEmail = String(rec?.email || "").trim().toLowerCase();
-    const recUsername = extractUsername(recEmail, rec?.username);
-    if (candidateAuthEmail && recEmail && recEmail === candidateAuthEmail) return true;
-    if (cleanUsername && recUsername && recUsername === cleanUsername) return true;
-    return false;
-  };
-
-  // 4. Buscar en usuarios de staff configurados localmente (`soul_local_users`)
-  try {
-    const localUsers = JSON.parse(localStorage.getItem("soul_local_users") || "[]");
-    const matchedLocalUser = Array.isArray(localUsers) ? localUsers.find(matchesRecord) : null;
-    if (matchedLocalUser && matchedLocalUser.role) {
-      const resolvedEmail = String(matchedLocalUser.email || candidateAuthEmail).trim().toLowerCase();
-      const resolvedUsername = extractUsername(resolvedEmail, matchedLocalUser.username || cleanUsername);
-      const changedLocally = isPasswordChangedLocally(resolvedEmail, resolvedUsername);
-      return {
-        found: true,
-        isStaff: true,
-        role: normalizeUserRole(matchedLocalUser.role, "coach"),
-        displayName: matchedLocalUser.displayName || matchedLocalUser.name || authUser?.displayName || resolvedUsername,
-        username: resolvedUsername,
-        authEmail: resolvedEmail,
-        mustChangePassword:
-          typeof matchedLocalUser.mustChangePassword === "boolean"
-            ? matchedLocalUser.mustChangePassword && !changedLocally
-            : !changedLocally
-      };
-    }
-  } catch {}
-
-  // 5. Buscar en entrenadores locales (`soul_local_coaches`) e `initialCoaches`
+  // 6. Buscar en entrenadores locales (`soul_local_coaches`) e `initialCoaches`
   try {
     const localCoaches = JSON.parse(localStorage.getItem("soul_local_coaches") || "[]");
     const allCoaches = [...(Array.isArray(localCoaches) ? localCoaches : []), ...initialCoaches];
@@ -553,43 +632,14 @@ export async function resolveDatabaseAccount(
     }
   } catch {}
 
-  // 6. Leer metadatos de personal guardados en Firebase Auth (`photoURL`) — acceso multi-dispositivo (celular/PC)
-  const effectiveAuthUser: AuthUserHint | null =
-    authUser ||
-    (auth.currentUser &&
-    ((uid && auth.currentUser.uid === uid) ||
-      (candidateAuthEmail && auth.currentUser.email?.toLowerCase() === candidateAuthEmail))
-      ? auth.currentUser
-      : null);
-
-  const isRealFirebaseAuthUser = Boolean(
-    effectiveAuthUser?.uid &&
-      !String(effectiveAuthUser.uid).startsWith("db-") &&
-      !String(effectiveAuthUser.uid).startsWith("local-")
-  );
-
+  // 7. Respaldo para cualquier cuenta de personal ya creada en Firebase Auth
+  // (tanto @soul.com como correos legados creados antes del cambio a @usuario o desde Firebase Console)
+  // cuando Firestore no responde o restringe lectura desde otro dispositivo (ej. celular).
+  // Nota de seguridad: el sitio no tiene auto-registro público; solo el Admin crea cuentas en Firebase Auth.
+  // Otorga perfil operativo mínimo ('coach'), jamás eleva a 'admin' ni 'finance' sin registro explícito.
   if (isRealFirebaseAuthUser && effectiveAuthUser) {
-    const profileMeta = parseStaffProfileTag(effectiveAuthUser.photoURL);
-    if (profileMeta) {
-      const resolvedEmail = String(effectiveAuthUser.email || candidateAuthEmail).trim().toLowerCase();
-      const resolvedUsername = extractUsername(resolvedEmail, profileMeta.username || cleanUsername);
-      const changedLocally = isPasswordChangedLocally(resolvedEmail, resolvedUsername);
-      return {
-        found: true,
-        isStaff: true,
-        role: profileMeta.role,
-        displayName: effectiveAuthUser.displayName || resolvedUsername || "Staff SOUL",
-        username: resolvedUsername,
-        authEmail: resolvedEmail,
-        mustChangePassword: profileMeta.mustChangePassword && !changedLocally
-      };
-    }
-
-    // 7. Respaldo para cuentas de personal @soul.com creadas previamente en Firebase Auth
-    // cuando Firestore no responde o restringe lectura desde otro dispositivo (ej. celular).
-    // Solo otorga perfil mínimo ('coach'), jamás 'admin' ni 'finance'.
     const verifiedEmail = String(effectiveAuthUser.email || candidateAuthEmail).trim().toLowerCase();
-    if (verifiedEmail.endsWith(`@${INTERNAL_AUTH_DOMAIN}`)) {
+    if (verifiedEmail) {
       const resolvedUsername = extractUsername(verifiedEmail, cleanUsername);
       return {
         found: true,

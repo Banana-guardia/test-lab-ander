@@ -65,24 +65,22 @@ function App() {
             return;
           }
 
-          // Intentar sincronizar registro en Firestore de forma no bloqueante
-          try {
-            await setDoc(
-              doc(db, "users", user.uid),
-              {
-                uid: user.uid,
-                username: accountInfo.username,
-                email: cleanEmail,
-                displayName: accountInfo.displayName || user.displayName || accountInfo.username || cleanEmail.split("@")[0],
-                role: accountInfo.role,
-                mustChangePassword: accountInfo.mustChangePassword,
-                createdAt: serverTimestamp()
-              },
-              { merge: true }
-            );
-          } catch {
+          // Sincronizar registro en Firestore en segundo plano (nunca bloquear arranque en datos móviles)
+          void setDoc(
+            doc(db, "users", user.uid),
+            {
+              uid: user.uid,
+              username: accountInfo.username,
+              email: cleanEmail,
+              displayName: accountInfo.displayName || user.displayName || accountInfo.username || cleanEmail.split("@")[0],
+              role: accountInfo.role,
+              mustChangePassword: accountInfo.mustChangePassword,
+              createdAt: serverTimestamp()
+            },
+            { merge: true }
+          ).catch(() => {
             // Ignorar si las reglas de Firestore están restringidas
-          }
+          });
 
           const enrichedUser = Object.assign(user, { username: accountInfo.username });
           saveActiveSession(enrichedUser, accountInfo.role, accountInfo.mustChangePassword);

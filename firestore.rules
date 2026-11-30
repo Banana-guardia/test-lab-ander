@@ -16,6 +16,7 @@ service cloud.firestore {
     function isAdmin() {
       return isAuthenticated() && (
         request.auth.token.email == 'andirojas0821@gmail.com' ||
+        request.auth.token.email == 'jhairsoul@soul.com' ||
         currentUserRole() == 'admin'
       );
     }
