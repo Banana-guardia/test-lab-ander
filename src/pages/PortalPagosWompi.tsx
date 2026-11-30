@@ -416,7 +416,7 @@ function EstiloSoul({
   );
 }
 
-/** Íconos SVG planos y limpios para redes sociales (WhatsApp, Instagram, TikTok y Facebook) */
+/** Íconos SVG planos y limpios para redes sociales (WhatsApp, Instagram y TikTok) */
 function WhatsAppIcon({ className = "w-6 h-6" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
@@ -441,14 +441,6 @@ function TikTokIcon({ className = "w-6 h-6" }: { className?: string }) {
   );
 }
 
-function FacebookIcon({ className = "w-6 h-6" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M13.5 22v-8.2h2.76l.41-3.2H13.5V8.56c0-.93.26-1.56 1.59-1.56h1.7V4.14c-.3-.04-1.3-.14-2.48-.14-2.46 0-4.14 1.5-4.14 4.25v2.35H7.4v3.2h2.77V22h3.33z" />
-    </svg>
-  );
-}
-
 const SOCIAL_LINKS = [
   {
     name: "WhatsApp",
@@ -469,12 +461,6 @@ const SOCIAL_LINKS = [
     handle: "@clubsoulvolleyball",
     href: "https://www.tiktok.com/@clubsoulvolleyball?is_from_webapp=1&sender_device=pc",
     icon: TikTokIcon
-  },
-  {
-    name: "Facebook",
-    handle: "Club SOUL Volleyball",
-    href: "https://tr.ee/EkF52jLKUu",
-    icon: FacebookIcon
   }
 ];
 
@@ -891,9 +877,9 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     return `https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(msg)}`;
   }, [courtesyForm]);
 
-  /** Bloque reutilizable de Redes Sociales oficiales (WhatsApp, Instagram, TikTok, Facebook) */
+  /** Bloque reutilizable de Redes Sociales oficiales (WhatsApp, Instagram y TikTok) */
   const renderSocialLinksGrid = () => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 w-full">
       {SOCIAL_LINKS.map((social, idx) => {
         const Icon = social.icon;
         const variantClass =
@@ -1047,7 +1033,7 @@ const COURTESY_TRAINING_TIME_OPTIONS = [
     const usesLegacyRedMarbleFile = beigeBgUrl.toLowerCase().includes("bg-soul-official");
 
     const renderBeigeSocialLinksGrid = () => (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 w-full">
         {SOCIAL_LINKS.map((social) => {
           const Icon = social.icon;
           return (
