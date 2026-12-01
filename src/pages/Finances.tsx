@@ -79,9 +79,15 @@ export interface Transaction {
   date: string;
   athlete: string;
   athleteId?: string;
+  athleteDocument?: string;
   type: "income" | "expense";
   amount: number;
-  status: "completed" | "pending";
+  status: "completed" | "partial" | "pending" | "declined";
+  approvalType?: "full" | "partial";
+  totalExpectedAmount?: number;
+  remainingBalance?: number;
+  approvalNotes?: string;
+  wompiReference?: string;
   concept: string;
   paymentMethod?: string;
 }
@@ -150,6 +156,16 @@ export default function Finances() {
     fechaVencimiento: "",
     valorPendiente: "",
     financialStatus: "Al día" as FinancialStatus
+  });
+
+  // Modal de aprobación (Pago Completo vs Pago Parcial) para transacciones pendientes en el Libro Diario
+  const [txApprovalTarget, setTxApprovalTarget] = useState<Transaction | null>(null);
+  const [txApprovalMode, setTxApprovalMode] = useState<"full" | "partial">("full");
+  const [txApprovalForm, setTxApprovalForm] = useState({
+    totalExpected: "",
+    receivedAmount: "",
+    remainingBalance: "",
+    previousAbonado: 0
   });
 
   // Estado para Diálogo de Eliminación de Transacción
@@ -277,10 +293,10 @@ export default function Finances() {
     };
   }, []);
 
-  // Métricas financieras globales
+  // Métricas financieras globales (incluye pagos completos y abonos parciales confirmados)
   const totalIncome = useMemo(() => {
     return transactions
-      .filter((t) => t.type === "income" && t.status === "completed")
+      .filter((t) => t.type === "income" && (t.status === "completed" || t.status === "partial"))
       .reduce((sum, t) => sum + (t.amount || 0), 0);
   }, [transactions]);
 
@@ -668,19 +684,6 @@ export default function Finances() {
       }).format(new Date());
 
       const nextCode = `SOUL-PAY-${Date.now().toString().slice(-6)}`;
-
-      await saveFinanceTransaction({
-        txCode: nextCode,
-        date: todayFormatted,
-        athlete: selectedAthleteForPayment.name,
-        athleteId: selectedAthleteForPayment.id,
-        type: "income",
-        amount: parsedAmount,
-        status: "completed",
-        concept: athletePaymentData.concept.trim(),
-        paymentMethod: athletePaymentData.paymentMethod
-      });
-
       const planInfo = getPlanDetails(selectedAthleteForPayment.plan || "Plan Alfa");
       const planTotal = planInfo?.normalPrice || 150000;
       const isPartialOutcome = athletePaymentData.outcomeStatus === "Pago parcial";
@@ -699,6 +702,23 @@ export default function Finances() {
           : isPartialOutcome
           ? Math.max(0, planTotal - totalAbonado)
           : planTotal;
+
+      await saveFinanceTransaction({
+        txCode: nextCode,
+        date: todayFormatted,
+        athlete: selectedAthleteForPayment.name,
+        athleteId: selectedAthleteForPayment.id,
+        type: "income",
+        amount: parsedAmount,
+        status: isPartialOutcome ? "partial" : "completed",
+        approvalType: isPartialOutcome ? "partial" : "full",
+        totalExpectedAmount: planTotal,
+        remainingBalance: remainingPending,
+        concept: isPartialOutcome
+          ? `${athletePaymentData.concept.trim()} (Pago Parcial — Saldo: ${formatCurrency(remainingPending)})`
+          : athletePaymentData.concept.trim(),
+        paymentMethod: athletePaymentData.paymentMethod
+      });
 
       await saveAthleteToDatabase(
         {
@@ -776,9 +796,140 @@ export default function Finances() {
     }
   };
 
-  const handleToggleStatus = async (tx: Transaction) => {
+  const openPendingTxApproval = (tx: Transaction, mode: "full" | "partial") => {
+    const matched =
+      (tx.athleteId ? athletes.find((a) => a.id === tx.athleteId) : null) ||
+      athletes.find((a) => a.name.trim().toLowerCase() === (tx.athlete || "").trim().toLowerCase()) ||
+      null;
+    const planInfo = getPlanDetails(matched?.plan || "Plan Básico");
+    const planTotal = planInfo?.normalPrice || 110000;
+    const prevAbonado =
+      matched?.financialStatus === "Pago parcial" ? Math.max(0, Number(matched.valorAbonado || 0)) : 0;
+    const totalExpected = Math.max(planTotal, Number(tx.amount) || 0);
+    const received =
+      mode === "full"
+        ? Number(tx.amount) || totalExpected
+        : Number(tx.amount) > 0 && Number(tx.amount) < totalExpected - prevAbonado
+        ? Number(tx.amount)
+        : Math.max(10000, Math.round((totalExpected - prevAbonado) / 2));
+    const remaining = mode === "full" ? 0 : Math.max(0, totalExpected - prevAbonado - received);
+
+    setTxApprovalTarget(tx);
+    setTxApprovalMode(mode);
+    setTxApprovalForm({
+      totalExpected: String(totalExpected),
+      receivedAmount: String(received),
+      remainingBalance: String(remaining),
+      previousAbonado: prevAbonado
+    });
+  };
+
+  const handleConfirmPendingTxApproval = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!txApprovalTarget) return;
+
+    const receivedNum = Math.max(0, Math.round(Number(txApprovalForm.receivedAmount) || 0));
+    const totalExpectedNum = Math.max(receivedNum, Math.round(Number(txApprovalForm.totalExpected) || 0));
+    const remainingNum =
+      txApprovalMode === "full" ? 0 : Math.max(0, Math.round(Number(txApprovalForm.remainingBalance) || 0));
+
+    if (receivedNum <= 0) {
+      showToast("error", "Monto inválido", "Ingresa el valor recibido mayor a $0.");
+      return;
+    }
+    if (txApprovalMode === "partial" && remainingNum <= 0) {
+      showToast("error", "Saldo inválido", "Para Pago Parcial el saldo pendiente debe ser mayor a $0.");
+      return;
+    }
+
+    const isPartial = txApprovalMode === "partial";
+    const baseConcept = (txApprovalTarget.concept || "Mensualidad").replace(/\s*\(Pago Parcial.*?\)$/i, "").trim();
+    const resolvedConcept = isPartial
+      ? `${baseConcept} (Pago Parcial — Saldo: ${formatCurrency(remainingNum)})`
+      : baseConcept;
+
     try {
-      const newStatus = tx.status === "completed" ? "pending" : "completed";
+      setSubmitting(true);
+      await saveFinanceTransaction(
+        {
+          ...txApprovalTarget,
+          amount: receivedNum,
+          status: isPartial ? "partial" : "completed",
+          approvalType: isPartial ? "partial" : "full",
+          totalExpectedAmount: totalExpectedNum,
+          remainingBalance: remainingNum,
+          concept: resolvedConcept,
+          revisado: true
+        },
+        txApprovalTarget.id
+      );
+
+      // Sincronizar también el espejo en notificaciones locales
+      try {
+        const storedNotifs: any[] = JSON.parse(localStorage.getItem("soul_local_payment_notifications") || "[]");
+        const updatedNotifs = storedNotifs.map((n) =>
+          n.txCode === txApprovalTarget.txCode ||
+          (txApprovalTarget.wompiReference && n.wompiReference === txApprovalTarget.wompiReference)
+            ? {
+                ...n,
+                amount: receivedNum,
+                status: isPartial ? "partial" : "completed",
+                approvalType: isPartial ? "partial" : "full",
+                totalExpectedAmount: totalExpectedNum,
+                remainingBalance: remainingNum,
+                concept: resolvedConcept,
+                revisado: true
+              }
+            : n
+        );
+        localStorage.setItem("soul_local_payment_notifications", JSON.stringify(updatedNotifs));
+        window.dispatchEvent(new Event("soul-payment-notifications-updated"));
+      } catch {}
+
+      const matched =
+        (txApprovalTarget.athleteId ? athletes.find((a) => a.id === txApprovalTarget.athleteId) : null) ||
+        athletes.find((a) => a.name.trim().toLowerCase() === (txApprovalTarget.athlete || "").trim().toLowerCase()) ||
+        null;
+
+      if (matched) {
+        await saveAthleteToDatabase(
+          {
+            ...matched,
+            financialStatus: isPartial ? "Pago parcial" : "Al día",
+            estado_pago: isPartial ? "pago_parcial" : "al_dia",
+            status: "Activo",
+            valorAbonado: isPartial ? txApprovalForm.previousAbonado + receivedNum : 0,
+            valorPendiente: isPartial ? remainingNum : 0,
+            lastPaymentDate: txApprovalTarget.date,
+            lastPaymentReference: txApprovalTarget.txCode
+          },
+          matched
+        );
+      }
+
+      showToast(
+        "success",
+        isPartial ? "Pago parcial aprobado" : "Pago completo aprobado",
+        isPartial
+          ? `${txApprovalTarget.athlete}: Abono ${formatCurrency(receivedNum)} aprobado (Saldo: ${formatCurrency(remainingNum)}).`
+          : `${txApprovalTarget.athlete}: Pago completo de ${formatCurrency(receivedNum)} aprobado.`
+      );
+      setTxApprovalTarget(null);
+    } catch (err) {
+      console.error("Error aprobando transacción pendiente:", err);
+      showToast("error", "Error", "No se pudo aprobar la transacción.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (tx: Transaction) => {
+    if (tx.type === "income" && tx.status === "pending") {
+      openPendingTxApproval(tx, "full");
+      return;
+    }
+    try {
+      const newStatus = tx.status === "completed" || tx.status === "partial" ? "pending" : "completed";
       await saveFinanceTransaction(
         {
           ...tx,
@@ -1614,27 +1765,72 @@ export default function Finances() {
                         <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[180px] break-words">{tx.athlete}</TableCell>
                         <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[260px] leading-snug">{tx.concept}</TableCell>
                         <TableCell className="whitespace-nowrap">
-                          <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
-                            <Badge 
-                              variant={tx.status === "completed" ? "success" : "warning"}
-                              className="whitespace-nowrap"
-                            >
-                              {tx.status === "completed" ? "Completado" : "Pendiente"}
-                            </Badge>
-                          </button>
+                          <div className="flex flex-col items-start gap-1">
+                            <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
+                              <Badge 
+                                variant={
+                                  tx.status === "completed"
+                                    ? "success"
+                                    : tx.status === "declined"
+                                    ? "destructive"
+                                    : "warning"
+                                }
+                                className={`whitespace-nowrap ${
+                                  tx.status === "partial"
+                                    ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
+                                    : ""
+                                }`}
+                              >
+                                {tx.status === "completed"
+                                  ? "Pago Completo"
+                                  : tx.status === "partial"
+                                  ? "Pago Parcial"
+                                  : tx.status === "declined"
+                                  ? "Rechazado"
+                                  : "Pendiente"}
+                              </Badge>
+                            </button>
+                            {tx.status === "partial" && Number(tx.remainingBalance || 0) > 0 && (
+                              <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 tabular-nums">
+                                Saldo: {formatCurrency(Number(tx.remainingBalance))}
+                              </span>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className={`text-right font-bold tabular-nums text-xs sm:text-sm whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                         </TableCell>
                         <TableCell className="text-right whitespace-nowrap">
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
-                            className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 h-8 w-8"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            {tx.type === "income" && tx.status === "pending" && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => openPendingTxApproval(tx, "full")}
+                                  className="text-[11px] h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
+                                >
+                                  Completo
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => openPendingTxApproval(tx, "partial")}
+                                  className="text-[11px] h-7 px-2 text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 font-semibold"
+                                >
+                                  Parcial
+                                </Button>
+                              </>
+                            )}
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
+                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 h-8 w-8"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))
@@ -1670,20 +1866,68 @@ export default function Finances() {
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-zinc-300">{tx.concept}</p>
-                    <div className="flex items-center justify-between pt-1">
-                      <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
-                        <Badge variant={tx.status === "completed" ? "success" : "warning"}>
-                          {tx.status === "completed" ? "Completado" : "Pendiente"}
-                        </Badge>
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
-                        className="text-slate-400 hover:text-rose-600 h-8 w-8"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
+                          <Badge
+                            variant={
+                              tx.status === "completed"
+                                ? "success"
+                                : tx.status === "declined"
+                                ? "destructive"
+                                : "warning"
+                            }
+                            className={
+                              tx.status === "partial"
+                                ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
+                                : ""
+                            }
+                          >
+                            {tx.status === "completed"
+                              ? "Pago Completo"
+                              : tx.status === "partial"
+                              ? "Pago Parcial"
+                              : tx.status === "declined"
+                              ? "Rechazado"
+                              : "Pendiente"}
+                          </Badge>
+                        </button>
+                        {tx.status === "partial" && Number(tx.remainingBalance || 0) > 0 && (
+                          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                            Saldo: {formatCurrency(Number(tx.remainingBalance))}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {tx.type === "income" && tx.status === "pending" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openPendingTxApproval(tx, "full")}
+                              className="text-[11px] h-7 px-2 text-emerald-600 font-semibold"
+                            >
+                              Completo
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openPendingTxApproval(tx, "partial")}
+                              className="text-[11px] h-7 px-2 text-sky-600 font-semibold"
+                            >
+                              Parcial
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
+                          className="text-slate-400 hover:text-rose-600 h-8 w-8"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ))
@@ -2207,6 +2451,161 @@ export default function Finances() {
                   className="text-xs"
                 >
                   {submitting ? "Guardando..." : "Guardar Cambios"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Aprobar Transacción Pendiente (Pago Completo vs Pago Parcial) */}
+      {txApprovalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  Aprobar Pago Entrante
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {txApprovalTarget.athlete} • {txApprovalTarget.txCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTxApprovalTarget(null)}
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmPendingTxApproval} className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTxApprovalMode("full");
+                    setTxApprovalForm((p) => ({
+                      ...p,
+                      receivedAmount: String(txApprovalTarget.amount || p.totalExpected),
+                      remainingBalance: "0"
+                    }));
+                  }}
+                  className={`p-3 rounded-xl border text-left text-xs transition-all ${
+                    txApprovalMode === "full"
+                      ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 font-bold text-emerald-800 dark:text-emerald-200"
+                      : "border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
+                  }`}
+                >
+                  Pago Completo
+                  <span className="block text-[10px] font-normal mt-0.5 opacity-80">Queda Al día ($0)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTxApprovalMode("partial");
+                    const total = Number(txApprovalForm.totalExpected) || 110000;
+                    const half = Math.max(10000, Math.round((total - txApprovalForm.previousAbonado) / 2));
+                    setTxApprovalForm((p) => ({
+                      ...p,
+                      receivedAmount: String(half),
+                      remainingBalance: String(Math.max(0, total - p.previousAbonado - half))
+                    }));
+                  }}
+                  className={`p-3 rounded-xl border text-left text-xs transition-all ${
+                    txApprovalMode === "partial"
+                      ? "border-sky-500 bg-sky-50 dark:bg-sky-500/15 font-bold text-sky-800 dark:text-sky-200"
+                      : "border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
+                  }`}
+                >
+                  Pago Parcial
+                  <span className="block text-[10px] font-normal mt-0.5 opacity-80">Deja saldo restante</span>
+                </button>
+              </div>
+
+              {txApprovalMode === "full" ? (
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                    Monto Recibido Completo (COP) *
+                  </label>
+                  <Input
+                    type="number"
+                    min="1"
+                    required
+                    value={txApprovalForm.receivedAmount}
+                    onChange={(e) => setTxApprovalForm((p) => ({ ...p, receivedAmount: e.target.value, remainingBalance: "0" }))}
+                    className="font-mono tabular-nums font-bold"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 block mb-1">Total</label>
+                    <Input
+                      type="number"
+                      min="1"
+                      value={txApprovalForm.totalExpected}
+                      onChange={(e) => {
+                        const t = Number(e.target.value) || 0;
+                        const r = Number(txApprovalForm.receivedAmount) || 0;
+                        setTxApprovalForm((p) => ({
+                          ...p,
+                          totalExpected: e.target.value,
+                          remainingBalance: String(Math.max(0, t - p.previousAbonado - r))
+                        }));
+                      }}
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 block mb-1">Abono *</label>
+                    <Input
+                      type="number"
+                      min="1"
+                      required
+                      value={txApprovalForm.receivedAmount}
+                      onChange={(e) => {
+                        const r = Number(e.target.value) || 0;
+                        const t = Number(txApprovalForm.totalExpected) || 0;
+                        setTxApprovalForm((p) => ({
+                          ...p,
+                          receivedAmount: e.target.value,
+                          remainingBalance: String(Math.max(0, t - p.previousAbonado - r))
+                        }));
+                      }}
+                      className="font-mono text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 block mb-1">Saldo *</label>
+                    <Input
+                      type="number"
+                      min="1"
+                      required
+                      value={txApprovalForm.remainingBalance}
+                      onChange={(e) => setTxApprovalForm((p) => ({ ...p, remainingBalance: e.target.value }))}
+                      className="font-mono text-xs font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-zinc-800">
+                <Button type="button" variant="outline" onClick={() => setTxApprovalTarget(null)} className="text-xs">
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  className={`text-xs text-white ${
+                    txApprovalMode === "partial" ? "bg-sky-600 hover:bg-sky-500" : "bg-emerald-600 hover:bg-emerald-500"
+                  }`}
+                >
+                  {submitting
+                    ? "Guardando..."
+                    : txApprovalMode === "partial"
+                    ? "Confirmar Pago Parcial"
+                    : "Confirmar Pago Completo"}
                 </Button>
               </div>
             </form>

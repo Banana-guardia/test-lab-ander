@@ -235,7 +235,10 @@ export async function lookupPublicAthleteByDocument(
 
     for (const q of exactQueries) {
       if (signal?.aborted) return null;
-      const snap = await getDocs(q);
+      const snap = await Promise.race([
+        getDocs(q),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("lookup-timeout")), 2500))
+      ]);
       if (!snap.empty) {
         const docSnap = snap.docs[0];
         const rawData = { id: docSnap.id, ...docSnap.data() };

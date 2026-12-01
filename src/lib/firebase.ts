@@ -1644,52 +1644,23 @@ export async function saveAthleteToDatabase(
     cleanPayload.reactivatedAt = Date.now();
   }
 
-  try {
-    if (targetId && !isLocalOrDemoId) {
-      await setDoc(
-        doc(db, "athletes", targetId),
-        {
-          ...cleanPayload,
-          updatedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
-    } else if (editingAthlete && targetId) {
-      // Si era un deportista semilla (ej. demo-1), intentar usar su documento como ID en Firestore
-      const docBasedId = cleanPayload.documento
-        ? `ath_${String(cleanPayload.documento).trim()}`
-        : targetId;
-      await setDoc(
-        doc(db, "athletes", docBasedId),
-        {
-          ...cleanPayload,
-          updatedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
-      targetId = docBasedId;
-    } else {
-      const ref = await addDoc(collection(db, "athletes"), {
-        ...cleanPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      targetId = ref.id;
-    }
-  } catch {
-    if (!targetId) {
-      targetId = `athlete-local-${Date.now()}`;
-    }
-  }
+  const cleanDocForId = String(cleanPayload.documento || "").replace(/\D/g, "").trim();
+  const resolvedTargetId =
+    targetId && !isLocalOrDemoId
+      ? targetId
+      : cleanDocForId
+      ? `ath_${cleanDocForId}`
+      : targetId || `athlete-local-${Date.now()}`;
 
   const savedRecord: UnifiedAthlete = {
     ...(cleanPayload as any),
-    id: targetId || `athlete-local-${Date.now()}`,
-    originalId: editingAthlete?.id || targetId,
+    id: resolvedTargetId,
+    originalId: editingAthlete?.id || resolvedTargetId,
     originalDocumento: editingAthlete?.documento || cleanPayload.documento || "",
     originalName: editingAthlete?.name || cleanPayload.name || ""
   };
 
+  // 1. Persistencia local inmediata (0 ms) para evitar bloqueos de interfaz en conexiones lentas o sin red
   try {
     const stored: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
     const filtered = stored.filter((item) => {
@@ -1744,6 +1715,36 @@ export async function saveAthleteToDatabase(
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("soul-athletes-updated"));
   }
+
+  // 2. Sincronización no bloqueante con Firestore (con timeout de seguridad)
+  void (async () => {
+    try {
+      if (resolvedTargetId && !resolvedTargetId.startsWith("athlete-local-")) {
+        await withFirestoreTimeout(
+          setDoc(
+            doc(db, "athletes", resolvedTargetId),
+            {
+              ...cleanPayload,
+              updatedAt: serverTimestamp()
+            },
+            { merge: true }
+          ),
+          4000
+        );
+      } else {
+        await withFirestoreTimeout(
+          addDoc(collection(db, "athletes"), {
+            ...cleanPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }),
+          4000
+        );
+      }
+    } catch {
+      // Sin conexión o reglas restringidas: cambios ya persistidos localmente
+    }
+  })();
 
   return savedRecord;
 }
@@ -2402,15 +2403,22 @@ export function resolveCoachAssignedGroups(
   };
 }
 
+export type FinanceTxStatus = "completed" | "partial" | "pending" | "declined";
+
 export interface UnifiedFinanceTx {
   id: string;
   txCode: string;
   date: string;
   athlete: string;
   athleteId?: string;
+  athleteDocument?: string;
   type: "income" | "expense";
   amount: number;
-  status: "completed" | "pending";
+  status: FinanceTxStatus;
+  approvalType?: "full" | "partial";
+  totalExpectedAmount?: number;
+  remainingBalance?: number;
+  approvalNotes?: string;
   concept: string;
   paymentMethod?: string;
   wompiReference?: string;
@@ -2419,9 +2427,17 @@ export interface UnifiedFinanceTx {
   createdAt?: any;
 }
 
+function normalizeFinanceStatus(rawStatus: unknown): FinanceTxStatus {
+  const s = String(rawStatus || "").trim().toLowerCase();
+  if (s === "pending") return "pending";
+  if (s === "partial") return "partial";
+  if (s === "declined") return "declined";
+  return "completed";
+}
+
 /**
  * Unifica movimientos financieros desde `initialFinances` + Firestore + `soul_local_finances`
- * respetando estados editados y registros eliminados (`soul_deleted_finances`).
+ * respetando estados editados (completado, parcial, pendiente, rechazado) y eliminaciones.
  */
 export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinanceTx[] {
   let localFinances: any[] = [];
@@ -2442,9 +2458,25 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
     date: raw.date || "Oct 2026",
     athlete: raw.athlete || "Deportista SOUL",
     athleteId: raw.athleteId,
+    athleteDocument: raw.athleteDocument,
     type: raw.type === "expense" ? "expense" : "income",
     amount: Number(raw.amount) || 0,
-    status: raw.status === "pending" ? "pending" : "completed",
+    status: normalizeFinanceStatus(raw.status),
+    approvalType:
+      raw.approvalType === "partial" || raw.status === "partial"
+        ? "partial"
+        : raw.approvalType === "full"
+        ? "full"
+        : undefined,
+    totalExpectedAmount:
+      raw.totalExpectedAmount !== undefined && raw.totalExpectedAmount !== null
+        ? Number(raw.totalExpectedAmount)
+        : undefined,
+    remainingBalance:
+      raw.remainingBalance !== undefined && raw.remainingBalance !== null
+        ? Number(raw.remainingBalance)
+        : undefined,
+    approvalNotes: raw.approvalNotes ? String(raw.approvalNotes) : undefined,
     concept: raw.concept || "Mensualidad",
     paymentMethod: raw.paymentMethod || "Nequi / Wompi",
     wompiReference: raw.wompiReference,
@@ -2494,45 +2526,20 @@ export async function saveFinanceTransaction(
   delete cleanPayload.createdAt;
   delete cleanPayload.updatedAt;
 
-  try {
-    if (targetId && !isLocalId) {
-      await setDoc(
-        doc(db, "finances", targetId),
-        { ...cleanPayload, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-    } else if (editingId && targetId) {
-      await setDoc(
-        doc(db, "finances", targetId),
-        { ...cleanPayload, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-    } else {
-      const ref = await addDoc(collection(db, "finances"), {
-        ...cleanPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      targetId = ref.id;
-    }
-  } catch {
-    if (!targetId) {
-      targetId = `local-fin-${Date.now()}`;
-    }
-  }
-
+  const resolvedId = targetId || `local-fin-${Date.now()}`;
   const savedTx: UnifiedFinanceTx = {
     ...(cleanPayload as any),
-    id: targetId || `local-fin-${Date.now()}`,
+    id: resolvedId,
     txCode: cleanPayload.txCode || `TX-${Date.now().toString().slice(-5)}`,
     date: cleanPayload.date || "Hoy",
     athlete: cleanPayload.athlete || "Deportista SOUL",
     type: cleanPayload.type === "expense" ? "expense" : "income",
     amount: Number(cleanPayload.amount) || 0,
-    status: cleanPayload.status === "pending" ? "pending" : "completed",
+    status: normalizeFinanceStatus(cleanPayload.status),
     concept: cleanPayload.concept || "Mensualidad"
   };
 
+  // 1. Persistencia local inmediata (0 ms) para actualización instantánea en Finanzas y Notificaciones
   try {
     const stored: any[] = JSON.parse(localStorage.getItem("soul_local_finances") || "[]");
     const filtered = stored.filter(
@@ -2545,6 +2552,42 @@ export async function saveFinanceTransaction(
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("soul-finances-updated"));
   }
+
+  // 2. Sincronización no bloqueante con Firestore (con timeout de seguridad)
+  void (async () => {
+    try {
+      if (targetId && !isLocalId) {
+        await withFirestoreTimeout(
+          setDoc(
+            doc(db, "finances", targetId),
+            { ...cleanPayload, updatedAt: serverTimestamp() },
+            { merge: true }
+          ),
+          4000
+        );
+      } else if (editingId && targetId) {
+        await withFirestoreTimeout(
+          setDoc(
+            doc(db, "finances", targetId),
+            { ...cleanPayload, updatedAt: serverTimestamp() },
+            { merge: true }
+          ),
+          4000
+        );
+      } else {
+        await withFirestoreTimeout(
+          addDoc(collection(db, "finances"), {
+            ...cleanPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }),
+          4000
+        );
+      }
+    } catch {
+      // Sin conexión o reglas restringidas: ya guardado localmente
+    }
+  })();
 
   return savedTx;
 }

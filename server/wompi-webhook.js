@@ -1092,7 +1092,17 @@ export async function handlePortalPaymentNotificationsRoute(req, res) {
           ...n,
           ...(typeof patch.revisado === 'boolean' ? { revisado: patch.revisado } : {}),
           ...(patch.status ? { status: patch.status } : {}),
-          ...(patch.paymentMethod ? { paymentMethod: patch.paymentMethod } : {})
+          ...(patch.paymentMethod ? { paymentMethod: patch.paymentMethod } : {}),
+          ...(patch.amount !== undefined ? { amount: Number(patch.amount) || 0 } : {}),
+          ...(patch.concept ? { concept: String(patch.concept) } : {}),
+          ...(patch.approvalType ? { approvalType: patch.approvalType } : {}),
+          ...(patch.totalExpectedAmount !== undefined
+            ? { totalExpectedAmount: Number(patch.totalExpectedAmount) || 0 }
+            : {}),
+          ...(patch.remainingBalance !== undefined
+            ? { remainingBalance: Number(patch.remainingBalance) || 0 }
+            : {}),
+          ...(patch.approvalNotes !== undefined ? { approvalNotes: String(patch.approvalNotes || '') } : {})
         };
       });
       writeStoredPaymentNotifications(updated);
