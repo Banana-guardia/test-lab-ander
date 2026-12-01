@@ -36,6 +36,7 @@ import ThemeManager from "@/pages/ThemeManager";
 import UsersRoles from "@/pages/UsersRoles";
 import CatalogoDisenosSoul from "@/pages/CatalogoDisenosSoul";
 import ClassPlanner from "@/pages/ClassPlanner";
+import Tournaments from "@/pages/Tournaments";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { getDefaultRouteForRole } from "@/lib/rbac";
 
@@ -171,8 +172,12 @@ function App() {
               <Route path="/cortesias" element={<Navigate to="/courtesy-classes" replace />} />
               <Route path="/athletes" element={<Athletes />} />
               <Route path="/plans" element={<Navigate to="/dashboard" replace />} />
-              {/* Módulo Torneos deshabilitado */}
-              <Route path="/tournaments" element={<Navigate to="/dashboard" replace />} />
+            </Route>
+
+            {/* Gestión de Torneos, Convocados y Cobros (Admin, Coordinador, Asistente, Finanzas y Gestión) */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "assistant", "finance", "management"]} />}>
+              <Route path="/tournaments" element={<Tournaments />} />
+              <Route path="/torneos" element={<Navigate to="/tournaments" replace />} />
             </Route>
 
             {/* Gestión de Entrenadores / Profesores (Admin, Coordinador Deportivo y Gestión) */}

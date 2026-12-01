@@ -2424,6 +2424,8 @@ export interface UnifiedFinanceTx {
   paymentMethod?: string;
   wompiReference?: string;
   wompiTxId?: string;
+  tournamentId?: string;
+  tournamentName?: string;
   revisado?: boolean;
   isDemoData?: boolean;
   createdAt?: any;
@@ -2483,6 +2485,8 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
     paymentMethod: raw.paymentMethod || "Nequi / Wompi",
     wompiReference: raw.wompiReference,
     wompiTxId: raw.wompiTxId,
+    tournamentId: raw.tournamentId ? String(raw.tournamentId) : undefined,
+    tournamentName: raw.tournamentName ? String(raw.tournamentName) : undefined,
     revisado: Boolean(raw.revisado),
     isDemoData: Boolean(raw.isDemoData)
   });
@@ -2614,6 +2618,8 @@ export async function sendPortalPaymentNotification(params: {
   concept: string;
   paymentMethod?: string;
   source?: string;
+  tournamentId?: string;
+  tournamentName?: string;
 }): Promise<{ reference: string; dateLabel: string }> {
   const reference = `SOUL-INT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
   const now = new Date();
@@ -2637,6 +2643,8 @@ export async function sendPortalPaymentNotification(params: {
     status: "pending" as const,
     concept: params.concept || "Pago desde Portal",
     paymentMethod: params.paymentMethod || "Nequi / Wompi (Por revisar)",
+    ...(params.tournamentId ? { tournamentId: params.tournamentId } : {}),
+    ...(params.tournamentName ? { tournamentName: params.tournamentName } : {}),
     revisado: false,
     source: params.source || "portal_pagos",
     deviceTimestamp: now.toISOString()

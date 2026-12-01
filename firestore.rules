@@ -116,6 +116,15 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // 4B. TORNEOS DEL CLUB (Lectura pública de torneos activos en sitio web;
+    //     creación y gestión de convocados por Admin, Coordinación, Asistente y Finanzas)
+    // =========================================================================
+    match /tournaments/{tournamentId} {
+      allow read: if true;
+      allow write: if isSportsManagement() || isFinanceAllowed();
+    }
+
+    // =========================================================================
     // 5. RESTO DE COLECCIONES INTERNAS DEL CLUB (Protegidas; Marketing y Finanzas bloqueados)
     // =========================================================================
     match /{document=**} {

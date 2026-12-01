@@ -27,7 +27,8 @@ import {
   ExternalLink,
   Globe,
   Sparkles,
-  Palette
+  Palette,
+  Trophy
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -376,6 +377,7 @@ export default function Layout() {
     { name: "Asistencia & Cancha", shortName: "Asistencia", path: "/attendance", icon: UserCog, allowedRoles: ["admin", "coordinator", "assistant", "coach", "management"] },
     { name: "Grupos", shortName: "Grupos", path: "/groups", icon: UserPlus, allowedRoles: ["admin", "coordinator", "assistant", "coach", "management"] },
     { name: "Deportistas", shortName: "Deportistas", path: "/athletes", icon: Users, allowedRoles: ["admin", "coordinator", "assistant", "management"] },
+    { name: "Torneos", shortName: "Torneos", path: "/tournaments", icon: Trophy, allowedRoles: ["admin", "coordinator", "assistant", "finance", "management"] },
     { name: "Finanzas", shortName: "Finanzas", path: "/finances", icon: CreditCard, allowedRoles: ["admin", "finance", "management"] },
     { name: "Notificaciones de Pago", shortName: "Pagos", path: "/payment-notifications", icon: Bell, allowedRoles: ["admin", "finance", "management"] },
     { name: isCoach ? "Materiales de Cancha" : "Inventario", shortName: isCoach ? "Materiales" : "Inventario", path: "/inventory", icon: Boxes, allowedRoles: ["admin", "coordinator", "assistant", "finance", "coach", "management"] },

@@ -4,6 +4,11 @@ import { db, sendPortalPaymentNotification } from "@/lib/firebase";
 import { collection, onSnapshot, doc, serverTimestamp, addDoc } from "firebase/firestore";
 import { PLANES_PAGO } from "@/lib/plans";
 import {
+  subscribeTournaments,
+  isAthleteAssignedToTournament,
+  type ClubTournament
+} from "@/lib/tournamentsStore";
+import {
   MIN_DOCUMENT_DIGITS,
   evaluatePaymentEligibility,
   findPendingPaymentNotificationForAthlete,
@@ -66,56 +71,7 @@ export interface AthletePaymentRecord {
   lastPaymentReference?: string;
 }
 
-export interface PublicTournamentItem {
-  id: string;
-  name: string;
-  categoryTag: string;
-  description: string;
-  price: number;
-  wompiLink: string;
-  active: boolean;
-  date?: string;
-  sede?: string;
-}
-
-const DEFAULT_PUBLIC_TOURNAMENTS: PublicTournamentItem[] = [
-  {
-    id: "torneo-1",
-    name: "Copa Élite Interclubes Bogotá 2026",
-    categoryTag: "Copa Élite Interclubes",
-    description:
-      "Categoría Selección & Mayores • Coliseo El Salitre • Incluye planillaje, carnetización de liga y arbitraje oficial.",
-    price: 65000,
-    wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
-    active: true,
-    date: "15 - 28 Mar 2026",
-    sede: "Coliseo El Salitre"
-  },
-  {
-    id: "torneo-2",
-    name: "Torneo Departamental de Voleibol Cundinamarca",
-    categoryTag: "Liga & Departamental",
-    description:
-      "Categoría Juvenil • Fase clasificatoria y cuadrangulares finales • Incluye seguro deportivo de competencia.",
-    price: 85000,
-    wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
-    active: true,
-    date: "05 - 18 Abr 2026",
-    sede: "Palacio de los Deportes"
-  },
-  {
-    id: "torneo-3",
-    name: "Festival Formativo de Voleibol SOUL",
-    categoryTag: "Festival Formativo",
-    description:
-      "Categorías Formativas • Parque del Country Sur • Incluye medalla de participación, carnet de evento e hidratación.",
-    price: 45000,
-    wompiLink: "https://checkout.nequi.wompi.co/l/xAbkDK",
-    active: true,
-    date: "25 Abr 2026",
-    sede: "Parque del Country Sur"
-  }
-];
+export type PublicTournamentItem = ClubTournament;
 
 interface ScheduleItem {
   levelTag: string;
@@ -490,7 +446,15 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   const { activeTheme, isPreviewMode, clearPreview, activateTheme } = useSiteTheme();
   const themeAssets = useThemeAssets();
   const [activeSpace, setActiveSpace] = useState<SpaceKey>(() => resolveInitialSpace(initialSpace));
-  const [paymentSubTab, setPaymentSubTab] = useState<"mensualidades" | "torneos">("mensualidades");
+  const [paymentSubTab, setPaymentSubTab] = useState<"mensualidades" | "torneos">(() => {
+    if (typeof window === "undefined") return "mensualidades";
+    const params = new URLSearchParams(window.location.search);
+    return params.get("tab") === "torneos" || Boolean(params.get("torneo")) ? "torneos" : "mensualidades";
+  });
+  const [highlightedTournamentId, setHighlightedTournamentId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("torneo");
+  });
 
   // Verificación privada por número de documento completo del deportista (jamás lista ni sugiere otros afiliados)
   const [documentInput, setDocumentInput] = useState<string>("");
@@ -500,7 +464,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   const [selectedAthlete, setSelectedAthlete] = useState<PublicAthleteLookupItem | null>(null);
   const [pendingValidation, setPendingValidation] = useState<PendingPaymentValidationInfo | null>(null);
 
-  const [tournaments, setTournaments] = useState<PublicTournamentItem[]>(DEFAULT_PUBLIC_TOURNAMENTS);
+  const [tournaments, setTournaments] = useState<PublicTournamentItem[]>([]);
   const [, setCustomPlanesLinks] = useState<Record<string, string>>(PLANES_PAGO);
 
   const [statusMessage, setStatusMessage] = useState<{
@@ -578,56 +542,47 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
     return () => unsubConfig();
   }, []);
 
-  // 1b. Cargar torneos desde Firestore (`tournaments`) + LocalStorage
+  // 1b. Sincronizar en tiempo real ÚNICAMENTE los torneos activos desde Admin (Firestore + LocalStorage + BroadcastChannel)
   useEffect(() => {
-    const getLocalTournaments = (): PublicTournamentItem[] => {
-      try {
-        return JSON.parse(localStorage.getItem("soul_local_tournaments") || "[]");
-      } catch {
-        return [];
-      }
-    };
-
-    const unsubTournaments = onSnapshot(
-      collection(db, "tournaments"),
-      (snapshot) => {
-        const list: PublicTournamentItem[] = [];
-        snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          list.push({
-            id: docSnap.id,
-            name: d.name || "Torneo SOUL",
-            categoryTag: d.categoryTag || "Torneo Oficial",
-            description: d.description || "Evento competitivo oficial del Club de Voleibol SOUL.",
-            price: Number(d.price || 65000),
-            wompiLink: d.wompiLink || "https://checkout.nequi.wompi.co/l/xAbkDK",
-            active: d.active !== false,
-            date: d.date || "Próximamente",
-            sede: d.sede || "Sede Oficial"
-          });
-        });
-
-        const localList = getLocalTournaments();
-        const existingNames = new Set(list.map((t) => t.name.toLowerCase().trim()));
-        localList.forEach((lt) => {
-          if (!existingNames.has((lt.name || "").toLowerCase().trim())) {
-            list.push(lt);
-          }
-        });
-
-        const activeOnly = list.filter((t) => t.active !== false);
-        setTournaments(activeOnly.length > 0 ? activeOnly : DEFAULT_PUBLIC_TOURNAMENTS);
-      },
-      () => {
-        const localList = getLocalTournaments();
-        const combined = [...localList, ...DEFAULT_PUBLIC_TOURNAMENTS];
-        const unique = Array.from(new Map(combined.map((t) => [t.name.toLowerCase().trim(), t])).values());
-        setTournaments(unique.filter((t) => t.active !== false));
-      }
-    );
-
-    return () => unsubTournaments();
+    return subscribeTournaments((all) => {
+      setTournaments(all.filter((t) => t.active));
+    });
   }, []);
+
+  // 1c. Abrir directamente la pestaña de Torneos si llegan desde un enlace de cobro (/pagos?tab=torneos&torneo=ID)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tabParam = params.get("tab");
+    const torneoParam = params.get("torneo");
+    if (tabParam === "torneos" || torneoParam) {
+      setActiveSpace("pagos");
+      setPaymentSubTab("torneos");
+      if (torneoParam) setHighlightedTournamentId(torneoParam);
+    }
+  }, [location.search]);
+
+  // Ordenar torneos activos priorizando el torneo enlazado y los torneos donde el deportista verificado está convocado
+  const orderedTournaments = useMemo(() => {
+    return [...tournaments].sort((a, b) => {
+      if (highlightedTournamentId) {
+        if (a.id === highlightedTournamentId && b.id !== highlightedTournamentId) return -1;
+        if (b.id === highlightedTournamentId && a.id !== highlightedTournamentId) return 1;
+      }
+      if (selectedAthlete) {
+        const aAssigned = isAthleteAssignedToTournament(a, selectedAthlete);
+        const bAssigned = isAthleteAssignedToTournament(b, selectedAthlete);
+        if (aAssigned && !bAssigned) return -1;
+        if (!aAssigned && bAssigned) return 1;
+      }
+      return 0;
+    });
+  }, [tournaments, highlightedTournamentId, selectedAthlete]);
+
+  const openTournamentPaymentSection = (tournamentId?: string) => {
+    if (tournamentId) setHighlightedTournamentId(tournamentId);
+    setPaymentSubTab("torneos");
+    navigateToSpace("pagos");
+  };
 
   // 2. Consulta estricta y privada por NÚMERO DE DOCUMENTO COMPLETO del deportista
   const handleLookupByDocument = async (e?: React.FormEvent) => {
@@ -727,7 +682,12 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
     }
   };
 
-  const handleOpenWompi = async (customAmount?: number, customLabel?: string, customUrl?: string) => {
+  const handleOpenWompi = async (
+    customAmount?: number,
+    customLabel?: string,
+    customUrl?: string,
+    tournamentMeta?: { id: string; name: string }
+  ) => {
     const isMonthlyPayment = typeof customAmount !== "number";
     const cleanVerifiedDoc = normalizeDocumentInput(verifiedDocument);
 
@@ -740,6 +700,20 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
           "Para realizar cualquier pago (mensualidad o torneo), primero ingresa y consulta el número de documento completo del deportista."
       });
       return;
+    }
+
+    // Validación estricta de torneos: el pago solo se permite si el torneo está actualmente ACTIVO
+    if (tournamentMeta) {
+      const stillActive = tournaments.some((t) => t.id === tournamentMeta.id && t.active);
+      if (!stillActive) {
+        setStatusMessage({
+          type: "error",
+          title: "Torneo no disponible para pago",
+          description:
+            "Este torneo ya no se encuentra activo. Solo es posible pagar inscripciones de torneos activos."
+        });
+        return;
+      }
     }
 
     // Validación estricta de negocio: bloquear pagos de mensualidad si está Al día o monto <= 0
@@ -755,9 +729,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
     const amountToCopy = isMonthlyPayment ? paymentEligibility.payableAmount : customAmount;
     const baseLabel =
-      customLabel ||
-      `${selectedAthlete.plan} — ${selectedAthlete.financialStatus} (${paymentEligibility.canUseProntoPago ? "Pronto Pago" : "Tarifa Plena / Saldo Pendiente"
-      })`;
+      tournamentMeta
+        ? `Inscripción Torneo: ${tournamentMeta.name}`
+        : customLabel ||
+          `${selectedAthlete.plan} — ${selectedAthlete.financialStatus} (${paymentEligibility.canUseProntoPago ? "Pronto Pago" : "Tarifa Plena / Saldo Pendiente"
+          })`;
     const label = `${baseLabel} • Doc. ${cleanVerifiedDoc}`;
     const targetUrl = customUrl || OFFICIAL_NEQUI_WOMPI_URL;
 
@@ -777,7 +753,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         amount: amountToCopy,
         concept: label,
         paymentMethod: "Nequi / Wompi (Por revisar)",
-        source: "portal_pagos_wompi"
+        source: tournamentMeta ? "portal_pagos_torneo" : "portal_pagos_wompi",
+        tournamentId: tournamentMeta?.id,
+        tournamentName: tournamentMeta?.name
       });
       notificationRef = res.reference;
       setPendingValidation({
@@ -1464,6 +1442,95 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     </p>
                   </div>
                 </div>
+
+                {/* TORNEOS ACTIVOS DEL CLUB VISIBLES EN LA PÁGINA PÚBLICA */}
+                {tournaments.length > 0 && (
+                  <div className="w-full max-w-5xl mt-12 text-left space-y-5" data-public-tournaments-section="true">
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b-[3px] border-[#140B0D] pb-4">
+                      <div>
+                        <span className="inline-block -skew-x-12 px-3.5 py-1 bg-[#140B0D] border-l-4 border-[#E11D48] text-[#FFFFFF] font-sport font-extrabold text-xs uppercase tracking-widest mb-2">
+                          <span className="inline-block skew-x-12">Competencias Abiertas</span>
+                        </span>
+                        <h2 className="font-sport font-black italic uppercase text-3xl sm:text-5xl text-[#140B0D] leading-none">
+                          Torneos <span className="text-[#8A0F24]">Activos</span> ({tournaments.length})
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openTournamentPaymentSection()}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#8A0F24] font-sport font-black italic uppercase text-lg tracking-wider sport-btn-shadow self-start sm:self-auto"
+                      >
+                        <Trophy className="w-4 h-4 text-[#F5B82E]" />
+                        <span>Ir a Pagar Torneos</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {tournaments.map((torneo) => (
+                        <div
+                          key={torneo.id}
+                          className="bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow p-5 flex flex-col justify-between gap-4"
+                        >
+                          <div className="space-y-2.5">
+                            <span className="inline-block -skew-x-12 text-[11px] font-sport font-black uppercase tracking-wider text-[#FFFFFF] bg-[#140B0D] border-l-4 border-[#E11D48] px-3 py-0.5">
+                              <span className="inline-block skew-x-12">{torneo.categoryTag}</span>
+                            </span>
+                            <h3 className="font-sport font-black italic uppercase text-2xl text-[#FFFFFF] leading-tight">
+                              {torneo.name}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-[#E5E0D8] leading-relaxed">
+                              {torneo.description}
+                            </p>
+                            <div className="space-y-1 text-xs text-[#DDD4C4] pt-1">
+                              {torneo.date && (
+                                <p className="flex items-center gap-1.5">
+                                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{torneo.date}</span>
+                                </p>
+                              )}
+                              {torneo.sede && (
+                                <p className="flex items-center gap-1.5">
+                                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{torneo.sede}</span>
+                                </p>
+                              )}
+                            </div>
+                            {torneo.assignedGroups.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {torneo.assignedGroups.map((g) => (
+                                  <span
+                                    key={g}
+                                    className="text-[10px] font-bold uppercase px-2 py-0.5 bg-[#140B0D]/80 text-[#F5EFE6] border border-[#F5EFE6]/20"
+                                  >
+                                    {g}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-3 border-t border-[#963146]/65 flex items-center justify-between gap-2">
+                            <div>
+                              <span className="text-[11px] uppercase font-bold text-[#DDD4C4] block">Inscripción</span>
+                              <span className="text-xl font-extrabold font-mono text-[#FFFFFF]">
+                                {formatCurrency(torneo.price)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openTournamentPaymentSection(torneo.id)}
+                              className="px-4 py-2 bg-[#FBF7F0] hover:bg-[#DDD4C4] text-[#140B0D] border-2 border-[#140B0D] font-extrabold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 sport-btn-shadow"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Pagar</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -2457,68 +2524,117 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {tournaments.map((torneo) => (
-                        <div
-                          key={torneo.id}
-                          className="bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow rounded-none p-7 flex flex-col justify-between"
-                        >
-                          <div>
-                            <span className="inline-block -skew-x-12 text-xs font-sport font-black uppercase tracking-wider text-[#FFFFFF] bg-[#140B0D] border-l-4 border-[#E11D48] px-3.5 py-1 mb-4">
-                              <span className="inline-block skew-x-12">{torneo.categoryTag}</span>
-                            </span>
-                            <h3 className="font-sport font-black italic uppercase text-3xl text-[#FFFFFF] leading-none">
-                              {torneo.name}
-                            </h3>
-                            <p className="text-base text-[#E5E0D8] mt-3 leading-relaxed">
-                              {torneo.description}
-                            </p>
-
-                            <div className="mt-5 pt-4 border-t border-[#963146]/65 space-y-2 text-base text-[#D6CEC2]">
-                              {torneo.date && (
-                                <p className="flex items-center gap-2.5">
-                                  <Calendar className="w-4 h-4 text-[#DDD4C4]" />
-                                  <span>
-                                    Fecha: <strong className="text-[#F5F2EB]">{torneo.date}</strong>
-                                  </span>
-                                </p>
-                              )}
-                              {torneo.sede && (
-                                <p className="flex items-center gap-2.5">
-                                  <MapPin className="w-4 h-4 text-[#DDD4C4]" />
-                                  <span>
-                                    Sede: <strong className="text-[#F5F2EB]">{torneo.sede}</strong>
-                                  </span>
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="mt-6 pt-5 border-t border-[#963146]/65 flex items-center justify-between gap-3">
-                            <div>
-                              <span className="text-sm text-[#DDD4C4] uppercase font-bold block">
-                                Inscripción
-                              </span>
-                              <span className="text-2xl font-extrabold text-[#F5F2EB] font-mono">
-                                {formatCurrency(torneo.price)}
-                              </span>
-                            </div>
-
-                            <Button
-                              type="button"
-                              onClick={() =>
-                                handleOpenWompi(torneo.price, torneo.name, OFFICIAL_NEQUI_WOMPI_URL)
-                              }
-                              className="bg-[#FBF7F0] hover:bg-[#DDD4C4] text-[#140B0D] border-2 border-[#140B0D] font-extrabold text-sm uppercase tracking-wide rounded-none px-5 py-5 gap-2 sport-btn-shadow"
+                    {orderedTournaments.length === 0 ? (
+                      <div className="p-8 bg-[#140B0D] border-2 border-[#8A0F24] text-center text-[#F5EFE6] space-y-2">
+                        <Trophy className="w-9 h-9 text-[#DDD4C4] mx-auto" />
+                        <p className="font-sport font-black italic uppercase text-2xl">
+                          No hay torneos activos abiertos en este momento
+                        </p>
+                        <p className="text-sm text-[#DDD4C4]">
+                          Cuando la administración active un torneo, aparecerá aquí automáticamente para realizar el pago de inscripción.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {orderedTournaments.map((torneo) => {
+                          const isConvocado = Boolean(
+                            selectedAthlete && isAthleteAssignedToTournament(torneo, selectedAthlete)
+                          );
+                          const isHighlighted = highlightedTournamentId === torneo.id;
+                          return (
+                            <div
+                              key={torneo.id}
+                              data-public-tournament-card={torneo.id}
+                              className={`bg-[#6E1225] text-[#F5F2EB] border-2 rounded-none p-7 flex flex-col justify-between transition-all ${
+                                isConvocado || isHighlighted
+                                  ? "border-emerald-400 ring-2 ring-emerald-400/60 sport-card-shadow"
+                                  : "border-[#140B0D] sport-card-shadow"
+                              }`}
                             >
-                              <CreditCard className="w-4 h-4" />
-                              <span>Pagar</span>
-                              <ExternalLink className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2 mb-4">
+                                  <span className="inline-block -skew-x-12 text-xs font-sport font-black uppercase tracking-wider text-[#FFFFFF] bg-[#140B0D] border-l-4 border-[#E11D48] px-3.5 py-1">
+                                    <span className="inline-block skew-x-12">{torneo.categoryTag}</span>
+                                  </span>
+                                  {isConvocado && (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 text-[#052E16] text-[11px] font-black uppercase tracking-wider">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>¡Estás convocado(a)!</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="font-sport font-black italic uppercase text-3xl text-[#FFFFFF] leading-none">
+                                  {torneo.name}
+                                </h3>
+                                <p className="text-base text-[#E5E0D8] mt-3 leading-relaxed">
+                                  {torneo.description}
+                                </p>
+
+                                {torneo.assignedGroups.length > 0 && (
+                                  <div className="mt-4 flex flex-wrap gap-1.5">
+                                    {torneo.assignedGroups.map((g) => (
+                                      <span
+                                        key={g}
+                                        className="text-[11px] font-bold uppercase px-2.5 py-0.5 bg-[#140B0D]/80 text-[#F5EFE6] border border-[#F5EFE6]/25"
+                                      >
+                                        {g}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="mt-5 pt-4 border-t border-[#963146]/65 space-y-2 text-base text-[#D6CEC2]">
+                                  {torneo.date && (
+                                    <p className="flex items-center gap-2.5">
+                                      <Calendar className="w-4 h-4 text-[#DDD4C4]" />
+                                      <span>
+                                        Fecha: <strong className="text-[#F5F2EB]">{torneo.date}</strong>
+                                      </span>
+                                    </p>
+                                  )}
+                                  {torneo.sede && (
+                                    <p className="flex items-center gap-2.5">
+                                      <MapPin className="w-4 h-4 text-[#DDD4C4]" />
+                                      <span>
+                                        Sede: <strong className="text-[#F5F2EB]">{torneo.sede}</strong>
+                                      </span>
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="mt-6 pt-5 border-t border-[#963146]/65 flex items-center justify-between gap-3">
+                                <div>
+                                  <span className="text-sm text-[#DDD4C4] uppercase font-bold block">
+                                    Inscripción
+                                  </span>
+                                  <span className="text-2xl font-extrabold text-[#F5F2EB] font-mono">
+                                    {formatCurrency(torneo.price)}
+                                  </span>
+                                </div>
+
+                                <Button
+                                  type="button"
+                                  onClick={() =>
+                                    handleOpenWompi(
+                                      torneo.price,
+                                      `Inscripción Torneo: ${torneo.name}`,
+                                      torneo.wompiLink || OFFICIAL_NEQUI_WOMPI_URL,
+                                      { id: torneo.id, name: torneo.name }
+                                    )
+                                  }
+                                  className="bg-[#FBF7F0] hover:bg-[#DDD4C4] text-[#140B0D] border-2 border-[#140B0D] font-extrabold text-sm uppercase tracking-wide rounded-none px-5 py-5 gap-2 sport-btn-shadow"
+                                >
+                                  <CreditCard className="w-4 h-4" />
+                                  <span>Pagar</span>
+                                  <ExternalLink className="w-4 h-4" />
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -3285,6 +3401,78 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       Campaña Activa • <span className="text-[var(--color-accent)]">{activeTheme.name}</span>
                     </span>
                     <EstiloSoul withHash className="text-2xl text-[var(--color-accent)]" />
+                  </div>
+                </div>
+              )}
+
+              {/* TORNEOS ACTIVOS EN LA PÁGINA PÚBLICA (TEMAS DINÁMICOS) */}
+              {tournaments.length > 0 && (
+                <div className="w-full max-w-4xl mt-12 space-y-5 text-left" data-public-tournaments-section="true">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-4">
+                    <div>
+                      <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-[var(--color-accent)] block">
+                        Competencias Oficiales Abiertas
+                      </span>
+                      <h2 className="font-sport font-black uppercase text-3xl sm:text-5xl text-white tracking-wide leading-none mt-1">
+                        Torneos Activos ({tournaments.length})
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openTournamentPaymentSection()}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-xs sm:text-sm uppercase tracking-wider self-start sm:self-auto"
+                    >
+                      <Trophy className="w-4 h-4" />
+                      <span>Pagar Inscripción</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {tournaments.map((torneo) => (
+                      <div
+                        key={torneo.id}
+                        className="rounded-2xl p-5 bg-[color:rgb(var(--color-surface-rgb)/0.9)] border border-[color:rgb(var(--color-accent-rgb)/0.4)] text-white flex flex-col justify-between gap-4 shadow-lg"
+                      >
+                        <div className="space-y-2">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-black/50 text-[var(--color-accent)] border border-[color:rgb(var(--color-accent-rgb)/0.4)]">
+                            {torneo.categoryTag}
+                          </span>
+                          <h3 className="font-sport font-black uppercase text-2xl leading-tight">
+                            {torneo.name}
+                          </h3>
+                          <p className="text-xs text-zinc-300 leading-relaxed">{torneo.description}</p>
+                          <div className="text-[11px] text-zinc-300 space-y-1 pt-1">
+                            {torneo.date && <p>📅 {torneo.date}</p>}
+                            {torneo.sede && <p>📍 {torneo.sede}</p>}
+                          </div>
+                          {torneo.assignedGroups.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {torneo.assignedGroups.map((g) => (
+                                <span
+                                  key={g}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-zinc-100"
+                                >
+                                  {g}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+                          <span className="text-lg font-extrabold font-mono text-[var(--color-accent)]">
+                            {formatCurrency(torneo.price)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openTournamentPaymentSection(torneo.id)}
+                            className="px-3.5 py-1.5 rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold uppercase"
+                          >
+                            Pagar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -4315,29 +4503,64 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     )}
                   </div>
 
-                  {tournaments.map((torneo, tIdx) => {
-                    const variants: PillVariant[] = ["purple", "black", "gold"];
-                    const rawDate = torneo.date || "15 Mar";
-                    const dayNumMatch = rawDate.match(/\d{1,2}/);
-                    const monthMatch = rawDate.match(/[A-Za-zÁÉÍÓÚáéíóú]{3}/);
-                    return (
-                      <PillEventCard
-                        key={torneo.id}
-                        variant={variants[tIdx % 3]}
-                        weekday="TORNEO"
-                        dayNumber={(dayNumMatch?.[0] || "15").padStart(2, "0")}
-                        month={(monthMatch?.[0] || "MAR").toUpperCase()}
-                        title={torneo.name.toUpperCase()}
-                        modality={torneo.categoryTag}
-                        ageOrDetail={torneo.date || "Próximamente"}
-                        location={torneo.sede || "Parque del Country Sur"}
-                        priceLabel={formatCurrency(torneo.price)}
-                        onAction={() =>
-                          handleOpenWompi(torneo.price, torneo.name, OFFICIAL_NEQUI_WOMPI_URL)
-                        }
-                      />
-                    );
-                  })}
+                  {orderedTournaments.length === 0 ? (
+                    <div className="p-8 rounded-[28px] soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.45)] text-center text-white space-y-2">
+                      <Trophy className="w-9 h-9 text-[var(--color-accent)] mx-auto" />
+                      <p className="font-sport font-black uppercase text-2xl">
+                        No hay torneos activos abiertos en este momento
+                      </p>
+                      <p className="text-sm text-zinc-300">
+                        Cuando la administración active un torneo, aparecerá aquí automáticamente para realizar el pago.
+                      </p>
+                    </div>
+                  ) : (
+                    orderedTournaments.map((torneo, tIdx) => {
+                      const variants: PillVariant[] = ["purple", "black", "gold"];
+                      const rawDate = torneo.date || "15 Dic";
+                      const dayNumMatch = rawDate.match(/\d{1,2}/);
+                      const monthMatch = rawDate.match(/[A-Za-zÁÉÍÓÚáéíóú]{3}/);
+                      const isConvocado = Boolean(
+                        selectedAthlete && isAthleteAssignedToTournament(torneo, selectedAthlete)
+                      );
+                      const groupsNote =
+                        torneo.assignedGroups.length > 0
+                          ? ` • ${torneo.assignedGroups.join(", ")}`
+                          : "";
+                      return (
+                        <div
+                          key={torneo.id}
+                          data-public-tournament-card={torneo.id}
+                          className="space-y-1.5"
+                        >
+                          {isConvocado && (
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500 text-[#052E16] text-xs font-black uppercase tracking-wider">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>¡Estás convocado(a) a este torneo!</span>
+                            </div>
+                          )}
+                          <PillEventCard
+                            variant={variants[tIdx % 3]}
+                            weekday="TORNEO"
+                            dayNumber={(dayNumMatch?.[0] || "15").padStart(2, "0")}
+                            month={(monthMatch?.[0] || "DIC").toUpperCase()}
+                            title={torneo.name.toUpperCase()}
+                            modality={`${torneo.categoryTag}${groupsNote}`}
+                            ageOrDetail={torneo.date || "Próximamente"}
+                            location={torneo.sede || "Parque del Country Sur"}
+                            priceLabel={formatCurrency(torneo.price)}
+                            onAction={() =>
+                              handleOpenWompi(
+                                torneo.price,
+                                `Inscripción Torneo: ${torneo.name}`,
+                                torneo.wompiLink || OFFICIAL_NEQUI_WOMPI_URL,
+                                { id: torneo.id, name: torneo.name }
+                              )
+                            }
+                          />
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
             </div>
