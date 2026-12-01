@@ -58,7 +58,7 @@ export default function Dashboard() {
       setTotalGroups(mergedGroups.length);
 
       const incomeSum = mergedFinances
-        .filter((t) => t.type === "income" && t.status === "completed")
+        .filter((t) => t.type === "income" && (t.status === "completed" || t.status === "partial"))
         .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
       setTotalIncome(incomeSum);
 

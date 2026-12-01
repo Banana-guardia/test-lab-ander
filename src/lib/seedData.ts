@@ -2,6 +2,7 @@ import { db } from "@/lib/firebase";
 import { collection, doc, getDocs, addDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { clubAthletesData } from "@/lib/clubAthletesData";
 import { OFFICIAL_CLUB_GROUPS } from "@/lib/clubCategories";
+import { DEMO_ATHLETE_FINANCES } from "@/lib/demoFinances";
 
 export const initialAthletes = clubAthletesData;
 
@@ -42,25 +43,7 @@ export const initialCoaches = [
   },
 ];
 
-export const initialFinances = [
-  { id: "fin-001", txCode: "TX-SOUL-001", date: "28 Oct 2026", athlete: "Andi Rojas", athleteId: "DVnGOXAzGKw6b9dZSdO9", type: "income", amount: 95000, status: "completed", concept: "Mensualidad - Plan Básico", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-002", txCode: "TX-001", date: "05 Oct 2026", athlete: "Carlos Ramírez", type: "income", amount: 130000, status: "completed", concept: "Mensualidad - Plan Alfa (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-003", txCode: "TX-002", date: "04 Oct 2026", athlete: "Valentina Torres", type: "income", amount: 60000, status: "completed", concept: "Abono Mensualidad - Plan Family", paymentMethod: "Transferencia" },
-  { id: "fin-004", txCode: "TX-003", date: "01 Oct 2026", athlete: "Club SOUL", type: "expense", amount: 450000, status: "completed", concept: "Alquiler Canchas Sede Norte", paymentMethod: "Transferencia Bancaria" },
-  { id: "fin-005", txCode: "TX-004", date: "28 Sep 2026", athlete: "Sofía Martínez", type: "income", amount: 110000, status: "pending", concept: "Mensualidad Septiembre - Plan Básico", paymentMethod: "Pendiente" },
-  { id: "fin-006", txCode: "TX-005", date: "10 Oct 2026", athlete: "Diego Gómez", type: "income", amount: 180000, status: "completed", concept: "Mensualidad - Plan Beta", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-007", txCode: "TX-006", date: "03 Oct 2026", athlete: "Mariana Restrepo", type: "income", amount: 95000, status: "completed", concept: "Mensualidad - Plan Básico (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-008", txCode: "TX-007", date: "05 Oct 2026", athlete: "Juan Pablo Castaño", type: "income", amount: 130000, status: "completed", concept: "Mensualidad - Plan Alfa (Pronto Pago)", paymentMethod: "Efectivo / Transferencia" },
-  { id: "fin-009", txCode: "TX-008", date: "08 Oct 2026", athlete: "Santiago Mendoza", type: "income", amount: 180000, status: "completed", concept: "Mensualidad - Plan Beta", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-010", txCode: "TX-009", date: "02 Oct 2026", athlete: "Isabella Morales", type: "income", amount: 170000, status: "completed", concept: "Mensualidad - Plan Plus (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-011", txCode: "TX-010", date: "05 Oct 2026", athlete: "Mateo Hernández", type: "income", amount: 95000, status: "completed", concept: "Mensualidad - Plan Básico (Pronto Pago)", paymentMethod: "Efectivo" },
-  { id: "fin-012", txCode: "TX-011", date: "04 Oct 2026", athlete: "Gabriela Rincón", type: "income", amount: 80000, status: "completed", concept: "Mensualidad - Plan Family (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-013", txCode: "TX-012", date: "01 Oct 2026", athlete: "Sebastián Quintero", type: "income", amount: 75000, status: "completed", concept: "Abono Parcial - Plan Alfa", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-014", txCode: "TX-013", date: "06 Oct 2026", athlete: "Samuel David Ospina", type: "income", amount: 180000, status: "completed", concept: "Mensualidad - Plan Beta", paymentMethod: "Transferencia" },
-  { id: "fin-015", txCode: "TX-014", date: "05 Oct 2026", athlete: "Valeria Duarte", type: "income", amount: 95000, status: "completed", concept: "Mensualidad - Plan Básico (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-016", txCode: "TX-015", date: "05 Oct 2026", athlete: "Nicolás Bermúdez", type: "income", amount: 130000, status: "completed", concept: "Mensualidad - Plan Alfa (Pronto Pago)", paymentMethod: "Nequi / Wompi" },
-  { id: "fin-017", txCode: "TX-EXP-02", date: "12 Oct 2026", athlete: "Cuerpo Técnico SOUL", type: "expense", amount: 320000, status: "completed", concept: "Dotación de Balones e Implementos", paymentMethod: "Transferencia Bancaria" }
-];
+export const initialFinances = DEMO_ATHLETE_FINANCES;
 
 export const initialInventory = [
   { name: "Balones Molten V5M5000 (Oficial Liga)", category: "Balones", quantity: 18, minQuantity: 6, condition: "Excelente", location: "Parque del Country Sur", unitValue: 320000, notes: "Balones profesionales para competencias oficiales y categorías competitivas." },
@@ -137,14 +120,20 @@ export async function seedInitialDataIfEmpty(force = false) {
       }
     }
 
-    // 4. Check Finances
+    // 4. Check Finances (escritura idempotente por ID determinístico, sin duplicados)
     const financesSnap = await getDocs(collection(db, "finances"));
     if (financesSnap.empty || force) {
       for (const item of initialFinances) {
-        await addDoc(collection(db, "finances"), {
-          ...item,
-          createdAt: serverTimestamp(),
-        });
+        const targetId = item.id || item.txCode;
+        await setDoc(
+          doc(db, "finances", targetId),
+          {
+            ...item,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
       }
     }
 

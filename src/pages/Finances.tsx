@@ -169,7 +169,7 @@ export default function Finances() {
   });
 
   // Estado para Diálogo de Eliminación de Transacción
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; concept: string; amount: number } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; txCode?: string; concept: string; amount: number } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Form State para Transacción General
@@ -946,7 +946,7 @@ export default function Finances() {
     if (!deleteTarget) return;
     try {
       setIsDeleting(true);
-      await deleteFinanceTransaction({ id: deleteTarget.id });
+      await deleteFinanceTransaction({ id: deleteTarget.id, txCode: deleteTarget.txCode });
       setDeleteTarget(null);
       showToast("success", "Registro eliminado", "El movimiento financiero fue eliminado.");
     } catch (err) {
@@ -1713,12 +1713,23 @@ export default function Finances() {
           ========================================================================= */}
       {activeTab === "transacciones" && (
         <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-          <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex justify-between items-center">
+          <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap justify-between items-center gap-3">
             <div>
               <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-base">Libro Diario de Transacciones</h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Ingresos de mensualidades y gastos operativos registrados.</p>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Ingresos de mensualidades de deportistas y gastos operativos registrados.</p>
             </div>
-            <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums font-medium">{transactions.length} registros</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20 font-medium">
+                {transactions.filter((t) => t.type === "income" && t.status === "completed").length} completos
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-200/70 dark:border-sky-500/20 font-medium">
+                {transactions.filter((t) => t.type === "income" && t.status === "partial").length} parciales
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200/70 dark:border-amber-500/20 font-medium">
+                {transactions.filter((t) => t.type === "income" && t.status === "pending").length} pendientes
+              </span>
+              <span className="text-slate-500 dark:text-zinc-400 font-medium">{transactions.length} registros</span>
+            </div>
           </div>
           
           <div className="hidden md:block">
@@ -1753,7 +1764,9 @@ export default function Finances() {
                       if (!searchQuery.trim()) return true;
                       const q = searchQuery.toLowerCase().trim();
                       return tx.athlete?.toLowerCase().includes(q) ||
+                             tx.athleteDocument?.toLowerCase().includes(q) ||
                              tx.concept?.toLowerCase().includes(q) ||
+                             tx.paymentMethod?.toLowerCase().includes(q) ||
                              tx.txCode?.toLowerCase().includes(q);
                     })
                     .map((tx) => (
@@ -1825,7 +1838,7 @@ export default function Finances() {
                             <Button 
                               variant="ghost" 
                               size="icon" 
-                              onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
+                              onClick={() => setDeleteTarget({ id: tx.id, txCode: tx.txCode, concept: tx.concept, amount: tx.amount })}
                               className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 h-8 w-8"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1851,7 +1864,9 @@ export default function Finances() {
                   if (!searchQuery.trim()) return true;
                   const q = searchQuery.toLowerCase().trim();
                   return tx.athlete?.toLowerCase().includes(q) ||
+                         tx.athleteDocument?.toLowerCase().includes(q) ||
                          tx.concept?.toLowerCase().includes(q) ||
+                         tx.paymentMethod?.toLowerCase().includes(q) ||
                          tx.txCode?.toLowerCase().includes(q);
                 })
                 .map((tx) => (
@@ -1922,7 +1937,7 @@ export default function Finances() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => setDeleteTarget({ id: tx.id, concept: tx.concept, amount: tx.amount })}
+                          onClick={() => setDeleteTarget({ id: tx.id, txCode: tx.txCode, concept: tx.concept, amount: tx.amount })}
                           className="text-slate-400 hover:text-rose-600 h-8 w-8"
                         >
                           <Trash2 className="h-4 w-4" />

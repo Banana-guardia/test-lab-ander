@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
 import { EXCLUDED_INACTIVE_ATHLETE_IDS, EXCLUDED_INACTIVE_ATHLETE_DOCS } from '@/lib/clubAthletesData';
+import { isLegacyFakeFinanceRecord } from '@/lib/demoFinances';
 import {
   OFFICIAL_CLUB_GROUPS,
   DEFAULT_OFFICIAL_GROUP,
@@ -2424,6 +2425,7 @@ export interface UnifiedFinanceTx {
   wompiReference?: string;
   wompiTxId?: string;
   revisado?: boolean;
+  isDemoData?: boolean;
   createdAt?: any;
 }
 
@@ -2481,18 +2483,20 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
     paymentMethod: raw.paymentMethod || "Nequi / Wompi",
     wompiReference: raw.wompiReference,
     wompiTxId: raw.wompiTxId,
-    revisado: Boolean(raw.revisado)
+    revisado: Boolean(raw.revisado),
+    isDemoData: Boolean(raw.isDemoData)
   });
 
-  // 1. Datos semilla
+  // 1. Datos semilla (entradas demo vinculadas a deportistas reales activos)
   initialFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `seed-fin-${idx}`);
     map.set(tx.txCode || tx.id, tx);
   });
 
-  // 2. Datos Firestore
+  // 2. Datos Firestore (excluye registros ficticios heredados de versiones anteriores)
   firestoreFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `fs-fin-${idx}`);
+    if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
@@ -2500,12 +2504,18 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
   // 3. Modificaciones y creaciones locales (`soul_local_finances`)
   localFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `local-fin-${idx}`);
+    if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
 
   return Array.from(map.values())
-    .filter((tx) => !deletedIds.includes(tx.id) && !deletedIds.includes(tx.txCode))
+    .filter(
+      (tx) =>
+        !deletedIds.includes(tx.id) &&
+        !deletedIds.includes(tx.txCode) &&
+        !isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)
+    )
     .reverse();
 }
 
@@ -2692,11 +2702,7 @@ export async function sendPortalPaymentNotification(params: {
 }
 
 export async function deleteFinanceTransaction(target: { id: string; txCode?: string }): Promise<void> {
-  const { deleteDoc } = await import("firebase/firestore");
-  try {
-    await deleteDoc(doc(db, "finances", target.id));
-  } catch {}
-
+  // 1. Eliminación local inmediata (0 ms) para respuesta instantánea en Finanzas y Notificaciones
   try {
     const stored: any[] = JSON.parse(localStorage.getItem("soul_local_finances") || "[]");
     const filtered = stored.filter(
@@ -2705,14 +2711,22 @@ export async function deleteFinanceTransaction(target: { id: string; txCode?: st
     localStorage.setItem("soul_local_finances", JSON.stringify(filtered));
 
     const deleted: string[] = JSON.parse(localStorage.getItem("soul_deleted_finances") || "[]");
-    deleted.push(target.id);
-    if (target.txCode) deleted.push(target.txCode);
+    if (!deleted.includes(target.id)) deleted.push(target.id);
+    if (target.txCode && !deleted.includes(target.txCode)) deleted.push(target.txCode);
     localStorage.setItem("soul_deleted_finances", JSON.stringify(deleted));
   } catch {}
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("soul-finances-updated"));
   }
+
+  // 2. Eliminación no bloqueante en Firestore (con timeout de seguridad)
+  void (async () => {
+    try {
+      const { deleteDoc } = await import("firebase/firestore");
+      await withFirestoreTimeout(deleteDoc(doc(db, "finances", target.id)), 4000);
+    } catch {}
+  })();
 }
 
 export interface UnifiedInventoryItem {
