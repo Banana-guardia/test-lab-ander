@@ -16,6 +16,11 @@ import {
 } from "firebase/firestore";
 import { formatCurrency } from "@/lib/utils";
 import { getPlanDetails } from "@/lib/plans";
+import {
+  sanitizeColombianPhone,
+  buildOverdueMessagePreview,
+  sendCobroMoraIndividual
+} from "@/lib/whatsappMoraService";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,9 +39,11 @@ import {
   X,
   CreditCard,
   Zap,
-  TrendingUp,
   Users,
-  PieChart
+  PieChart,
+  MessageSquare,
+  Send,
+  ArrowRight
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -69,9 +76,17 @@ export default function PaymentNotifications() {
   const [athletes, setAthletes] = useState<UnifiedAthlete[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState<"todos" | "completed" | "partial" | "pending" | "wompi">("todos");
+  const [filterStatus, setFilterStatus] = useState<"todos" | "partial" | "pending" | "wompi">("todos");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentNotification | null>(null);
+
+  // Modal de Cobro por WhatsApp para Pagos Parciales (solicitar saldo restante)
+  const [whatsappCobroTarget, setWhatsappCobroTarget] = useState<PaymentNotification | null>(null);
+  const [sendingBotCobro, setSendingBotCobro] = useState(false);
+  const [whatsappCobroFeedback, setWhatsappCobroFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Modal de Aprobación (Pago Completo vs Pago Parcial)
   const [approvalTarget, setApprovalTarget] = useState<PaymentNotification | null>(null);
@@ -87,10 +102,21 @@ export default function PaymentNotifications() {
   const [approving, setApproving] = useState(false);
 
   // Toast visual de confirmación
-  const [toast, setToast] = useState<{ type: "success" | "partial" | "error"; title: string; message: string } | null>(null);
-  const showToast = (type: "success" | "partial" | "error", title: string, message: string) => {
-    setToast({ type, title, message });
-    setTimeout(() => setToast(null), 4500);
+  const [toast, setToast] = useState<{
+    type: "success" | "partial" | "error";
+    title: string;
+    message: string;
+    actionHref?: string;
+    actionLabel?: string;
+  } | null>(null);
+  const showToast = (
+    type: "success" | "partial" | "error",
+    title: string,
+    message: string,
+    action?: { href: string; label: string }
+  ) => {
+    setToast({ type, title, message, actionHref: action?.href, actionLabel: action?.label });
+    setTimeout(() => setToast(null), 6500);
   };
 
   // Cargar deportistas activos unificados para enlazar plan y saldos al aprobar
@@ -373,22 +399,145 @@ export default function PaymentNotifications() {
     );
   };
 
+  // Construye vista previa y enlace de cobro por WhatsApp para un Pago Parcial
+  const buildPartialWhatsAppDetails = (notif: PaymentNotification) => {
+    const matched = findMatchedAthlete(notif);
+    const planInfo = getPlanDetails(matched?.plan || "Plan Básico");
+    const planName = planInfo?.name || matched?.plan || "Plan Básico";
+    const totalPlan = Math.max(
+      Number(notif.totalExpectedAmount) || 0,
+      (Number(notif.amount) || 0) + (Number(notif.remainingBalance) || 0),
+      planInfo?.normalPrice || 120000
+    );
+    const abonado = Math.max(0, Number(notif.amount) || 0);
+    const saldoPendiente =
+      notif.remainingBalance !== undefined && notif.remainingBalance !== null && Number(notif.remainingBalance) > 0
+        ? Number(notif.remainingBalance)
+        : Math.max(0, totalPlan - abonado);
+
+    const rawPhone =
+      (matched as any)?.telefono ||
+      (matched as any)?.phone ||
+      (matched as any)?.parentPhone ||
+      "";
+    const cleanPhone = sanitizeColombianPhone(rawPhone);
+    const previewMessage = buildOverdueMessagePreview({
+      nombres: notif.athlete,
+      plan: planName,
+      concepto: notif.concept,
+      valorTotalPlan: totalPlan,
+      valorAbonado: abonado,
+      valorPendiente: saldoPendiente,
+      esPagoParcial: true,
+      fechaVencimiento: (matched as any)?.fechaVencimiento
+    });
+    const waMeUrl = cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(previewMessage)}`
+      : `https://wa.me/?text=${encodeURIComponent(previewMessage)}`;
+
+    return {
+      matched,
+      rawPhone,
+      cleanPhone,
+      planName,
+      totalPlan,
+      abonado,
+      saldoPendiente,
+      previewMessage,
+      waMeUrl
+    };
+  };
+
+  const openWhatsAppCobroModal = (notif: PaymentNotification) => {
+    setWhatsappCobroFeedback(null);
+    setWhatsappCobroTarget(notif);
+  };
+
+  const handleSendWhatsAppBotCobro = async (notif: PaymentNotification) => {
+    const details = buildPartialWhatsAppDetails(notif);
+    if (!details.cleanPhone) {
+      setWhatsappCobroFeedback({
+        type: "error",
+        text: "Este deportista no tiene un teléfono registrado. Usa «Abrir WhatsApp Directo» o actualiza su celular en Deportistas."
+      });
+      return;
+    }
+
+    try {
+      setSendingBotCobro(true);
+      setWhatsappCobroFeedback(null);
+      const targetId = details.matched?.id || notif.athleteId || notif.id;
+      const res = await sendCobroMoraIndividual(targetId, {
+        id: targetId,
+        name: notif.athlete,
+        nombres: notif.athlete,
+        documento: notif.athleteDocument || details.matched?.documento || "",
+        phone: details.cleanPhone,
+        telefono: details.cleanPhone,
+        plan: details.planName,
+        financialStatus: "Pago parcial",
+        estado_pago: "pago_parcial",
+        valorAbonado: details.abonado,
+        valorPendiente: details.saldoPendiente,
+        concepto: notif.concept
+      });
+      if (res.ultimoRecordatorioEnviado && details.matched) {
+        await saveAthleteToDatabase(
+          {
+            ...details.matched,
+            ultimoRecordatorioEnviado: res.ultimoRecordatorioEnviado
+          },
+          { id: details.matched.id, name: details.matched.name, documento: details.matched.documento }
+        );
+      }
+      setWhatsappCobroFeedback({
+        type: "success",
+        text: `Recordatorio de saldo (${formatCurrency(details.saldoPendiente)}) enviado por Bot a +${details.cleanPhone}.`
+      });
+      showToast(
+        "success",
+        "Cobro enviado por WhatsApp",
+        `Se solicitó el pago del saldo restante (${formatCurrency(details.saldoPendiente)}) a ${notif.athlete}.`
+      );
+    } catch (err: any) {
+      setWhatsappCobroFeedback({
+        type: "error",
+        text:
+          err?.message ||
+          "No se pudo conectar con el Bot local. Puedes usar «Abrir WhatsApp Directo» para enviar el mensaje al instante."
+      });
+    } finally {
+      setSendingBotCobro(false);
+    }
+  };
+
   // Abrir modal interactivo para aprobar como Pago Completo o Pago Parcial (Abono)
   const openApprovalModal = (notif: PaymentNotification, initialMode: "full" | "partial") => {
     const matched = findMatchedAthlete(notif);
     const planInfo = getPlanDetails(matched?.plan || "Plan Básico");
-    const planTotal = planInfo?.normalPrice || 110000;
-    const prevAbonado =
-      matched?.financialStatus === "Pago parcial" ? Math.max(0, Number(matched.valorAbonado || 0)) : 0;
-    const prevPending = matched?.valorPendiente && matched.valorPendiente > 0 ? Number(matched.valorPendiente) : 0;
+    const planTotal = planInfo?.normalPrice || 120000;
+    const isCompletingExistingPartial = notif.status === "partial";
+    const prevAbonado = isCompletingExistingPartial
+      ? Math.max(0, Number(notif.amount) || 0)
+      : matched?.financialStatus === "Pago parcial"
+      ? Math.max(0, Number(matched.valorAbonado || 0))
+      : 0;
+    const prevPending = isCompletingExistingPartial
+      ? Math.max(0, Number(notif.remainingBalance || 0))
+      : matched?.valorPendiente && matched.valorPendiente > 0
+      ? Number(matched.valorPendiente)
+      : 0;
 
     const totalExpected = Math.max(
       planTotal,
+      Number(notif.totalExpectedAmount) || 0,
       prevPending > 0 ? prevAbonado + prevPending : 0,
       Number(notif.amount) || 0
     );
 
-    const incomingAmount = Number(notif.amount) || totalExpected;
+    const incomingAmount = isCompletingExistingPartial && initialMode === "full"
+      ? totalExpected
+      : Number(notif.amount) || totalExpected;
     const defaultPartialReceived =
       incomingAmount > 0 && incomingAmount < totalExpected - prevAbonado
         ? incomingAmount
@@ -403,7 +552,9 @@ export default function PaymentNotifications() {
       receivedAmount: String(initialMode === "full" ? incomingAmount : defaultPartialReceived),
       remainingBalance: String(initialMode === "full" ? 0 : defaultPartialRemaining),
       previousAbonado: prevAbonado,
-      notes: ""
+      notes: isCompletingExistingPartial && initialMode === "full"
+        ? `Saldo restante (${formatCurrency(prevPending)}) completado — movido a Finanzas`
+        : ""
     });
   };
 
@@ -558,10 +709,16 @@ export default function PaymentNotifications() {
 
       showToast(
         isPartial ? "partial" : "success",
-        isPartial ? "Pago parcial aprobado" : "Pago completo aprobado",
+        isPartial ? "Pago parcial mantenido en bandeja" : "Pago completo movido a Finanzas",
         isPartial
-          ? `${approvalTarget.athlete}: Abono de ${formatCurrency(receivedNum)} confirmado. Queda saldo pendiente de ${formatCurrency(remainingNum)}.`
-          : `${approvalTarget.athlete}: Pago de ${formatCurrency(receivedNum)} verificado. Deportista actualizado a Al día.`
+          ? `${approvalTarget.athlete}: Abono de ${formatCurrency(receivedNum)} confirmado (saldo: ${formatCurrency(remainingNum)}). Permanece aquí para cobrar el saldo por WhatsApp.`
+          : `${approvalTarget.athlete}: Pago de ${formatCurrency(receivedNum)} aceptado como completo. Pasó al Libro Diario de Finanzas y el deportista quedó Al día.`,
+        isPartial
+          ? undefined
+          : {
+              href: `/finances?tab=transacciones&q=${encodeURIComponent(approvalTarget.athlete)}`,
+              label: "Ver en Finanzas"
+            }
       );
       setApprovalTarget(null);
     } catch (err) {
@@ -615,42 +772,66 @@ export default function PaymentNotifications() {
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  // Filtrado
+  // Clasificación del flujo:
+  // - Pagos aceptados como "completed" se mueven automáticamente al módulo de Finanzas (Libro Diario).
+  // - En Notificaciones de Pago permanecen ÚNICAMENTE los pagos pendientes de revisión y los pagos parciales con saldo por cobrar.
+  const isActivePartial = (n: PaymentNotification) =>
+    n.status === "partial" && (n.remainingBalance === undefined || Number(n.remainingBalance) > 0);
+
+  const activeNotifications = useMemo(() => {
+    return notifications.filter((n) => n.status === "pending" || isActivePartial(n));
+  }, [notifications]);
+
+  const completedInFinances = useMemo(() => {
+    return notifications.filter((n) => n.status === "completed");
+  }, [notifications]);
+
+  // Filtrado sobre la bandeja activa (Pendientes + Parciales con saldo)
   const filteredNotifications = useMemo(() => {
-    return notifications.filter((item) => {
+    return activeNotifications.filter((item) => {
+      const q = searchTerm.toLowerCase().trim();
       const matchSearch =
-        item.athlete.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.txCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.concept.toLowerCase().includes(searchTerm.toLowerCase());
+        !q ||
+        item.athlete.toLowerCase().includes(q) ||
+        String(item.athleteDocument || "").toLowerCase().includes(q) ||
+        item.txCode.toLowerCase().includes(q) ||
+        item.concept.toLowerCase().includes(q);
 
       if (!matchSearch) return false;
 
-      if (filterStatus === "completed") return item.status === "completed";
-      if (filterStatus === "partial") return item.status === "partial";
+      if (filterStatus === "partial") return isActivePartial(item);
       if (filterStatus === "pending") return item.status === "pending";
-      if (filterStatus === "wompi") return item.paymentMethod?.toLowerCase().includes("wompi");
+      if (filterStatus === "wompi") return Boolean(item.paymentMethod?.toLowerCase().includes("wompi"));
       return true;
     });
-  }, [notifications, searchTerm, filterStatus]);
+  }, [activeNotifications, searchTerm, filterStatus]);
 
-  // Métricas rápidas (cuenta tanto pagos completos como abonos parciales realmente confirmados)
-  const totalRecaudado = useMemo(() => {
-    return notifications
-      .filter((n) => n.status === "completed" || n.status === "partial")
-      .reduce((acc, curr) => acc + curr.amount, 0);
-  }, [notifications]);
+  // Métricas rápidas del flujo Bandeja Activa -> Finanzas
+  const totalPendientes = useMemo(() => {
+    return activeNotifications.filter((n) => n.status === "pending").length;
+  }, [activeNotifications]);
 
   const totalParciales = useMemo(() => {
-    return notifications.filter((n) => n.status === "partial").length;
-  }, [notifications]);
+    return activeNotifications.filter((n) => isActivePartial(n)).length;
+  }, [activeNotifications]);
 
-  const totalWompi = useMemo(() => {
-    return notifications.filter((n) => n.paymentMethod?.toLowerCase().includes("wompi")).length;
-  }, [notifications]);
+  const totalSaldoParciales = useMemo(() => {
+    return activeNotifications
+      .filter((n) => isActivePartial(n))
+      .reduce((acc, curr) => acc + Math.max(0, Number(curr.remainingBalance) || 0), 0);
+  }, [activeNotifications]);
+
+  const totalRecaudadoFinanzas = useMemo(() => {
+    return completedInFinances.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  }, [completedInFinances]);
+
+  const totalActiveWompi = useMemo(() => {
+    return activeNotifications.filter((n) => n.paymentMethod?.toLowerCase().includes("wompi")).length;
+  }, [activeNotifications]);
 
   const nuevasSinRevisar = useMemo(() => {
-    return notifications.filter((n) => !n.revisado).length;
-  }, [notifications]);
+    return activeNotifications.filter((n) => !n.revisado || n.status === "pending").length;
+  }, [activeNotifications]);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -673,6 +854,16 @@ export default function PaymentNotifications() {
           <div className="text-xs flex-1">
             <p className="font-bold">{toast.title}</p>
             <p className="mt-0.5 opacity-90">{toast.message}</p>
+            {toast.actionHref && toast.actionLabel && (
+              <Link
+                to={toast.actionHref}
+                onClick={() => setToast(null)}
+                className="inline-flex items-center gap-1 mt-1.5 font-bold underline underline-offset-2 hover:opacity-80"
+              >
+                <span>{toast.actionLabel}</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            )}
           </div>
           <button
             type="button"
@@ -701,14 +892,22 @@ export default function PaymentNotifications() {
                 )}
               </div>
               <p className="text-slate-500 dark:text-zinc-400 text-sm mt-0.5">
-                Feed en tiempo real de pagos completados y transacciones de los deportistas.
+                Bandeja activa de pagos pendientes y abonos parciales por cobrar; los pagos completos se mueven automáticamente a Finanzas.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Acceso a la App Externa del Portal de Pagos */}
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+        {/* Accesos directos */}
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <Link
+            to="/finances?tab=transacciones"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100/80 dark:hover:bg-emerald-500/20 transition-all w-full sm:w-auto tabular-nums"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Completos en Finanzas ({completedInFinances.length})</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </Link>
           <a
             href="/pagos"
             target="_blank"
@@ -724,69 +923,80 @@ export default function PaymentNotifications() {
       {/* Banner Informativo de Desacople */}
       <div className="p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-zinc-300">
         <div className="flex items-center gap-2.5">
-          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
           <span>
-            <strong className="text-slate-900 dark:text-zinc-100">Portal de Pagos sincronizado:</strong> Los deportistas realizan sus pagos en el portal público y las alertas ingresan automáticamente a este módulo.
+            <strong className="text-slate-900 dark:text-zinc-100">Portal de Pagos sincronizado:</strong> Los pagos aceptados como <strong>Completo</strong> se trasladan automáticamente a Finanzas; los <strong>Parciales</strong> permanecen aquí para cobrar el saldo por WhatsApp.
           </span>
         </div>
-        <span className="text-indigo-600 dark:text-indigo-400 font-mono text-[11px] bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-1 rounded-md border border-indigo-200 dark:border-indigo-500/20">
+        <span className="text-indigo-600 dark:text-indigo-400 font-mono text-[11px] bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-1 rounded-md border border-indigo-200 dark:border-indigo-500/20 shrink-0">
           Gateway: Wompi Bancolombia
         </span>
       </div>
 
       {/* Métricas del Módulo */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         <Card className="bg-white dark:bg-zinc-900 border-slate-200/80 dark:border-zinc-800 shadow-sm">
           <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Total Notificaciones</p>
-              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 mt-1">{notifications.length}</p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Eventos financieros</p>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">En Bandeja Activa</p>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 mt-1">{activeNotifications.length}</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Pendientes + Parciales</p>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400">
-              <FileText className="w-5 h-5" />
+            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 shrink-0">
+              <Bell className="w-5 h-5" />
             </div>
           </CardContent>
         </Card>
 
         <Card className="bg-white dark:bg-zinc-900 border-slate-200/80 dark:border-zinc-800 shadow-sm">
           <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Total Recaudado</p>
-              <p className="text-2xl font-bold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">{formatCurrency(totalRecaudado)}</p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Pagos confirmados</p>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Pendientes por Aprobar</p>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-amber-600 dark:text-amber-400 mt-1">{totalPendientes}</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Requieren validación</p>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400">
-              <DollarSign className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white dark:bg-zinc-900 border-slate-200/80 dark:border-zinc-800 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Vía Wompi (Online)</p>
-              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 mt-1">{totalWompi}</p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Pagos con tarjeta/PSE</p>
-            </div>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400">
-              <Zap className="w-5 h-5" />
+            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shrink-0">
+              <Clock className="w-5 h-5" />
             </div>
           </CardContent>
         </Card>
 
         <Card className="bg-white dark:bg-zinc-900 border-slate-200/80 dark:border-zinc-800 shadow-sm">
           <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Sin Revisar</p>
-              <p className="text-2xl font-bold tracking-tight tabular-nums text-amber-600 dark:text-amber-400 mt-1">{nuevasSinRevisar}</p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">Requieren visto bueno</p>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">Parciales con Saldo</p>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-sky-600 dark:text-sky-400 mt-1">{totalParciales}</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5 tabular-nums">
+                Por cobrar: {formatCurrency(totalSaldoParciales)}
+              </p>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400">
-              <TrendingUp className="w-5 h-5" />
+            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-sky-600 dark:text-sky-400 shrink-0">
+              <PieChart className="w-5 h-5" />
             </div>
           </CardContent>
         </Card>
+
+        <Link to="/finances?tab=transacciones" className="block group">
+          <Card className="bg-white dark:bg-zinc-900 border-slate-200/80 dark:border-zinc-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 shadow-sm transition-colors h-full">
+            <CardContent className="p-5 flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <span>Movidos a Finanzas</span>
+                  <ArrowRight className="w-3 h-3 text-emerald-600 group-hover:translate-x-0.5 transition-transform" />
+                </p>
+                <p className="text-lg xl:text-xl font-bold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400 mt-1 whitespace-nowrap">
+                  {formatCurrency(totalRecaudadoFinanzas)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5 tabular-nums">
+                  {completedInFinances.length} pagos completos
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <DollarSign className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {/* Guía de Validación de Pagos del Portal */}
@@ -794,7 +1004,7 @@ export default function PaymentNotifications() {
         <div className="flex items-start gap-2.5">
           <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            <strong>Validación segura (Completo o Parcial):</strong> cuando un deportista reporta un pago desde <code>/pagos</code>, llega como <strong>Pendiente</strong>. Al verificar el dinero recibido en Nequi/Wompi, puedes aprobarlo como <strong>Pago Completo</strong> (queda «Al día» con saldo $0), como <strong>Pago Parcial / Abono</strong> (registra lo recibido y el saldo restante) o <strong>Rechazar</strong> si no hubo transferencia.
+            <strong>Flujo de aprobación:</strong> al aceptar un pago como <strong>Pago Completo</strong> se mueve directamente al <strong>Libro Diario de Finanzas</strong> y el deportista queda «Al día». Si lo apruebas como <strong>Pago Parcial</strong>, se mantiene en esta bandeja para que puedas solicitar el saldo restante con el botón <strong>Cobrar WhatsApp</strong> y luego dar clic en <strong>Completar Pago</strong> cuando cancele la totalidad.
           </p>
         </div>
       </div>
@@ -822,17 +1032,17 @@ export default function PaymentNotifications() {
                 ? "bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-8 tabular-nums" 
                 : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8 tabular-nums"}
             >
-              Todos ({notifications.length})
+              Bandeja Activa ({activeNotifications.length})
             </Button>
             <Button
               size="sm"
-              variant={filterStatus === "completed" ? "default" : "ghost"}
-              onClick={() => setFilterStatus("completed")}
-              className={filterStatus === "completed" 
-                ? "bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8" 
-                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8"}
+              variant={filterStatus === "pending" ? "default" : "ghost"}
+              onClick={() => setFilterStatus("pending")}
+              className={filterStatus === "pending" 
+                ? "bg-amber-600 hover:bg-amber-500 text-white text-xs h-8 tabular-nums" 
+                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8 tabular-nums"}
             >
-              Completos
+              Pendientes ({totalPendientes})
             </Button>
             <Button
               size="sm"
@@ -842,27 +1052,17 @@ export default function PaymentNotifications() {
                 ? "bg-sky-600 hover:bg-sky-500 text-white text-xs h-8 tabular-nums" 
                 : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8 tabular-nums"}
             >
-              Parciales{totalParciales > 0 ? ` (${totalParciales})` : ""}
-            </Button>
-            <Button
-              size="sm"
-              variant={filterStatus === "pending" ? "default" : "ghost"}
-              onClick={() => setFilterStatus("pending")}
-              className={filterStatus === "pending" 
-                ? "bg-amber-600 hover:bg-amber-500 text-white text-xs h-8" 
-                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8"}
-            >
-              Pendientes
+              Parciales ({totalParciales})
             </Button>
             <Button
               size="sm"
               variant={filterStatus === "wompi" ? "default" : "ghost"}
               onClick={() => setFilterStatus("wompi")}
               className={filterStatus === "wompi" 
-                ? "bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-8" 
-                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8"}
+                ? "bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-8 tabular-nums" 
+                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs h-8 tabular-nums"}
             >
-              Wompi
+              Wompi ({totalActiveWompi})
             </Button>
           </div>
         </div>
@@ -1016,7 +1216,7 @@ export default function PaymentNotifications() {
                               variant="outline"
                               onClick={() => openApprovalModal(notif, "full")}
                               className="h-7 px-2.5 text-xs font-semibold gap-1 border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:bg-emerald-500/20"
-                              title="Aprobar como pago completo (deportista Al día)"
+                              title="Aprobar como pago completo y mover al módulo de Finanzas"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               <span>Completo</span>
@@ -1026,7 +1226,7 @@ export default function PaymentNotifications() {
                               variant="outline"
                               onClick={() => openApprovalModal(notif, "partial")}
                               className="h-7 px-2.5 text-xs font-semibold gap-1 border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400 dark:hover:bg-sky-500/20"
-                              title="Aprobar como pago parcial / abono y registrar saldo pendiente"
+                              title="Aprobar como pago parcial y mantener aquí para cobrar el saldo"
                             >
                               <PieChart className="w-3.5 h-3.5 shrink-0" />
                               <span>Parcial</span>
@@ -1040,6 +1240,30 @@ export default function PaymentNotifications() {
                             >
                               <X className="w-3.5 h-3.5 shrink-0" />
                               <span>Rechazar</span>
+                            </Button>
+                          </>
+                        )}
+                        {notif.status === "partial" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openWhatsAppCobroModal(notif)}
+                              className="h-7 px-2.5 text-xs font-semibold gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+                              title="Solicitar el pago del saldo restante por WhatsApp"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                              <span>Cobrar WhatsApp</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openApprovalModal(notif, "full")}
+                              className="h-7 px-2.5 text-xs font-semibold gap-1 border-indigo-200 bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                              title="Confirmar pago completo del saldo restante y mover a Finanzas"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Completar Pago</span>
                             </Button>
                           </>
                         )}
@@ -1196,6 +1420,27 @@ export default function PaymentNotifications() {
                       className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs"
                     >
                       Aprobar Completo
+                    </Button>
+                  </>
+                )}
+                {selectedReceipt.status === "partial" && (
+                  <>
+                    <Button
+                      onClick={() => {
+                        const target = selectedReceipt;
+                        setSelectedReceipt(null);
+                        openWhatsAppCobroModal(target);
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Cobrar WhatsApp
+                    </Button>
+                    <Button
+                      onClick={() => openApprovalModal(selectedReceipt, "full")}
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs"
+                    >
+                      Completar Pago
                     </Button>
                   </>
                 )}
@@ -1441,13 +1686,116 @@ export default function PaymentNotifications() {
                     ? "Guardando..."
                     : approvalMode === "partial"
                     ? "Confirmar Pago Parcial"
-                    : "Confirmar Pago Completo"}
+                    : "Confirmar y Mover a Finanzas"}
                 </Button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Modal de Cobro de Saldo Restante por WhatsApp (Pagos Parciales) */}
+      {whatsappCobroTarget && (() => {
+        const waDetails = buildPartialWhatsAppDetails(whatsappCobroTarget);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                      Solicitar Pago Completo por WhatsApp
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                      {whatsappCobroTarget.athlete} •{" "}
+                      {waDetails.cleanPhone ? `+${waDetails.cleanPhone}` : "Sin celular registrado"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWhatsappCobroTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/60 p-2.5">
+                  <span className="text-[10px] uppercase font-semibold text-slate-500 dark:text-zinc-400 block">Valor Plan</span>
+                  <strong className="text-slate-900 dark:text-zinc-100">{formatCurrency(waDetails.totalPlan)}</strong>
+                </div>
+                <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-500/10 p-2.5">
+                  <span className="text-[10px] uppercase font-semibold text-emerald-700 dark:text-emerald-400 block">Abonado</span>
+                  <strong className="text-emerald-700 dark:text-emerald-400">{formatCurrency(waDetails.abonado)}</strong>
+                </div>
+                <div className="rounded-lg border border-amber-200/80 dark:border-amber-500/20 bg-amber-50/70 dark:bg-amber-500/10 p-2.5">
+                  <span className="text-[10px] uppercase font-semibold text-amber-700 dark:text-amber-400 block">Saldo Restante</span>
+                  <strong className="text-amber-700 dark:text-amber-400">{formatCurrency(waDetails.saldoPendiente)}</strong>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  Vista previa del mensaje de cobro
+                </p>
+                <pre className="p-3.5 rounded-xl bg-slate-50 dark:bg-zinc-800/70 border border-slate-200 dark:border-zinc-700 text-xs text-slate-800 dark:text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed max-h-64 overflow-y-auto">
+                  {waDetails.previewMessage}
+                </pre>
+              </div>
+
+              {whatsappCobroFeedback && (
+                <div
+                  className={`p-3 rounded-lg border text-xs font-medium ${
+                    whatsappCobroFeedback.type === "success"
+                      ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300"
+                      : "bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/20 text-rose-800 dark:text-rose-300"
+                  }`}
+                >
+                  {whatsappCobroFeedback.text}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-zinc-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWhatsappCobroTarget(null)}
+                  className="text-xs"
+                >
+                  Cerrar
+                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={waDetails.waMeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-xs font-semibold transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir WhatsApp Directo</span>
+                  </a>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={sendingBotCobro}
+                    onClick={() => handleSendWhatsAppBotCobro(whatsappCobroTarget)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{sendingBotCobro ? "Enviando..." : "Enviar por Bot WhatsApp"}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

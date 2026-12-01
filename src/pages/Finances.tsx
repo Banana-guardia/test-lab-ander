@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   db,
   mergeFinancesData,
@@ -93,15 +93,29 @@ export interface Transaction {
 }
 
 export default function Finances() {
+  const [searchParams] = useSearchParams();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [athletes, setAthletes] = useState<AthleteFinancialItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingAthletes, setLoadingAthletes] = useState(true);
-  const [activeTab, setActiveTab] = useState<"cartera" | "transacciones">("cartera");
+  const [activeTab, setActiveTab] = useState<"cartera" | "transacciones">(() =>
+    searchParams.get("tab") === "transacciones" ? "transacciones" : "cartera"
+  );
   const [statusFilter, setStatusFilter] = useState<"all" | FinancialStatus>("all");
   const [txTypeFilter, setTxTypeFilter] = useState<"all" | "income" | "expense">("all");
   const [txMonthFilter, setTxMonthFilter] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "transacciones" || tabParam === "cartera") {
+      setActiveTab(tabParam);
+    }
+    const qParam = searchParams.get("q");
+    if (qParam !== null) {
+      setSearchQuery(qParam);
+    }
+  }, [searchParams]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 

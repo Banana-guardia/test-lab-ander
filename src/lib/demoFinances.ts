@@ -541,7 +541,10 @@ export function buildDemoFinancesFromAthletes(
       if (entry.kind === "partial") {
         const totalExpected = planInfo.normalPrice;
         const paid = roundTo5000(totalExpected * (entry.ratio || 0.5));
-        const rem = Math.max(0, totalExpected - paid);
+        const hasLaterBalance = profile.some(
+          (other) => other.kind === "balance" && other.monthLabel === entry.monthLabel
+        );
+        const rem = hasLaterBalance ? 0 : Math.max(0, totalExpected - paid);
         timed.push({
           sortIso: entry.sortIso,
           record: {
@@ -556,7 +559,9 @@ export function buildDemoFinancesFromAthletes(
             approvalType: "partial",
             totalExpectedAmount: totalExpected,
             remainingBalance: rem,
-            approvalNotes: entry.note,
+            approvalNotes: hasLaterBalance
+              ? `${entry.note || "Primer abono"} — saldo completado posteriormente`
+              : entry.note,
             concept: `Abono 1ra Cuota ${entry.monthLabel} - ${planName}`,
             paymentMethod: entry.method,
             wompiReference: entry.useWompiRef ? `SOUL-WP-${id.toUpperCase()}` : undefined,
