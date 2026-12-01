@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSiteTheme } from "@/context/ThemeContext";
 import {
   CLUB_ASSET_PRESETS,
@@ -105,7 +105,7 @@ function createBlankDraft(baseTheme: ThemeConfig): ThemeConfig {
     isActive: false,
     isDefault: false,
     decorationEffect: "none",
-    schedule: { startDate: "", endDate: "" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: { ...baseTheme.colors },
     typography: { ...baseTheme.typography },
     assets: { ...baseTheme.assets }
@@ -128,10 +128,18 @@ export default function ThemeManager() {
   const [isNewDraft, setIsNewDraft] = useState(false);
   const [activateOnSave, setActivateOnSave] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<keyof ThemeAssets | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToEditor = () => {
+    setTimeout(() => {
+      editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
 
   const showToast = (type: ToastState["type"], title: string, description?: string) => {
     const id = Date.now();
@@ -183,20 +191,26 @@ export default function ThemeManager() {
   );
 
   const handleActivate = async (theme: ThemeConfig) => {
-    const { syncedToCloud } = await activateTheme(theme.id);
-    showToast(
-      "success",
-      `Diseño "${theme.name}" activado`,
-      syncedToCloud
-        ? "Los cambios ya están publicados en el sitio web y sincronizados en la nube."
-        : "Publicado en vivo localmente. Al iniciar sesión con permisos en Firestore se sincronizará a la nube."
-    );
+    setActivatingId(theme.id);
+    try {
+      const { syncedToCloud } = await activateTheme(theme.id);
+      showToast(
+        "success",
+        `Diseño "${theme.name}" activado`,
+        syncedToCloud
+          ? "Los cambios ya están publicados en el sitio web y sincronizados en la nube."
+          : "Publicado en vivo localmente. Al iniciar sesión con permisos en Firestore se sincronizará a la nube."
+      );
+    } finally {
+      setActivatingId(null);
+    }
   };
 
   const handleOpenCreate = () => {
     setIsNewDraft(true);
     setActivateOnSave(false);
     setEditingDraft(createBlankDraft(baseTheme));
+    scrollToEditor();
   };
 
   const handleOpenEdit = (theme: ThemeConfig) => {
@@ -209,6 +223,7 @@ export default function ThemeManager() {
       typography: { ...theme.typography },
       assets: { ...theme.assets }
     });
+    scrollToEditor();
   };
 
   const handleDuplicate = async (theme: ThemeConfig) => {
@@ -223,15 +238,15 @@ export default function ThemeManager() {
   };
 
   const handleDelete = async (theme: ThemeConfig) => {
-    await deleteTheme(theme.id);
     setConfirmDeleteId(null);
+    await deleteTheme(theme.id);
     showToast("info", `Diseño "${theme.name}" eliminado`, "El catálogo fue actualizado.");
   };
 
   const handleResetToBase = async () => {
-    const { syncedToCloud } = await resetToDefaultTheme();
     setConfirmReset(false);
     setEditingDraft(null);
+    const { syncedToCloud } = await resetToDefaultTheme();
     showToast(
       "success",
       "Sitio restablecido al Diseño Base",
@@ -260,6 +275,9 @@ export default function ThemeManager() {
       return;
     }
 
+    // Abrir la pestaña de vista previa de forma síncrona dentro del clic para evitar bloqueadores de popups
+    const previewWin = openPreviewAfter ? window.open("about:blank", "_blank") : null;
+
     setSaving(true);
     try {
       const toSave: ThemeConfig = {
@@ -280,8 +298,19 @@ export default function ThemeManager() {
       setEditingDraft(null);
       setIsNewDraft(false);
       if (openPreviewAfter) {
-        window.open(`/?previewTheme=${encodeURIComponent(savedTheme.id)}`, "_blank", "noopener,noreferrer");
+        const previewUrl = `/?previewTheme=${encodeURIComponent(savedTheme.id)}`;
+        if (previewWin && !previewWin.closed) {
+          previewWin.opener = null;
+          previewWin.location.href = previewUrl;
+        } else {
+          window.open(previewUrl, "_blank", "noopener,noreferrer");
+        }
       }
+    } catch (err) {
+      if (previewWin && !previewWin.closed) {
+        previewWin.close();
+      }
+      throw err;
     } finally {
       setSaving(false);
     }
@@ -311,10 +340,6 @@ export default function ThemeManager() {
     } finally {
       setUploadingSlot(null);
     }
-  };
-
-  const openPreviewTab = (themeId: string) => {
-    window.open(`/?previewTheme=${encodeURIComponent(themeId)}`, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -438,7 +463,7 @@ export default function ThemeManager() {
           EDITOR VISUAL SIN CÓDIGO (cuando se está editando o creando un tema)
           ===================================================================== */}
       {editingDraft && (
-        <div className="agy-card border-2 border-indigo-500/40 overflow-hidden">
+        <div ref={editorRef} className="agy-card border-2 border-indigo-500/40 overflow-hidden scroll-mt-4">
           <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-zinc-800/70 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
@@ -540,12 +565,17 @@ export default function ThemeManager() {
                     <Input
                       type="date"
                       value={editingDraft.schedule?.startDate || ""}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setEditingDraft({
                           ...editingDraft,
-                          schedule: { ...editingDraft.schedule, startDate: e.target.value }
-                        })
-                      }
+                          schedule: {
+                            ...editingDraft.schedule,
+                            startDate: val,
+                            autoScheduleEnabled: Boolean(val || editingDraft.schedule?.endDate)
+                          }
+                        });
+                      }}
                     />
                   </div>
                   <div>
@@ -556,12 +586,17 @@ export default function ThemeManager() {
                       <Input
                         type="date"
                         value={editingDraft.schedule?.endDate || ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value;
                           setEditingDraft({
                             ...editingDraft,
-                            schedule: { ...editingDraft.schedule, endDate: e.target.value }
-                          })
-                        }
+                            schedule: {
+                              ...editingDraft.schedule,
+                              endDate: val,
+                              autoScheduleEnabled: Boolean(editingDraft.schedule?.startDate || val)
+                            }
+                          });
+                        }}
                       />
                       {(editingDraft.schedule?.startDate || editingDraft.schedule?.endDate) && (
                         <Button
@@ -571,7 +606,7 @@ export default function ThemeManager() {
                           onClick={() =>
                             setEditingDraft({
                               ...editingDraft,
-                              schedule: { startDate: "", endDate: "" }
+                              schedule: { startDate: "", endDate: "", autoScheduleEnabled: false }
                             })
                           }
                           title="Quitar programación"
@@ -582,6 +617,25 @@ export default function ThemeManager() {
                     </div>
                   </div>
                 </div>
+                {(editingDraft.schedule?.startDate || editingDraft.schedule?.endDate) && (
+                  <label className="flex items-center gap-2 text-xs font-medium text-indigo-700 dark:text-indigo-300 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingDraft.schedule?.autoScheduleEnabled)}
+                      onChange={(e) =>
+                        setEditingDraft({
+                          ...editingDraft,
+                          schedule: {
+                            ...editingDraft.schedule,
+                            autoScheduleEnabled: e.target.checked
+                          }
+                        })
+                      }
+                      className="w-4 h-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Activar automáticamente este diseño dentro del rango de fechas</span>
+                  </label>
+                )}
               </div>
 
               {/* 2. Paleta de Colores */}
@@ -1169,7 +1223,10 @@ export default function ThemeManager() {
         {themes.map((theme) => {
           const isCurrentlyLive = activeTheme.id === theme.id;
           const isScheduledNow = isScheduleCurrentlyActive(theme.schedule);
-          const hasSchedule = Boolean(theme.schedule?.startDate || theme.schedule?.endDate);
+          const hasSchedule = Boolean(
+            theme.schedule?.autoScheduleEnabled &&
+              (theme.schedule?.startDate || theme.schedule?.endDate)
+          );
           const scaleLabel =
             FONT_SIZE_SCALE_OPTIONS.find((s) => s.value === theme.typography.fontSizeScale)?.label ||
             "Normal";
@@ -1369,7 +1426,7 @@ export default function ThemeManager() {
                   <Button
                     type="button"
                     size="sm"
-                    disabled={isCurrentlyLive}
+                    disabled={isCurrentlyLive || activatingId === theme.id}
                     onClick={() => handleActivate(theme)}
                     className={`flex-1 gap-1.5 text-xs font-bold ${
                       isCurrentlyLive
@@ -1378,20 +1435,25 @@ export default function ThemeManager() {
                     }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{isCurrentlyLive ? "Activo en el sitio" : "Activar ahora"}</span>
+                    <span>
+                      {activatingId === theme.id
+                        ? "Activando..."
+                        : isCurrentlyLive
+                        ? "Activo en el sitio"
+                        : "Activar ahora"}
+                    </span>
                   </Button>
 
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openPreviewTab(theme.id)}
-                    className="gap-1.5 text-xs font-semibold"
+                  <a
+                    href={`/?previewTheme=${encodeURIComponent(theme.id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-semibold transition-colors"
                     title="Abrir vista previa en una nueva pestaña sin afectar a los visitantes"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>Vista previa</span>
-                  </Button>
+                  </a>
                 </div>
 
                 <div className="flex items-center justify-between gap-1.5">

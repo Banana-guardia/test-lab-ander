@@ -164,12 +164,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const activateTheme = useCallback(
     async (themeId: string) => {
-      const next = themes.map((t) => ({
-        ...t,
-        isActive: t.id === themeId,
-        updatedAt: t.id === themeId ? new Date().toISOString() : t.updatedAt,
-        updatedBy: t.id === themeId ? actorName : t.updatedBy
-      }));
+      const next = themes.map((t) => {
+        const isTarget = t.id === themeId;
+        // Pausar cualquier programación automática en otros temas para que la activación manual SIEMPRE gane inmediatamente
+        const nextSchedule =
+          !isTarget && t.schedule?.autoScheduleEnabled
+            ? { ...t.schedule, autoScheduleEnabled: false }
+            : t.schedule;
+        return {
+          ...t,
+          isActive: isTarget,
+          schedule: nextSchedule,
+          updatedAt: isTarget ? new Date().toISOString() : t.updatedAt,
+          updatedBy: isTarget ? actorName : t.updatedBy
+        };
+      });
       setThemes(next);
       const { syncedToCloud } = await persistThemeCatalog(next, actorName);
       return { syncedToCloud };
@@ -190,7 +199,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         : [...themes, clean];
 
       if (clean.isActive) {
-        next = next.map((t) => ({ ...t, isActive: t.id === clean.id }));
+        next = next.map((t) => ({
+          ...t,
+          isActive: t.id === clean.id,
+          schedule:
+            t.id !== clean.id && t.schedule?.autoScheduleEnabled
+              ? { ...t.schedule, autoScheduleEnabled: false }
+              : t.schedule
+        }));
       }
       setThemes(next);
       const { syncedToCloud } = await persistThemeCatalog(next, actorName);
@@ -253,12 +269,28 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
                 id: t.id,
                 isDefault: true,
                 isActive: true,
+                schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
                 updatedAt: new Date().toISOString(),
                 updatedBy: actorName
               }
-            : { ...t, isActive: false };
+            : {
+                ...t,
+                isActive: false,
+                schedule: t.schedule
+                  ? { ...t.schedule, autoScheduleEnabled: false }
+                  : { startDate: "", endDate: "", autoScheduleEnabled: false }
+              };
         })
-      : [{ ...baseSeed, isActive: true, isDefault: true }, ...themes.map((t) => ({ ...t, isActive: false }))];
+      : [
+          { ...baseSeed, isActive: true, isDefault: true },
+          ...themes.map((t) => ({
+            ...t,
+            isActive: false,
+            schedule: t.schedule
+              ? { ...t.schedule, autoScheduleEnabled: false }
+              : { startDate: "", endDate: "", autoScheduleEnabled: false }
+          }))
+        ];
 
     setThemes(next);
     const { syncedToCloud } = await persistThemeCatalog(next, actorName);

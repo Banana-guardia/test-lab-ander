@@ -12,8 +12,23 @@ import {
 export const THEME_CATALOG_COLLECTION = "configuracion";
 export const THEME_CATALOG_DOC_ID = "theme_catalog";
 const LOCAL_STORAGE_KEY = "soul_theme_catalog_v1";
+const LOCAL_UPDATED_AT_KEY = "soul_theme_catalog_updated_at_v1";
 const DELETED_SEEDS_KEY = "soul_deleted_seed_themes_v1";
 const BROADCAST_CHANNEL_NAME = "soul-theme-catalog";
+
+async function withThemeTimeout<T>(promise: Promise<T>, timeoutMs = 3000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("theme-firestore-timeout")), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function markSeedThemeDeleted(themeId: string): void {
   if (typeof window === "undefined") return;
@@ -74,7 +89,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "christmas",
-    schedule: { startDate: "2026-12-01", endDate: "2026-12-31" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#14532D",
       secondary: "#8F1426",
@@ -134,7 +149,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "valentine",
-    schedule: { startDate: "2026-02-07", endDate: "2026-02-16" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#9F1239",
       secondary: "#240814",
@@ -164,7 +179,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "mothersday",
-    schedule: { startDate: "2026-05-01", endDate: "2026-05-15" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#7E225E",
       secondary: "#1F0D1B",
@@ -194,7 +209,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "fathersday",
-    schedule: { startDate: "2026-06-12", endDate: "2026-06-24" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#1E3A5F",
       secondary: "#0D1726",
@@ -224,7 +239,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "colombia",
-    schedule: { startDate: "2026-07-15", endDate: "2026-07-23" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#003893",
       secondary: "#7F1022",
@@ -254,7 +269,7 @@ export const SEED_THEMES: ThemeConfig[] = [
     isActive: false,
     isDefault: false,
     decorationEffect: "halloween",
-    schedule: { startDate: "2026-10-15", endDate: "2026-11-02" },
+    schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: {
       primary: "#6B21A8",
       secondary: "#191124",
@@ -366,15 +381,16 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
     description:
       (needsSeasonalAssetUpgrade || shouldUseSeedColorsAndAssets) && seedMatch
         ? seedMatch.description
-        : typeof raw.description === "string"
+        : typeof raw.description === "string" && raw.description.trim()
         ? raw.description
-        : "",
+        : seedMatch?.description || "",
     isActive: Boolean(raw.isActive),
     isDefault: Boolean(raw.isDefault),
     decorationEffect: effect,
     schedule: {
-      startDate: raw.schedule?.startDate || "",
-      endDate: raw.schedule?.endDate || ""
+      startDate: raw.schedule?.autoScheduleEnabled === true ? raw.schedule?.startDate || "" : "",
+      endDate: raw.schedule?.autoScheduleEnabled === true ? raw.schedule?.endDate || "" : "",
+      autoScheduleEnabled: raw.schedule?.autoScheduleEnabled === true
     },
     colors:
       shouldUseSeedColorsAndAssets && seedMatch
@@ -465,18 +481,20 @@ export function getLocalThemeCatalog(): ThemeConfig[] {
   return SEED_THEMES;
 }
 
-export function saveLocalThemeCatalog(themes: ThemeConfig[]): ThemeConfig[] {
+export function saveLocalThemeCatalog(themes: ThemeConfig[], updatedAtIso?: string): ThemeConfig[] {
   const normalized = normalizeCatalogList(themes);
+  const ts = updatedAtIso || new Date().toISOString();
   if (typeof window !== "undefined") {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+      localStorage.setItem(LOCAL_UPDATED_AT_KEY, ts);
       window.dispatchEvent(new Event("soul-theme-catalog-updated"));
     } catch {
       // Ignorar cuota llena
     }
     try {
       const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-      bc.postMessage({ type: "themes-updated", themes: normalized });
+      bc.postMessage({ type: "themes-updated", themes: normalized, updatedAtIso: ts });
       bc.close();
     } catch {
       // Ignorar si el navegador no soporta BroadcastChannel
@@ -486,8 +504,8 @@ export function saveLocalThemeCatalog(themes: ThemeConfig[]): ThemeConfig[] {
 }
 
 /**
- * Guarda el catálogo en almacenamiento local (inmediato) y sincroniza con Firestore
- * (`configuracion/theme_catalog`) para persistencia compartida.
+ * Guarda el catálogo en almacenamiento local (inmediato, 0 ms) y sincroniza con Firestore
+ * (`configuracion/theme_catalog`) con timeout seguro para jamás congelar la galería.
  */
 export async function persistThemeCatalog(
   themes: ThemeConfig[],
@@ -500,22 +518,25 @@ export async function persistThemeCatalog(
     updatedBy: t.updatedBy || updatedBy || "Marketing SOUL"
   }));
 
-  saveLocalThemeCatalog(stamped);
+  saveLocalThemeCatalog(stamped, nowIso);
 
   try {
-    await setDoc(
-      doc(db, THEME_CATALOG_COLLECTION, THEME_CATALOG_DOC_ID),
-      {
-        themes: stamped,
-        updatedAt: serverTimestamp(),
-        updatedAtIso: nowIso,
-        updatedBy: updatedBy || "Marketing SOUL"
-      },
-      { merge: true }
+    await withThemeTimeout(
+      setDoc(
+        doc(db, THEME_CATALOG_COLLECTION, THEME_CATALOG_DOC_ID),
+        {
+          themes: stamped,
+          updatedAt: serverTimestamp(),
+          updatedAtIso: nowIso,
+          updatedBy: updatedBy || "Marketing SOUL"
+        },
+        { merge: true }
+      ),
+      3000
     );
     return { themes: stamped, syncedToCloud: true };
   } catch (err) {
-    console.warn("Catálogo guardado localmente (Firestore sin escritura directa):", err);
+    console.warn("Catálogo guardado localmente (Firestore sin escritura directa o lento):", err);
     return { themes: stamped, syncedToCloud: false };
   }
 }
@@ -532,9 +553,19 @@ export function subscribeThemeCatalog(onUpdate: (themes: ThemeConfig[]) => void)
         if (snap.exists()) {
           const data = snap.data();
           if (Array.isArray(data?.themes) && data.themes.length > 0) {
+            const remoteIso = typeof data?.updatedAtIso === "string" ? data.updatedAtIso : "";
+            let localIso = "";
+            try {
+              localIso = localStorage.getItem(LOCAL_UPDATED_AT_KEY) || "";
+            } catch {}
+            // Nunca permitir que una copia vieja de Firestore sobreescriba un cambio local más reciente
+            if (localIso && (!remoteIso || remoteIso < localIso)) {
+              return;
+            }
             const normalized = normalizeCatalogList(data.themes as ThemeConfig[]);
             try {
               localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+              if (remoteIso) localStorage.setItem(LOCAL_UPDATED_AT_KEY, remoteIso);
             } catch {}
             onUpdate(normalized);
           }
@@ -579,7 +610,7 @@ export function getTodayLocalIso(): string {
 }
 
 export function isScheduleCurrentlyActive(schedule?: ThemeSchedule, todayIso = getTodayLocalIso()): boolean {
-  if (!schedule) return false;
+  if (!schedule || schedule.autoScheduleEnabled !== true) return false;
   const start = (schedule.startDate || "").trim();
   const end = (schedule.endDate || "").trim();
   if (!start && !end) return false;

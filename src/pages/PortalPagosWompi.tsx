@@ -1040,10 +1040,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
     </div>
   );
 
-  /** Diseño normal por defecto del club: Estética deportiva SOUL sobre Mármol Beige */
+  /** Diseño normal por defecto del club: Estética deportiva SOUL sobre Mármol Beige
+   *  (Si el administrador personalizó los colores del tema base en Galería de Diseños,
+   *  cambia automáticamente al motor dinámico CSS para reflejar sus colores en vivo). */
+  const hasDefaultBeigePalette =
+    activeTheme.colors.background.toUpperCase() === "#EDE3D2" &&
+    activeTheme.colors.primary.toUpperCase() === "#8A0F24" &&
+    activeTheme.colors.accent.toUpperCase() === "#E11D48";
+
   const isBeigeMarbleDefault =
     (activeTheme.id === "base-club" || Boolean(activeTheme.isDefault)) &&
-    (activeTheme.decorationEffect || "none") === "none";
+    (activeTheme.decorationEffect || "none") === "none" &&
+    hasDefaultBeigePalette;
 
   if (isBeigeMarbleDefault) {
     const beigeBgUrl = themeAssets.backgroundPatternUrl?.trim() || "/bg-soul-marble-beige.jpg";

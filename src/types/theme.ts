@@ -76,6 +76,7 @@ export const SEASONAL_DECORATION_OPTIONS: {
 export interface ThemeSchedule {
   startDate?: string; // Formato YYYY-MM-DD
   endDate?: string;   // Formato YYYY-MM-DD
+  autoScheduleEnabled?: boolean; // Solo activa automáticamente por fecha si el admin lo habilita explícitamente
 }
 
 export interface ThemeColors {
