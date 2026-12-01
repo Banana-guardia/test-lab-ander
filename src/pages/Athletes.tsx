@@ -16,6 +16,12 @@ import {
   onSnapshot 
 } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
+import {
+  OFFICIAL_CLUB_GROUP_NAMES,
+  OFFICIAL_CLUB_CATEGORY_TAGS,
+  DEFAULT_OFFICIAL_GROUP,
+  isLegacyDemoGroupName
+} from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -133,12 +139,7 @@ const getAthleteDocumento = (athlete: Athlete): string => {
   return athlete.documento || athlete.numeroIdentidad || athlete.cedula || "";
 };
 
-const DEFAULT_GROUPS = [
-  "Selección A",
-  "Selección B",
-  "Formativo Mañana",
-  "Formativo Tarde"
-];
+const DEFAULT_GROUPS = OFFICIAL_CLUB_GROUP_NAMES;
 
 export default function Athletes() {
   const [athletes, setAthletes] = useState<Athlete[]>([]);
@@ -206,9 +207,9 @@ export default function Athletes() {
     age: "",
     alturaCm: "",
     pesoKg: "",
-    category: "Juvenil",
-    group: "Selección A",
-    plan: "Plan Alfa",
+    category: "Iniciación",
+    group: DEFAULT_OFFICIAL_GROUP,
+    plan: "Plan Básico",
     phone: "",
     email: "",
     status: "Activo" as "Activo" | "Inactivo",
@@ -290,17 +291,33 @@ export default function Athletes() {
     const unsubscribeGroups = onSnapshot(
       collection(db, "groups"),
       (snapshot) => {
-        const groupNames = new Set<string>(DEFAULT_GROUPS);
+        let deletedKeys = new Set<string>();
+        try {
+          const delRaw = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+          if (Array.isArray(delRaw)) {
+            deletedKeys = new Set(delRaw.map((k: string) => String(k || "").trim().toLowerCase()));
+          }
+        } catch {}
+
+        const groupNames = new Set<string>(
+          DEFAULT_GROUPS.filter((name) => !deletedKeys.has(name.trim().toLowerCase()))
+        );
         snapshot.forEach((docSnap) => {
           const gName = docSnap.data()?.name;
           if (gName && typeof gName === "string") {
-            groupNames.add(gName.trim());
+            const clean = gName.trim();
+            if (clean && !isLegacyDemoGroupName(clean) && !deletedKeys.has(clean.toLowerCase())) {
+              groupNames.add(clean);
+            }
           }
         });
         try {
           const localGrps = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
           localGrps.forEach((lg: any) => {
-            if (lg?.name) groupNames.add(String(lg.name).trim());
+            const clean = String(lg?.name || "").trim();
+            if (clean && !isLegacyDemoGroupName(clean) && !deletedKeys.has(clean.toLowerCase())) {
+              groupNames.add(clean);
+            }
           });
         } catch {}
         setAvailableGroups(Array.from(groupNames));
@@ -327,9 +344,9 @@ export default function Athletes() {
       age: "",
       alturaCm: "",
       pesoKg: "",
-      category: "Juvenil",
-      group: availableGroups[0] || "Selección A",
-      plan: "Plan Alfa",
+      category: "Iniciación",
+      group: availableGroups[0] || DEFAULT_OFFICIAL_GROUP,
+      plan: "Plan Básico",
       phone: "",
       email: "",
       status: "Activo",
@@ -363,9 +380,9 @@ export default function Athletes() {
       age: athlete.age !== undefined && athlete.age !== null ? String(athlete.age) : "16",
       alturaCm: athlete.alturaCm !== undefined && athlete.alturaCm !== null ? String(athlete.alturaCm) : "",
       pesoKg: athlete.pesoKg !== undefined && athlete.pesoKg !== null ? String(athlete.pesoKg) : "",
-      category: athlete.category || "Juvenil",
-      group: athlete.group || availableGroups[0] || "Selección A",
-      plan: athlete.plan || "Plan Alfa",
+      category: athlete.category || "Iniciación",
+      group: athlete.group || availableGroups[0] || DEFAULT_OFFICIAL_GROUP,
+      plan: athlete.plan || "Plan Básico",
       phone: getAthletePhone(athlete),
       email: athlete.email || "",
       status: athlete.status || "Activo",
@@ -1225,11 +1242,12 @@ export default function Athletes() {
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   >
-                    <option value="Iniciación">Iniciación</option>
-                    <option value="Infantil">Infantil</option>
+                    {OFFICIAL_CLUB_CATEGORY_TAGS.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                     <option value="Pre-Juvenil">Pre-Juvenil</option>
-                    <option value="Juvenil">Juvenil</option>
-                    <option value="Mayores">Mayores</option>
                   </select>
                 </div>
                 <div className="col-span-2 sm:col-span-1">

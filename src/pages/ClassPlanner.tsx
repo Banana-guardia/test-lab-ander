@@ -39,6 +39,7 @@ import {
   type SessionPhase,
   type ParsedGroupSchedule
 } from "@/lib/classPlanner";
+import { DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -157,7 +158,7 @@ export default function ClassPlanner() {
     phaseVueltaCalma: string;
     status: "planificada" | "en_curso" | "completada" | "cancelada";
   }>({
-    group: "Selección A",
+    group: DEFAULT_OFFICIAL_GROUP,
     coachId: "",
     coachName: "",
     coachEmail: "",
@@ -166,7 +167,7 @@ export default function ClassPlanner() {
     startTime: "16:00",
     endTime: "17:30",
     durationHours: 1.5,
-    location: "Sede Central",
+    location: "Parque del Country Sur",
     weeklyTopic: "",
     specificTopic: "",
     workedValue: "Disciplina",
@@ -450,7 +451,7 @@ export default function ClassPlanner() {
     const wVal = session?.workedValue || "Disciplina";
 
     setFormData({
-      group: activeGroupObj?.name || "Selección A",
+      group: activeGroupObj?.name || DEFAULT_OFFICIAL_GROUP,
       coachId: session?.coachId || defaultCoach?.id || "coach-soul",
       coachName: session?.coachName || defaultCoach?.name || user?.displayName || "Profesor SOUL",
       coachEmail: session?.coachEmail || defaultCoach?.email || user?.email || "",
@@ -614,7 +615,7 @@ export default function ClassPlanner() {
       if (mine) defaultCoach = mine;
     }
 
-    const targetGroup = activeGroupObj?.name || assignedGroupNames[0] || (allGroups[0]?.name ?? "Selección A");
+    const targetGroup = activeGroupObj?.name || assignedGroupNames[0] || (allGroups[0]?.name ?? DEFAULT_OFFICIAL_GROUP);
     const monday = getMondayOfWeek(new Date(targetDate + "T12:00:00"));
     const weekKey = formatDateIso(monday);
     const savedWeeklyTopic = getGroupWeeklyTopic(targetGroup, weekKey) || "";
@@ -809,7 +810,7 @@ export default function ClassPlanner() {
       user?.displayName || allCoaches[0]?.name || "Entrenador SOUL";
     downloadPlanningCsvTemplate(
       daysPayload,
-      selectedMonthlyGroup || allGroups[0]?.name || "Selección A",
+      selectedMonthlyGroup || allGroups[0]?.name || DEFAULT_OFFICIAL_GROUP,
       defaultCoachName
     );
     showToast("Plantilla CSV de planificación descargada");
@@ -830,7 +831,7 @@ export default function ClassPlanner() {
         coachId: matchedCoach?.id || user?.uid || "coach_csv",
         coachName: matchedCoach?.name || user?.displayName || "Entrenador SOUL",
         coachEmail: matchedCoach?.email || user?.email || "",
-        defaultGroup: selectedMonthlyGroup || allGroups[0]?.name || "Selección A"
+        defaultGroup: selectedMonthlyGroup || allGroups[0]?.name || DEFAULT_OFFICIAL_GROUP
       });
 
       if (parsed.sessions.length === 0) {

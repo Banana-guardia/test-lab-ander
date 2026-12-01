@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   db,
+  auth,
   mergeCoachesData,
   mergeAthletesData,
   mergeGroupsData,
@@ -9,10 +10,13 @@ import {
   deleteGroupFromDatabase,
   saveAthleteToDatabase,
   isAthleteInMora,
+  purgeLegacyDemoGroupsAndSyncOfficialGroups,
   type UnifiedGroup,
   type UnifiedAthlete
 } from "@/lib/firebase";
 import { collection, onSnapshot } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
+import { OFFICIAL_CLUB_CATEGORY_TAGS } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -153,11 +157,11 @@ export default function Groups() {
   // Form State (Crear / Editar Grupo)
   const [formData, setFormData] = useState({
     name: "",
-    category: "Juvenil",
-    coach: "Juan Pérez",
-    location: "Sede Norte",
-    schedule: "Lun-Mié-Vie 18:00",
-    athletes: "15"
+    category: "Iniciación",
+    coach: "Ana López",
+    location: "Parque del Country Sur",
+    schedule: "Lun & Mié 4:00 PM – 5:30 PM",
+    athletes: "20"
   });
 
   const showToast = (msg: string) => {
@@ -167,6 +171,22 @@ export default function Groups() {
 
   // Listeners en tiempo real de grupos, entrenadores y deportistas (con respaldo híbrido automático)
   useEffect(() => {
+    let latestFsGroups: any[] = [];
+    let hasReceivedGroupsSnapshot = false;
+
+    const triggerOfficialGroupsSync = () => {
+      if (!auth.currentUser || !hasReceivedGroupsSnapshot) return;
+      purgeLegacyDemoGroupsAndSyncOfficialGroups(latestFsGroups)
+        .then((res) => {
+          if (res.purged > 0 || res.synced > 0) {
+            showToast(
+              `Categorías oficiales sincronizadas (${res.synced} creadas, ${res.purged} grupos anteriores descartados).`
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
     const unsubGroups = onSnapshot(
       collection(db, "groups"),
       (snapshot) => {
@@ -174,13 +194,22 @@ export default function Groups() {
         snapshot.forEach((docSnap) => {
           list.push({ id: docSnap.id, ...docSnap.data() });
         });
+        latestFsGroups = list;
+        hasReceivedGroupsSnapshot = true;
         setFsGroups(list);
         setLoading(false);
+        triggerOfficialGroupsSync();
       },
       () => {
         setLoading(false);
       }
     );
+
+    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        triggerOfficialGroupsSync();
+      }
+    });
 
     const unsubCoaches = onSnapshot(
       collection(db, "coaches"),
@@ -212,6 +241,7 @@ export default function Groups() {
 
     return () => {
       unsubGroups();
+      unsubAuth();
       unsubCoaches();
       unsubAthletes();
       window.removeEventListener("soul-groups-updated", handleSyncEvent);
@@ -245,9 +275,9 @@ export default function Groups() {
     setFormData({
       name: "",
       category: "Iniciación",
-      coach: allCoaches[0]?.name || "Juan Pérez",
-      location: "Sede Norte",
-      schedule: "Lun-Mié-Vie 18:00",
+      coach: allCoaches[0]?.name || "Ana López",
+      location: "Parque del Country Sur",
+      schedule: "Lun & Mié 4:00 PM – 5:30 PM",
       athletes: "20"
     });
     setIsModalOpen(true);
@@ -258,11 +288,11 @@ export default function Groups() {
     setEditingGroup(group);
     setFormData({
       name: group.name,
-      category: group.category || "Juvenil",
+      category: group.category || "Iniciación",
       coach: group.coach || "Por asignar",
-      location: group.location || "Sede Norte",
+      location: group.location || "Parque del Country Sur",
       schedule: group.schedule || "Horario por definir",
-      athletes: String(group.studentsList.length || group.athletes || 15)
+      athletes: String(group.studentsList.length || group.athletes || 20)
     });
     setIsModalOpen(true);
   };
@@ -888,7 +918,7 @@ export default function Groups() {
                 </label>
                 <input
                   required
-                  placeholder="Ej: Iniciación / Fundamentación / Selección A"
+                  placeholder="Ej: Iniciación Mixta / Fundamentación U15 / Tecnificación Femenina"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className={inputFieldClass}
@@ -910,12 +940,12 @@ export default function Groups() {
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     className={inputFieldClass}
                   >
-                    <option value="Iniciación">Iniciación</option>
-                    <option value="Fundamentación">Fundamentación</option>
-                    <option value="Infantil">Infantil</option>
+                    {OFFICIAL_CLUB_CATEGORY_TAGS.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                     <option value="Pre-Juvenil">Pre-Juvenil</option>
-                    <option value="Juvenil">Juvenil</option>
-                    <option value="Mayores">Mayores</option>
                   </select>
                 </div>
                 <div>

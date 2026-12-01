@@ -1,6 +1,7 @@
 import { collection, onSnapshot, doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db, type UnifiedCoach } from "@/lib/firebase";
 import type { CoachSessionRecord } from "@/lib/coachSessions";
+import { DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 
 export type DayOfWeek = "Lunes" | "Martes" | "Miércoles" | "Jueves" | "Viernes" | "Sábado" | "Domingo";
 
@@ -309,15 +310,15 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     {
       id: "plan-seed-1",
       coachId: "coach-seed-andres",
-      coachName: "Andrés Rodríguez",
-      coachEmail: "andres.coach@soulvoley.com",
-      group: "Selección A",
+      coachName: "Juan Pérez",
+      coachEmail: "juan.perez@soul.com",
+      group: "Menores y Juvenil Femenino U17",
       dayOfWeek: "Lunes",
       date: d1,
       startTime: "16:00",
       endTime: "17:30",
       durationHours: 1.5,
-      location: "Sede Central",
+      location: "Parque del Country Sur",
       trainingTopic: "Complejo K1: Recepción de Saque y Armado Rápido",
       technicalObjectives: "Lograr que el 80% de los balones recibidos lleguen en zona 3 a la mano del colocador.",
       phases: [
@@ -332,16 +333,16 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     },
     {
       id: "plan-seed-2",
-      coachId: "coach-seed-andres",
-      coachName: "Andrés Rodríguez",
-      coachEmail: "andres.coach@soulvoley.com",
-      group: "Selección B",
+      coachId: "coach-seed-carlos",
+      coachName: "Carlos Díaz",
+      coachEmail: "carlos.diaz@soul.com",
+      group: "Tecnificación Masculina",
       dayOfWeek: "Martes",
       date: d2,
-      startTime: "17:30",
-      endTime: "19:00",
+      startTime: "19:00",
+      endTime: "20:30",
       durationHours: 1.5,
-      location: "Sede Norte",
+      location: "Parque del Country Sur",
       trainingTopic: "Fundamentos de Saque: Flotante Táctico y Potencia",
       technicalObjectives: "Dominar la trayectoria del saque hacia las zonas libres del receptor más vulnerable.",
       phases: [
@@ -356,15 +357,15 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     {
       id: "plan-seed-3",
       coachId: "coach-seed-andres",
-      coachName: "Andrés Rodríguez",
-      coachEmail: "andres.coach@soulvoley.com",
-      group: "Selección A",
+      coachName: "Juan Pérez",
+      coachEmail: "juan.perez@soul.com",
+      group: "Sub-21 y Mayores Femenino",
       dayOfWeek: "Miércoles",
       date: d3,
-      startTime: "16:00",
-      endTime: "17:30",
-      durationHours: 1.5,
-      location: "Sede Central",
+      startTime: "20:00",
+      endTime: "22:00",
+      durationHours: 2,
+      location: "Parque del Country Sur",
       trainingTopic: "Complejo K2: Bloqueo Doble, Defensa en Zona 6 y Transición",
       technicalObjectives: "Coordinación entre central y punta en el bloqueo, apertura rápida a remate de contraataque.",
       phases: [
@@ -378,16 +379,16 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     },
     {
       id: "plan-seed-4",
-      coachId: "coach-seed-camila",
-      coachName: "Camila Torres",
-      coachEmail: "camila.coach@soulvoley.com",
-      group: "Formativo Mañana",
+      coachId: "coach-seed-ana",
+      coachName: "Ana López",
+      coachEmail: "ana.lopez@soul.com",
+      group: "Iniciación Mixta",
       dayOfWeek: "Jueves",
       date: d4,
-      startTime: "09:00",
-      endTime: "10:30",
+      startTime: "16:00",
+      endTime: "17:30",
       durationHours: 1.5,
-      location: "Sede Norte",
+      location: "Parque del Country Sur",
       trainingTopic: "Iniciación y Control de Bola: Pase de Dedos y Antebrazos",
       technicalObjectives: "Enseñar la triangulación de manos para voleo alto y la plataforma rígida de antebrazos.",
       phases: [
@@ -401,16 +402,16 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     },
     {
       id: "plan-seed-5",
-      coachId: "coach-seed-andres",
-      coachName: "Andrés Rodríguez",
-      coachEmail: "andres.coach@soulvoley.com",
-      group: "Selección A",
+      coachId: "coach-seed-carlos",
+      coachName: "Carlos Díaz",
+      coachEmail: "carlos.diaz@soul.com",
+      group: "Mayores Masculinos",
       dayOfWeek: "Viernes",
       date: d5,
-      startTime: "16:00",
-      endTime: "17:30",
+      startTime: "20:30",
+      endTime: "22:00",
       durationHours: 1.5,
-      location: "Sede Central",
+      location: "Parque del Country Sur",
       trainingTopic: "Táctica Colectiva y Simulación de Partido Real",
       technicalObjectives: "Simular 3 sets competitivos aplicando cambios de colocador y juego con centrales.",
       phases: [
@@ -424,16 +425,16 @@ export function generateSeedWeeklyPlans(): PlannedClassSession[] {
     },
     {
       id: "plan-seed-6",
-      coachId: "coach-seed-camila",
-      coachName: "Camila Torres",
-      coachEmail: "camila.coach@soulvoley.com",
-      group: "Formativo Tarde",
+      coachId: "coach-seed-maria",
+      coachName: "María González",
+      coachEmail: "maria.g@soul.com",
+      group: "Fundamentación U15",
       dayOfWeek: "Sábado",
       date: d6,
-      startTime: "14:00",
-      endTime: "15:30",
+      startTime: "09:00",
+      endTime: "10:30",
       durationHours: 1.5,
-      location: "Coliseo Mayor",
+      location: "Parque del Country Sur",
       trainingTopic: "Acondicionamiento Físico y Pliometría Específica",
       technicalObjectives: "Mejorar la agilidad lateral de los novatos y evitar lesiones en tobillos.",
       phases: [
@@ -897,7 +898,7 @@ function computeDurationFromTimes(startTime: string, endTime: string): number {
  */
 export function downloadPlanningCsvTemplate(
   weekDays: Array<{ day: DayOfWeek; date: string }>,
-  defaultGroup = "Selección A",
+  defaultGroup = DEFAULT_OFFICIAL_GROUP,
   defaultCoachName = "Entrenador SOUL"
 ): void {
   const headers = [
@@ -930,7 +931,7 @@ export function downloadPlanningCsvTemplate(
       "18:00",
       "19:30",
       defaultGroup,
-      "Sede Norte",
+      "Parque del Country Sur",
       defaultCoachName,
       "Fundamentos de Recepción y K1",
       "Recepción de saque flotante con pase a zona 3",
@@ -945,10 +946,10 @@ export function downloadPlanningCsvTemplate(
     [
       "Miércoles",
       wednesday,
-      "18:00",
-      "19:30",
-      "Formativo Tarde",
-      "Sede Sur",
+      "17:30",
+      "19:00",
+      "Fundamentación U15",
+      "Parque del Country Sur",
       defaultCoachName,
       "Control de Balón y Coordinación de Pase",
       "Pase de dedos en triángulo y control aéreo",
@@ -965,8 +966,8 @@ export function downloadPlanningCsvTemplate(
       friday,
       "19:00",
       "20:30",
-      "Selección B",
-      "Sede Central",
+      "Tecnificación Femenina",
+      "Parque del Country Sur",
       defaultCoachName,
       "Bloqueo Doble y Defensa en Zona 6 (K2)",
       "Bloqueo doble punta-central y cobertura",
@@ -1065,7 +1066,7 @@ export function parsePlanningCsv(
 
     const rawDay = get(colDay);
     const rawDate = get(colDate);
-    const group = get(colGroup) || defaults.defaultGroup || "Selección A";
+    const group = get(colGroup) || defaults.defaultGroup || DEFAULT_OFFICIAL_GROUP;
     const topic = get(colTopic) || get(colWeeklyTopic);
     const objective = get(colObj);
 

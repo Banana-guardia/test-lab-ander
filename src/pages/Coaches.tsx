@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { db, mergeAthletesData } from "@/lib/firebase";
+import { db, mergeAthletesData, mergeCoachesData } from "@/lib/firebase";
+import {
+  OFFICIAL_CLUB_GROUP_NAMES,
+  DEFAULT_OFFICIAL_GROUP,
+  isLegacyDemoGroupName
+} from "@/lib/clubCategories";
 import {
   collection,
   onSnapshot,
@@ -97,18 +102,11 @@ export default function Coaches() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>("todos");
 
-  // Lista de grupos disponibles
-  const [availableGroups, setAvailableGroups] = useState<string[]>([
-    "Selección A",
-    "Selección B",
-    "Formativo Mañana",
-    "Formativo Tarde",
-    "Iniciación",
-    "Juvenil Especial"
-  ]);
+  // Lista de grupos disponibles (12 categorías oficiales del Club SOUL + personalizadas)
+  const [availableGroups, setAvailableGroups] = useState<string[]>(OFFICIAL_CLUB_GROUP_NAMES);
 
   // Grupos seleccionados en el formulario
-  const [selectedGroups, setSelectedGroups] = useState<string[]>(["Selección A"]);
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([DEFAULT_OFFICIAL_GROUP]);
   const [customGroupInput, setCustomGroupInput] = useState("");
 
   // Estado para Diálogo de Eliminación
@@ -144,35 +142,14 @@ export default function Coaches() {
           list.push({ id: docSnap.id, ...docSnap.data() } as Coach);
         });
 
-        // Combinar con coaches guardados localmente para asegurar persistencia
-        const localList = getLocalCoaches();
-        const existingIds = new Set(list.map((c) => c.id));
-        const existingNames = new Set(list.map((c) => (c.name || "").toLowerCase().trim()));
-
-        localList.forEach((lc) => {
-          if (!existingIds.has(lc.id) && !existingNames.has((lc.name || "").toLowerCase().trim())) {
-            list.push(lc);
-          }
-        });
-
-        // Si la base de datos está vacía, incluir los entrenadores de ejemplo iniciales
-        if (list.length === 0) {
-          initialCoaches.forEach((ic, idx) => {
-            list.push({ id: `initial-${idx}`, ...ic } as Coach);
-          });
-        }
-
-        list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-        setCoaches(list);
+        const merged = mergeCoachesData(list) as Coach[];
+        setCoaches(merged);
         setLoading(false);
       },
       (error) => {
         console.warn("Firestore listener de coaches con restricción o sin conexión, usando copia local:", error);
-        const localList = getLocalCoaches();
-        const fallback = [...initialCoaches.map((ic, idx) => ({ id: `init-${idx}`, ...ic })), ...localList];
-        const unique = Array.from(new Map(fallback.map((c) => [c.name.toLowerCase(), c])).values());
-        unique.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-        setCoaches(unique as Coach[]);
+        const merged = mergeCoachesData([]) as Coach[];
+        setCoaches(merged);
         setLoading(false);
       }
     );
@@ -218,20 +195,25 @@ export default function Coaches() {
     };
   }, []);
 
-  // 3. Escuchar grupos de Firestore
+  // 3. Escuchar grupos de Firestore (excluyendo los grupos de prueba descartados)
   useEffect(() => {
     const unsubGroups = onSnapshot(collection(db, "groups"), (snapshot) => {
-      if (!snapshot.empty) {
-        const names: string[] = [];
-        snapshot.forEach((d) => {
-          const gName = d.data().name;
-          if (gName) names.push(gName);
-        });
-        const combined = Array.from(
-          new Set([...names, "Selección A", "Selección B", "Formativo Mañana", "Formativo Tarde"])
-        );
-        setAvailableGroups(combined);
-      }
+      const names: string[] = [];
+      snapshot.forEach((d) => {
+        const gName = String(d.data()?.name || "").trim();
+        if (gName && !isLegacyDemoGroupName(gName)) names.push(gName);
+      });
+      try {
+        const localGrps = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
+        if (Array.isArray(localGrps)) {
+          localGrps.forEach((lg: any) => {
+            const gName = String(lg?.name || "").trim();
+            if (gName && !isLegacyDemoGroupName(gName)) names.push(gName);
+          });
+        }
+      } catch {}
+      const combined = Array.from(new Set([...OFFICIAL_CLUB_GROUP_NAMES, ...names]));
+      setAvailableGroups(combined);
     });
 
     return () => unsubGroups();
@@ -336,7 +318,7 @@ export default function Coaches() {
       username: "",
       phone: ""
     });
-    setSelectedGroups(["Selección A"]);
+    setSelectedGroups([DEFAULT_OFFICIAL_GROUP]);
     setIsModalOpen(true);
   };
 
@@ -353,7 +335,8 @@ export default function Coaches() {
       username: existingUsername,
       phone: coach.phone || ""
     });
-    setSelectedGroups(coach.groups && coach.groups.length > 0 ? coach.groups : ["Selección A"]);
+    const cleanCoachGroups = (coach.groups || []).filter((g) => Boolean(g) && !isLegacyDemoGroupName(g));
+    setSelectedGroups(cleanCoachGroups.length > 0 ? cleanCoachGroups : [DEFAULT_OFFICIAL_GROUP]);
     setIsModalOpen(true);
   };
 

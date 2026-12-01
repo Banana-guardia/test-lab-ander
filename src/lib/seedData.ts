@@ -1,21 +1,45 @@
 import { db } from "@/lib/firebase";
 import { collection, doc, getDocs, addDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { clubAthletesData } from "@/lib/clubAthletesData";
+import { OFFICIAL_CLUB_GROUPS } from "@/lib/clubCategories";
 
 export const initialAthletes = clubAthletesData;
 
-export const initialGroups = [
-  { name: "Selección A", category: "Juvenil", coach: "Juan Pérez", location: "Sede Norte", schedule: "Lun-Mié-Vie 18:00", athletes: 15 },
-  { name: "Formativo Tarde", category: "Infantil", coach: "María González", location: "Sede Sur", schedule: "Mar-Jue 16:00", athletes: 22 },
-  { name: "Selección B", category: "Mayores", coach: "Carlos Díaz", location: "Sede Central", schedule: "Lun-Mié 20:00", athletes: 12 },
-  { name: "Formativo Mañana", category: "Pre-Juvenil", coach: "Ana López", location: "Sede Norte", schedule: "Sáb-Dom 08:00", athletes: 18 },
-];
+export const initialGroups = OFFICIAL_CLUB_GROUPS;
 
 export const initialCoaches = [
-  { name: "Juan Pérez", role: "Entrenador Principal", username: "juan.perez", email: "juan.perez@soul.com", phone: "+57 300 123 4567", groups: ["Selección A", "Juvenil Especial"] },
-  { name: "María González", role: "Entrenadora Asistente", username: "maria.g", email: "maria.g@soul.com", phone: "+57 310 987 6543", groups: ["Formativo Tarde"] },
-  { name: "Carlos Díaz", role: "Entrenador", username: "carlos.diaz", email: "carlos.diaz@soul.com", phone: "+57 320 555 1234", groups: ["Selección B"] },
-  { name: "Ana López", role: "Preparadora Física", username: "ana.lopez", email: "ana.lopez@soul.com", phone: "+57 315 777 8888", groups: ["Formativo Mañana"] },
+  {
+    name: "Juan Pérez",
+    role: "Entrenador Principal",
+    username: "juan.perez",
+    email: "juan.perez@soul.com",
+    phone: "+57 300 123 4567",
+    groups: ["Tecnificación Femenina", "Menores y Juvenil Femenino U17", "Sub-21 y Mayores Femenino"]
+  },
+  {
+    name: "María González",
+    role: "Entrenadora Asistente",
+    username: "maria.g",
+    email: "maria.g@soul.com",
+    phone: "+57 310 987 6543",
+    groups: ["Fundamentación U15", "Fundamentación Sub-18", "Fundamentación 2 Mixta", "Infantil Femenino U15"]
+  },
+  {
+    name: "Carlos Díaz",
+    role: "Entrenador",
+    username: "carlos.diaz",
+    email: "carlos.diaz@soul.com",
+    phone: "+57 320 555 1234",
+    groups: ["Tecnificación Masculina", "Mayores Masculinos", "Especialización"]
+  },
+  {
+    name: "Ana López",
+    role: "Preparadora Física",
+    username: "ana.lopez",
+    email: "ana.lopez@soul.com",
+    phone: "+57 315 777 8888",
+    groups: ["Iniciación Mixta", "Iniciación 2"]
+  },
 ];
 
 export const initialFinances = [
@@ -39,7 +63,7 @@ export const initialFinances = [
 ];
 
 export const initialInventory = [
-  { name: "Balones Molten V5M5000 (Oficial Liga)", category: "Balones", quantity: 18, minQuantity: 6, condition: "Excelente", location: "Sede Central", unitValue: 320000, notes: "Balones profesionales para competencias oficiales y Selección A." },
+  { name: "Balones Molten V5M5000 (Oficial Liga)", category: "Balones", quantity: 18, minQuantity: 6, condition: "Excelente", location: "Parque del Country Sur", unitValue: 320000, notes: "Balones profesionales para competencias oficiales y categorías competitivas." },
   { name: "Balones Mikasa V200W (FIVB)", category: "Balones", quantity: 12, minQuantity: 5, condition: "Bueno", location: "Sede Norte", unitValue: 350000, notes: "Balones para entrenamiento táctico y saques con flotabilidad." },
   { name: "Balones de Iniciación Molten Soft", category: "Balones", quantity: 24, minQuantity: 8, condition: "Excelente", location: "Sede Norte", unitValue: 140000, notes: "Uso exclusivo en escuelas formativas de 0 a 6 meses." },
   { name: "Red Profesional con Varillas y Tensores", category: "Equipamiento de Cancha", quantity: 3, minQuantity: 2, condition: "Bueno", location: "Bodega Coliseo", unitValue: 550000, notes: "Red oficial con banda superior de 7cm y varillas de delimitación." },
@@ -85,14 +109,20 @@ export async function seedInitialDataIfEmpty(force = false) {
       }
     }
 
-    // 2. Check Groups
+    // 2. Check Groups (escritura idempotente por ID determinístico de categorías oficiales)
     const groupsSnap = await getDocs(collection(db, "groups"));
     if (groupsSnap.empty || force) {
       for (const item of initialGroups) {
-        await addDoc(collection(db, "groups"), {
-          ...item,
-          createdAt: serverTimestamp(),
-        });
+        const targetId = item.id || `grp_${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+        await setDoc(
+          doc(db, "groups", targetId),
+          {
+            ...item,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
       }
     }
 

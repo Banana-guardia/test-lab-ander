@@ -19,6 +19,12 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
+import {
+  OFFICIAL_CLUB_GROUPS,
+  DEFAULT_OFFICIAL_GROUP,
+  isLegacyDemoGroupName,
+  resolveOfficialClubCategory
+} from '@/lib/clubCategories';
 import type { UserRole } from '@/store/authStore';
 import { normalizeUserRole } from '@/lib/rbac';
 
@@ -788,6 +794,17 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
 
   const map = new Map<string, UnifiedCoach>();
 
+  const sanitizeCoachGroups = (groups: unknown, fallbackGroups: string[] = []): string[] => {
+    const cleaned = Array.isArray(groups)
+      ? groups
+          .map((g) => String(g || "").trim())
+          .filter((g) => Boolean(g) && !isLegacyDemoGroupName(g))
+      : [];
+    if (cleaned.length > 0) return Array.from(new Set(cleaned));
+    if (fallbackGroups.length > 0) return fallbackGroups;
+    return [DEFAULT_OFFICIAL_GROUP];
+  };
+
   // 1. Base semilla
   initialCoaches.forEach((ic, idx) => {
     const key = (ic.email || ic.name || "").trim().toLowerCase();
@@ -798,7 +815,7 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
       username: extractUsername(ic.email, (ic as any).username),
       email: ic.email,
       phone: ic.phone,
-      groups: Array.isArray(ic.groups) ? ic.groups : []
+      groups: sanitizeCoachGroups(ic.groups)
     });
   });
 
@@ -806,6 +823,7 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
   localCoaches.forEach((lc, idx) => {
     const resolvedEmail = lc.email || (lc.username ? usernameToAuthEmail(lc.username) : "");
     const key = (resolvedEmail || lc.name || `local-${idx}`).trim().toLowerCase();
+    const prev = map.get(key);
     map.set(key, {
       id: lc.id || `local-coach-${idx}`,
       name: lc.name || "Entrenador SOUL",
@@ -813,7 +831,7 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
       username: extractUsername(resolvedEmail, lc.username),
       email: resolvedEmail,
       phone: lc.phone || "",
-      groups: Array.isArray(lc.groups) ? lc.groups : ["Selección A"]
+      groups: sanitizeCoachGroups(lc.groups, prev?.groups || [])
     });
   });
 
@@ -821,6 +839,7 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
   firestoreCoaches.forEach((fc) => {
     const resolvedEmail = fc.email || (fc.username ? usernameToAuthEmail(fc.username) : "");
     const key = (resolvedEmail || fc.name || fc.id).trim().toLowerCase();
+    const prev = map.get(key);
     map.set(key, {
       id: fc.id,
       name: fc.name || "Entrenador SOUL",
@@ -828,7 +847,7 @@ export function mergeCoachesData(firestoreCoaches: any[] = []): UnifiedCoach[] {
       username: extractUsername(resolvedEmail, fc.username),
       email: resolvedEmail,
       phone: fc.phone || "",
-      groups: Array.isArray(fc.groups) ? fc.groups : ["Selección A"]
+      groups: sanitizeCoachGroups(fc.groups, prev?.groups || [])
     });
   });
 
@@ -848,7 +867,7 @@ export function isAthleteInMora(
 
 const ATHLETES_SUPPRESS_DEMO_KEY = "soul_athletes_replace_demo";
 const OFFICIAL_ROSTER_VERSION_KEY = "soul_official_roster_version";
-export const OFFICIAL_ROSTER_VERSION = "2026-01-inscripcion-239-v1";
+export const OFFICIAL_ROSTER_VERSION = "2026-01-official-categories-12-v2";
 
 // Identificadores exactos de los 19 deportistas ficticios de prueba anteriores + registro basura del Excel
 // NOTA: La deportista real "Angelica Maria Guzman Ramirez" (doc 1021312829, id ath_1021312829) se preserva intacta;
@@ -973,10 +992,63 @@ export function isLegacyDemoAthlete(raw: any): boolean {
   return false;
 }
 
+// Índice rápido de los 239 deportistas oficiales con sus categorías reales asignadas desde el Excel
+const OFFICIAL_ATHLETE_BY_ID = new Map<string, any>();
+const OFFICIAL_ATHLETE_BY_NAME = new Map<string, any>();
+const OFFICIAL_ATHLETE_BY_DOC = new Map<string, any>();
+initialAthletes.forEach((ia: any) => {
+  const idKey = String(ia.id || "").trim();
+  const nameKey = normalizeTextForMatch(ia.name || ia.nombres || "");
+  const docKey = String(ia.documento || "").replace(/[\s.,-]/g, "").trim();
+  if (idKey) OFFICIAL_ATHLETE_BY_ID.set(idKey, ia);
+  if (nameKey) OFFICIAL_ATHLETE_BY_NAME.set(nameKey, ia);
+  if (docKey && !OFFICIAL_ATHLETE_BY_DOC.has(docKey)) OFFICIAL_ATHLETE_BY_DOC.set(docKey, ia);
+});
+
+function findOfficialAthleteMatch(raw: any): any | null {
+  if (!raw || typeof raw !== "object") return null;
+  const idKey = String(raw.id || raw.originalId || "").trim();
+  if (idKey && OFFICIAL_ATHLETE_BY_ID.has(idKey)) return OFFICIAL_ATHLETE_BY_ID.get(idKey);
+  const nameKey = normalizeTextForMatch(raw.name || raw.nombres || raw.originalName || "");
+  if (nameKey && OFFICIAL_ATHLETE_BY_NAME.has(nameKey)) return OFFICIAL_ATHLETE_BY_NAME.get(nameKey);
+  const docKey = String(raw.documento || raw.originalDocumento || "").replace(/[\s.,-]/g, "").trim();
+  if (docKey && OFFICIAL_ATHLETE_BY_DOC.has(docKey)) return OFFICIAL_ATHLETE_BY_DOC.get(docKey);
+  return null;
+}
+
+function resolveMigratedCategoryForAthlete(raw: any): { group: string; category: string } {
+  const rawGroup = String(raw?.group || "").trim();
+  // Si ya tiene un grupo válido no heredado de los 5 grupos de prueba descartados, conservarlo
+  if (rawGroup && !isLegacyDemoGroupName(rawGroup)) {
+    const exactOfficial = OFFICIAL_CLUB_GROUPS.find(
+      (g) => normalizeTextForMatch(g.name) === normalizeTextForMatch(rawGroup)
+    );
+    return {
+      group: exactOfficial ? exactOfficial.name : rawGroup,
+      category: raw?.category || exactOfficial?.category || "Iniciación"
+    };
+  }
+  // Si trae un grupo descartado (Selección A/B, Formativo Mañana/Tarde, Juvenil Especial) o viene vacío:
+  const officialMatch = findOfficialAthleteMatch(raw);
+  if (officialMatch?.group) {
+    return {
+      group: officialMatch.group,
+      category: officialMatch.category || "Iniciación"
+    };
+  }
+  return resolveOfficialClubCategory({
+    nivelActual: raw?.nivelActual || raw?.nivel,
+    genero: raw?.genero,
+    age: raw?.age,
+    rawGroup: undefined
+  });
+}
+
 /**
- * Migración automática única por navegador al listado oficial de 239 deportistas reales del Excel:
+ * Migración automática única por navegador al listado oficial de 239 deportistas reales y las 12 categorías oficiales:
  * - Limpia la bandera heredada de supresión de datos semilla para mostrar los 239 deportistas reales.
- * - Elimina los registros ficticios cacheados en `localStorage` sin tocar deportistas reales personalizados.
+ * - Elimina los registros ficticios cacheados en `localStorage` y migra cualquier grupo de prueba descartado a su categoría oficial.
+ * - Elimina los 5 grupos de prueba descartados del caché local (`soul_local_groups`, `soul_local_coaches`).
  */
 export function ensureOfficialRosterMigration(): void {
   if (typeof window === "undefined") return;
@@ -988,10 +1060,18 @@ export function ensureOfficialRosterMigration(): void {
     // Limpiar supresión antigua para habilitar la nueva base oficial del Excel
     localStorage.removeItem(ATHLETES_SUPPRESS_DEMO_KEY);
 
-    // Depurar deportistas ficticios del caché local conservando cualquier registro real agregado manualmente
+    // 1. Depurar deportistas ficticios y migrar categorías heredadas en `soul_local_athletes`
     const storedLocal: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
     if (Array.isArray(storedLocal)) {
-      const cleanedLocal = storedLocal.filter((item) => !isLegacyDemoAthlete(item));
+      const cleanedLocal = storedLocal
+        .filter((item) => !isLegacyDemoAthlete(item))
+        .map((item) => {
+          if (!item?.group || isLegacyDemoGroupName(item.group)) {
+            const migrated = resolveMigratedCategoryForAthlete(item);
+            return { ...item, group: migrated.group, category: migrated.category };
+          }
+          return item;
+        });
       localStorage.setItem("soul_local_athletes", JSON.stringify(cleanedLocal));
     }
 
@@ -999,6 +1079,46 @@ export function ensureOfficialRosterMigration(): void {
     if (Array.isArray(storedDeleted)) {
       const cleanedDeleted = storedDeleted.filter((item) => !isLegacyDemoAthlete(item));
       localStorage.setItem("soul_deleted_athletes", JSON.stringify(cleanedDeleted));
+    }
+
+    // 2. Descartar grupos de prueba anteriores de `soul_local_groups` y rehabilitar los 12 grupos oficiales
+    const storedGroups: any[] = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
+    if (Array.isArray(storedGroups)) {
+      const cleanedGroups = storedGroups.filter((g) => !isLegacyDemoGroupName(g?.name));
+      localStorage.setItem("soul_local_groups", JSON.stringify(cleanedGroups));
+    }
+
+    const officialGroupKeys = new Set<string>();
+    OFFICIAL_CLUB_GROUPS.forEach((g) => {
+      officialGroupKeys.add(g.name.trim().toLowerCase());
+      officialGroupKeys.add(g.id.trim().toLowerCase());
+    });
+    const storedDeletedGroups: string[] = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+    if (Array.isArray(storedDeletedGroups)) {
+      const cleanedDeletedGroups = storedDeletedGroups.filter(
+        (k) => !officialGroupKeys.has(String(k || "").trim().toLowerCase())
+      );
+      localStorage.setItem("soul_deleted_groups", JSON.stringify(cleanedDeletedGroups));
+    }
+
+    // 3. Limpiar referencias a grupos viejos en `soul_local_coaches`
+    const storedCoaches: any[] = JSON.parse(localStorage.getItem("soul_local_coaches") || "[]");
+    if (Array.isArray(storedCoaches)) {
+      const seedCoachMap = new Map(
+        initialCoaches.map((c) => [(c.email || c.name).trim().toLowerCase(), c.groups])
+      );
+      const cleanedCoaches = storedCoaches.map((c) => {
+        const key = String(c?.email || c?.name || "").trim().toLowerCase();
+        const validGroups = Array.isArray(c?.groups)
+          ? c.groups.filter((g: string) => Boolean(g) && !isLegacyDemoGroupName(g))
+          : [];
+        const fallbackGroups = seedCoachMap.get(key) || [DEFAULT_OFFICIAL_GROUP];
+        return {
+          ...c,
+          groups: validGroups.length > 0 ? validGroups : fallbackGroups
+        };
+      });
+      localStorage.setItem("soul_local_coaches", JSON.stringify(cleanedCoaches));
     }
 
     localStorage.setItem(OFFICIAL_ROSTER_VERSION_KEY, OFFICIAL_ROSTER_VERSION);
@@ -1009,8 +1129,9 @@ let officialRosterFirestoreSyncPromise: Promise<{ purged: number; synced: number
 let officialRosterFirestoreSyncedSession = false;
 
 /**
- * Elimina de Firestore todos los documentos de deportistas ficticios anteriores
- * y sincroniza en Firestore los deportistas reales faltantes del Excel oficial (IDs `ath_*`).
+ * Elimina de Firestore todos los documentos de deportistas ficticios anteriores,
+ * sincroniza los deportistas reales faltantes del Excel oficial (IDs `ath_*`)
+ * y actualiza cualquier deportista real que todavía tenga un grupo antiguo descartado a su categoría oficial.
  * NO envía ni dispara ningún mensaje del bot de WhatsApp.
  */
 export async function purgeFakeAthletesAndSyncOfficialRoster(
@@ -1041,45 +1162,73 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
           const okCount = delResults.filter((r) => r.status === "fulfilled").length;
           purged += okCount;
           if (i === 0 && okCount === 0) {
-            // Sin permisos de escritura en esta sesión (ej. entrenador o invitado)
             return { purged: 0, synced: 0 };
           }
         }
       }
 
-      // 2. Sincronizar en Firestore los deportistas reales del Excel que aún no estén creados (solo IDs determinísticos `ath_*`)
-      const existingValidIds = new Set(
-        firestoreAthletes
-          .filter((fa) => fa?.id && !isLegacyDemoAthlete(fa))
-          .map((fa) => String(fa.id).trim())
-      );
+      // 2. Sincronizar en Firestore los deportistas reales faltantes y migrar categorías viejas en los ya existentes
+      const existingValidById = new Map<string, Record<string, any>>();
+      firestoreAthletes
+        .filter((fa) => fa?.id && !isLegacyDemoAthlete(fa))
+        .forEach((fa) => existingValidById.set(String(fa.id).trim(), fa));
 
-      const missingOfficial = initialAthletes.filter((ia: any) => {
+      const toSyncOfficial: Array<{ id: string; payload: Record<string, any> }> = [];
+
+      initialAthletes.forEach((ia: any) => {
         const targetId = String(ia.id || `ath_${String(ia.documento || "").trim()}`).trim();
-        return targetId && !existingValidIds.has(targetId);
+        if (!targetId) return;
+        const existing = existingValidById.get(targetId);
+        if (!existing) {
+          toSyncOfficial.push({
+            id: targetId,
+            payload: {
+              ...ia,
+              estado_pago: ia.financialStatus === "En mora" ? "en_mora" : "al_dia",
+              updatedAt: serverTimestamp()
+            }
+          });
+        } else if (!existing.group || isLegacyDemoGroupName(existing.group)) {
+          toSyncOfficial.push({
+            id: targetId,
+            payload: {
+              group: ia.group,
+              category: ia.category,
+              nivelActual: ia.nivelActual || existing.nivelActual || "",
+              updatedAt: serverTimestamp()
+            }
+          });
+        }
+      });
+
+      // También migrar cualquier deportista manual en Firestore que aún apunte a un grupo descartado
+      existingValidById.forEach((fa, docId) => {
+        if (toSyncOfficial.some((item) => item.id === docId)) return;
+        if (!fa.group || isLegacyDemoGroupName(fa.group)) {
+          const migrated = resolveMigratedCategoryForAthlete(fa);
+          toSyncOfficial.push({
+            id: docId,
+            payload: {
+              group: migrated.group,
+              category: migrated.category,
+              updatedAt: serverTimestamp()
+            }
+          });
+        }
       });
 
       let synced = 0;
-      if (missingOfficial.length > 0) {
+      if (toSyncOfficial.length > 0) {
         const CHUNK_WRITE = 20;
-        for (let i = 0; i < missingOfficial.length; i += CHUNK_WRITE) {
-          const chunk = missingOfficial.slice(i, i + CHUNK_WRITE);
+        for (let i = 0; i < toSyncOfficial.length; i += CHUNK_WRITE) {
+          const chunk = toSyncOfficial.slice(i, i + CHUNK_WRITE);
           const writeResults = await Promise.allSettled(
-            chunk.map((item: any) => {
-              const targetId = String(item.id || `ath_${String(item.documento || "").trim()}`).trim();
-              return withFirestoreTimeout(
-                setDoc(
-                  doc(db, "athletes", targetId),
-                  {
-                    ...item,
-                    estado_pago: item.financialStatus === "En mora" ? "en_mora" : "al_dia",
-                    updatedAt: serverTimestamp()
-                  },
-                  { merge: true }
-                ),
+            chunk.map((entry) =>
+              withFirestoreTimeout(
+                setDoc(doc(db, "athletes", entry.id), entry.payload, { merge: true }),
                 4500
-              );
-            })
+              )
+            )
           );
           const okCount = writeResults.filter((r) => r.status === "fulfilled").length;
           synced += okCount;
@@ -1092,7 +1241,7 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
       officialRosterFirestoreSyncedSession = true;
       if (purged > 0 || synced > 0) {
         console.log(
-          `[OfficialRosterSync] Firestore depurado: ${purged} deportista(s) ficticio(s) eliminado(s), ${synced} deportista(s) real(es) sincronizado(s). (0 mensajes WhatsApp)`
+          `[OfficialRosterSync] Firestore depurado: ${purged} deportista(s) ficticio(s) eliminado(s), ${synced} deportista(s) sincronizado(s) con categorías oficiales. (0 mensajes WhatsApp)`
         );
       }
       return { purged, synced };
@@ -1104,6 +1253,107 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
   })();
 
   return officialRosterFirestoreSyncPromise;
+}
+
+let officialGroupsFirestoreSyncPromise: Promise<{ purged: number; synced: number }> | null = null;
+let officialGroupsFirestoreSyncedSession = false;
+
+/**
+ * Elimina de Firestore los 5 grupos de prueba descartados (Selección A/B, Formativo Mañana/Tarde, Juvenil Especial)
+ * y garantiza que las 12 categorías oficiales del Club SOUL existan en Firestore (con ID determinístico `grp_*`).
+ * NO dispara ningún mensaje del bot de WhatsApp.
+ */
+export async function purgeLegacyDemoGroupsAndSyncOfficialGroups(
+  firestoreGroups: Array<Record<string, any>> = [],
+  force = false
+): Promise<{ purged: number; synced: number }> {
+  if (!force && officialGroupsFirestoreSyncedSession) {
+    return { purged: 0, synced: 0 };
+  }
+  if (officialGroupsFirestoreSyncPromise) {
+    return officialGroupsFirestoreSyncPromise;
+  }
+
+  officialGroupsFirestoreSyncPromise = (async () => {
+    try {
+      const { deleteDoc, setDoc, serverTimestamp } = await import("firebase/firestore");
+
+      // 1. Eliminar en Firestore los grupos de prueba descartados
+      const legacyGroupDocs = firestoreGroups.filter((fg) => fg?.id && isLegacyDemoGroupName(fg?.name));
+      let purged = 0;
+      if (legacyGroupDocs.length > 0) {
+        const delResults = await Promise.allSettled(
+          legacyGroupDocs.map((lg) =>
+            withFirestoreTimeout(deleteDoc(doc(db, "groups", String(lg.id))), 4500)
+          )
+        );
+        purged = delResults.filter((r) => r.status === "fulfilled").length;
+        if (purged === 0) {
+          return { purged: 0, synced: 0 };
+        }
+      }
+
+      // 2. Sincronizar las 12 categorías oficiales faltantes en Firestore
+      const existingNames = new Set(
+        firestoreGroups
+          .filter((fg) => fg?.name && !isLegacyDemoGroupName(fg.name))
+          .map((fg) => normalizeTextForMatch(fg.name))
+      );
+      const existingIds = new Set(
+        firestoreGroups.filter((fg) => fg?.id).map((fg) => String(fg.id).trim())
+      );
+
+      let deletedKeys = new Set<string>();
+      try {
+        const delLocal: string[] = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+        if (Array.isArray(delLocal)) {
+          deletedKeys = new Set(delLocal.map((k) => String(k || "").trim().toLowerCase()));
+        }
+      } catch {}
+
+      const missingGroups = OFFICIAL_CLUB_GROUPS.filter((grp) => {
+        const nameNorm = normalizeTextForMatch(grp.name);
+        if (deletedKeys.has(grp.name.trim().toLowerCase()) || deletedKeys.has(grp.id.toLowerCase())) {
+          return false;
+        }
+        return !existingIds.has(grp.id) && !existingNames.has(nameNorm);
+      });
+
+      let synced = 0;
+      if (missingGroups.length > 0) {
+        const writeResults = await Promise.allSettled(
+          missingGroups.map((grp) =>
+            withFirestoreTimeout(
+              setDoc(
+                doc(db, "groups", grp.id),
+                {
+                  ...grp,
+                  updatedAt: serverTimestamp()
+                },
+                { merge: true }
+              ),
+              4500
+            )
+          )
+        );
+        synced = writeResults.filter((r) => r.status === "fulfilled").length;
+      }
+
+      officialGroupsFirestoreSyncedSession = true;
+      if (purged > 0 || synced > 0) {
+        console.log(
+          `[OfficialGroupsSync] Firestore actualizado: ${purged} grupo(s) antiguo(s) descartado(s), ${synced} categoría(s) oficial(es) creada(s).`
+        );
+      }
+      return { purged, synced };
+    } catch {
+      return { purged: 0, synced: 0 };
+    } finally {
+      officialGroupsFirestoreSyncPromise = null;
+    }
+  })();
+
+  return officialGroupsFirestoreSyncPromise;
 }
 
 export function isDemoAthletesSuppressed(): boolean {
@@ -1163,6 +1413,7 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
         : "en_mora");
     const inMora = isAthleteInMora({ financialStatus: finStatus, estado_pago: estPago });
     const resolvedStatus = inMora ? "Inactivo" : raw.status || "Activo";
+    const resolvedCat = resolveMigratedCategoryForAthlete(raw);
 
     return {
       ...raw,
@@ -1171,13 +1422,13 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
       nombres: nameStr,
       documento: docStr,
       age: raw.age !== undefined && raw.age !== null ? Number(raw.age) : 16,
-      category: raw.category || "Juvenil",
-      group: raw.group || "Selección A",
+      category: resolvedCat.category || "Iniciación",
+      group: resolvedCat.group || DEFAULT_OFFICIAL_GROUP,
       status: resolvedStatus,
       phone: phoneStr,
       telefono: phoneStr,
       email: raw.email || "",
-      plan: raw.plan || "Plan Alfa",
+      plan: raw.plan || "Plan Básico",
       financialStatus: finStatus,
       estado_pago: estPago
     };
@@ -1666,6 +1917,7 @@ export function mergeGroupsData(
   coaches: UnifiedCoach[] = [],
   athletes: UnifiedAthlete[] = []
 ): UnifiedGroup[] {
+  ensureOfficialRosterMigration();
   let localGroups: any[] = [];
   let deletedGroupKeys: string[] = [];
   try {
@@ -1677,12 +1929,16 @@ export function mergeGroupsData(
   const deletedSet = new Set(deletedGroupKeys.map((k) => String(k || "").trim().toLowerCase()));
 
   const map = new Map<string, Omit<UnifiedGroup, "athletes" | "studentsList">>();
+  const officialOrder = new Map<string, number>(
+    OFFICIAL_CLUB_GROUPS.map((g, idx) => [g.name.trim().toLowerCase(), idx])
+  );
 
-  // 1. Base semilla (respetando renombrados o eliminados)
+  // 1. Base oficial de las 12 categorías del Club SOUL (respetando renombrados o eliminados)
   initialGroups.forEach((ig, idx) => {
     const key = ig.name.trim().toLowerCase();
-    const id = `init-grp-${idx}`;
-    if (deletedSet.has(key) || deletedSet.has(id)) return;
+    const id = ig.id || `init-grp-${idx}`;
+    if (isLegacyDemoGroupName(ig.name)) return;
+    if (deletedSet.has(key) || deletedSet.has(id.toLowerCase())) return;
     map.set(key, {
       id,
       name: ig.name,
@@ -1693,41 +1949,43 @@ export function mergeGroupsData(
     });
   });
 
-  // 2. Firestore (respetando renombrados o eliminados)
+  // 2. Firestore (excluyendo siempre los 5 grupos de prueba descartados)
   firestoreGroups.forEach((fg) => {
-    if (!fg?.name) return;
+    if (!fg?.name || isLegacyDemoGroupName(fg.name)) return;
     const key = fg.name.trim().toLowerCase();
     if (deletedSet.has(key) || (fg.id && deletedSet.has(String(fg.id).toLowerCase()))) return;
+    const prev = map.get(key);
     map.set(key, {
       id: fg.id,
       name: fg.name,
-      category: fg.category || "Juvenil",
-      coach: fg.coach || "Por asignar",
-      location: fg.location || "Sede Norte",
-      schedule: fg.schedule || "Horario por definir"
+      category: fg.category || prev?.category || "Iniciación",
+      coach: fg.coach || prev?.coach || "Por asignar",
+      location: fg.location || prev?.location || "Parque del Country Sur",
+      schedule: fg.schedule || prev?.schedule || "Horario por definir"
     });
   });
 
-  // 3. LocalStorage (`soul_local_groups`) tiene prioridad sobre ediciones recientes
+  // 3. LocalStorage (`soul_local_groups`) tiene prioridad sobre ediciones recientes (excluyendo grupos descartados)
   localGroups.forEach((lg, idx) => {
-    if (!lg?.name) return;
+    if (!lg?.name || isLegacyDemoGroupName(lg.name)) return;
     const key = lg.name.trim().toLowerCase();
     if (deletedSet.has(key) || (lg.id && deletedSet.has(String(lg.id).toLowerCase()))) return;
+    const prev = map.get(key);
     map.set(key, {
-      id: lg.id || `local-grp-${idx}`,
+      id: lg.id || prev?.id || `local-grp-${idx}`,
       name: lg.name,
-      category: lg.category || "Juvenil",
-      coach: lg.coach || "Por asignar",
-      location: lg.location || "Sede Norte",
-      schedule: lg.schedule || "Horario por definir"
+      category: lg.category || prev?.category || "Iniciación",
+      coach: lg.coach || prev?.coach || "Por asignar",
+      location: lg.location || prev?.location || "Parque del Country Sur",
+      schedule: lg.schedule || prev?.schedule || "Horario por definir"
     });
   });
 
-  // 4. Asegurar que cualquier grupo asignado a un entrenador en `coaches` exista también en el mapa (si no fue renombrado/eliminado)
+  // 4. Asegurar que cualquier grupo válido asignado a un entrenador exista en el mapa (excluyendo grupos descartados)
   coaches.forEach((c) => {
     (c.groups || []).forEach((gName) => {
       const cleanG = (gName || "").trim();
-      if (!cleanG) return;
+      if (!cleanG || isLegacyDemoGroupName(cleanG)) return;
       const key = cleanG.toLowerCase();
       if (deletedSet.has(key)) return;
       if (!map.has(key)) {
@@ -1742,16 +2000,22 @@ export function mergeGroupsData(
             ? "Iniciación"
             : cleanG.toLowerCase().includes("fundament")
             ? "Fundamentación"
-            : "Formativo / Competitivo",
+            : cleanG.toLowerCase().includes("tecnific")
+            ? "Tecnificación"
+            : cleanG.toLowerCase().includes("mayor")
+            ? "Mayores"
+            : cleanG.toLowerCase().includes("especializ")
+            ? "Especialización"
+            : "Iniciación",
           coach: c.name,
-          location: "Sede Norte",
-          schedule: "Mar-Jue-Sáb 17:00"
+          location: "Parque del Country Sur",
+          schedule: "Horario por definir"
         });
       }
     });
   });
 
-  // 5. Vincular los deportistas reales de cada grupo
+  // 5. Vincular los deportistas reales de cada categoría y ordenar según progresión oficial del club
   return Array.from(map.values())
     .map((grp) => {
       const studentsList = athletes.filter(
@@ -1763,7 +2027,14 @@ export function mergeGroupsData(
         studentsList
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => {
+      const orderA = officialOrder.get(a.name.trim().toLowerCase());
+      const orderB = officialOrder.get(b.name.trim().toLowerCase());
+      if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
+      if (orderA !== undefined) return -1;
+      if (orderB !== undefined) return 1;
+      return a.name.localeCompare(b.name);
+    });
 }
 
 /**
@@ -1798,9 +2069,9 @@ export async function saveGroupToDatabase(
 
   const groupData = {
     name: cleanName,
-    category: payload.category || "Juvenil",
+    category: payload.category || "Iniciación",
     coach: payload.coach.trim() || "Por asignar",
-    location: payload.location.trim() || "Sede Norte",
+    location: payload.location.trim() || "Parque del Country Sur",
     schedule: payload.schedule.trim() || "Horario por definir",
     athletes: Number(payload.athletes) || 0
   };

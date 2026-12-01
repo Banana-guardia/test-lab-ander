@@ -1,4 +1,5 @@
 import { normalizePlanName } from "@/lib/plans";
+import { resolveOfficialClubCategory, isLegacyDemoGroupName } from "@/lib/clubCategories";
 
 export interface AthleteCsvColumnDef {
   key: string;
@@ -395,18 +396,51 @@ function cleanPhoneValue(raw?: string): string {
   return digits || String(raw).trim();
 }
 
-function normalizeGroupFromCsv(raw?: string): string {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return "Selección A";
-  const norm = normalizeHeaderKey(trimmed);
-  if (norm === "competitivo" || norm === "avanzado") return "Selección A";
-  if (norm === "intermedio") return "Selección B";
-  if (norm === "basico") return "Formativo Tarde";
-  if (norm.includes("iniciacion") || norm.includes("principiante") || norm.includes("formativo")) {
-    if (norm.includes("tarde")) return "Formativo Tarde";
-    return "Formativo Mañana";
+function resolveGroupAndCategoryFromCsv(
+  rawGroup?: string,
+  rawCategory?: string,
+  genero?: string,
+  age?: number
+): { group: string; category: string } {
+  const trimmedGroup = String(rawGroup || "").trim();
+  const trimmedCategory = String(rawCategory || "").trim();
+  const norm = normalizeHeaderKey(trimmedGroup);
+
+  const isLevelKeyword =
+    !trimmedGroup ||
+    isLegacyDemoGroupName(trimmedGroup) ||
+    norm === "competitivo" ||
+    norm === "avanzado" ||
+    norm === "intermedio" ||
+    norm === "basico" ||
+    norm === "principiante" ||
+    norm === "iniciacion" ||
+    norm === "formativo" ||
+    /^\d+$/.test(norm);
+
+  if (isLevelKeyword) {
+    const resolved = resolveOfficialClubCategory({
+      nivelActual: trimmedGroup,
+      genero,
+      age
+    });
+    return {
+      group: resolved.group,
+      category: trimmedCategory || resolved.category
+    };
   }
-  return trimmed;
+
+  const officialMatch = resolveOfficialClubCategory({
+    nivelActual: trimmedGroup,
+    genero,
+    age,
+    rawGroup: trimmedGroup
+  });
+
+  return {
+    group: trimmedGroup,
+    category: trimmedCategory || officialMatch.category || inferCategoryFromAge(age || 15)
+  };
 }
 
 function isNonAthleteSummaryRow(name: string, documento: string): boolean {
@@ -528,9 +562,15 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
     const valorPendiente = parseOptionalNumber(rowObj.valorPendiente);
     const phone = cleanPhoneValue(rowObj.phone);
     const parentPhone = cleanPhoneValue(rowObj.parentPhone);
-    const plan = rowObj.plan ? normalizePlanName(rowObj.plan) : "Plan Alfa";
-    const category = rowObj.category ? rowObj.category.trim() : inferCategoryFromAge(age);
-    const group = normalizeGroupFromCsv(rowObj.group);
+    const plan = rowObj.plan ? normalizePlanName(rowObj.plan) : "Plan Básico";
+    const resolvedPlacement = resolveGroupAndCategoryFromCsv(
+      rowObj.group,
+      rowObj.category,
+      rowObj.genero,
+      age
+    );
+    const category = resolvedPlacement.category;
+    const group = resolvedPlacement.group;
 
     const parsedRecord: ParsedCsvAthlete = {
       name,
@@ -684,8 +724,8 @@ export function downloadAthletesCsvTemplate(): void {
       alturaCm: 171,
       pesoKg: 58,
       imc: 19.8,
-      category: "Juvenil",
-      group: "Selección A",
+      category: "Tecnificación",
+      group: "Tecnificación Femenina",
       status: "Activo",
       plan: "Plan Alfa",
       financialStatus: "Al día",
@@ -715,7 +755,7 @@ export function downloadAthletesCsvTemplate(): void {
       pesoKg: 74,
       imc: 21.9,
       category: "Mayores",
-      group: "Selección B",
+      group: "Mayores Masculinos",
       status: "Activo",
       plan: "Plan Beta",
       financialStatus: "En mora",

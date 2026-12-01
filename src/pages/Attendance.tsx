@@ -33,6 +33,7 @@ import {
   exportAttendanceHistoryCsv,
   parseAttendanceCsv
 } from "@/lib/attendanceCsv";
+import { OFFICIAL_CLUB_GROUP_NAMES, DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -133,8 +134,8 @@ export default function Attendance() {
   const [isSessionSetupDone, setIsSessionSetupDone] = useState<boolean>(!!initialQueryGroup);
 
   // TAKE ATTENDANCE & SESSION REPORT STATE
-  const [selectedGroup, setSelectedGroup] = useState<string>(initialQueryGroup || "Selección A");
-  const [groups, setGroups] = useState<string[]>(["Selección A", "Selección B", "Formativo Mañana", "Formativo Tarde"]);
+  const [selectedGroup, setSelectedGroup] = useState<string>(initialQueryGroup || DEFAULT_OFFICIAL_GROUP);
+  const [groups, setGroups] = useState<string[]>(OFFICIAL_CLUB_GROUP_NAMES);
   const [students, setStudents] = useState<StudentAttendance[]>([]);
   const [loadingTake, setLoadingTake] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -180,7 +181,7 @@ export default function Attendance() {
   const [roleInSession, setRoleInSession] = useState<"principal" | "asistente">("principal");
   const [headCoachName, setHeadCoachName] = useState<string>("");
   const [availableCoaches, setAvailableCoaches] = useState<string[]>([]);
-  const [sessionLocation, setSessionLocation] = useState<string>("Sede Norte");
+  const [sessionLocation, setSessionLocation] = useState<string>("Parque del Country Sur");
   const [trainingTopic, setTrainingTopic] = useState<string>(initialQueryTopic || "");
   const [courtNotes, setCourtNotes] = useState<string>("");
 

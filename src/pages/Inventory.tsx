@@ -12,6 +12,7 @@ import {
 } from "firebase/firestore";
 import { formatCurrency } from "@/lib/utils";
 import { initialInventory } from "@/lib/seedData";
+import { OFFICIAL_CLUB_GROUP_NAMES, DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import {
   subscribeCoachSessions,
   saveCoachSessionRecord,
@@ -119,12 +120,12 @@ export default function Inventory() {
 
   // Modal para que el profesor reporte el material usado en su clase
   const [isClassReportModalOpen, setIsClassReportModalOpen] = useState(false);
-  const [reportGroup, setReportGroup] = useState<string>("Selección A");
+  const [reportGroup, setReportGroup] = useState<string>(DEFAULT_OFFICIAL_GROUP);
   const [reportDate, setReportDate] = useState<string>(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   });
-  const [reportLocation, setReportLocation] = useState<string>("Sede Central");
+  const [reportLocation, setReportLocation] = useState<string>("Parque del Country Sur");
   const [reportItems, setReportItems] = useState<SessionInventoryUsageItem[]>([]);
   const [reportNotes, setReportNotes] = useState<string>("");
   const [isSavingReport, setIsSavingReport] = useState(false);
@@ -1597,13 +1598,11 @@ export default function Inventory() {
                     onChange={(e) => setReportGroup(e.target.value)}
                     className="w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 text-xs rounded-lg px-2.5 h-9 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   >
-                    <option value="Selección A">Selección A</option>
-                    <option value="Selección B">Selección B</option>
-                    <option value="Formativo Mañana">Formativo Mañana</option>
-                    <option value="Formativo Tarde">Formativo Tarde</option>
-                    <option value="Semillero Infantil">Semillero Infantil</option>
-                    <option value="Mayores Femenino">Mayores Femenino</option>
-                    <option value="Mayores Masculino">Mayores Masculino</option>
+                    {OFFICIAL_CLUB_GROUP_NAMES.map((gName) => (
+                      <option key={gName} value={gName}>
+                        {gName}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1973,7 +1972,7 @@ export default function Inventory() {
                   Responsable / Asignado a (Opcional)
                 </label>
                 <Input
-                  placeholder="Ej: Entrenador Juan Pérez / Selección A..."
+                  placeholder="Ej: Entrenador Juan Pérez / Tecnificación Femenina..."
                   value={formData.assignedTo}
                   onChange={(e) => setFormData({ ...formData, assignedTo: e.target.value })}
                   className="bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 text-xs h-10 rounded-lg"

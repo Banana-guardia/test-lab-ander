@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { normalizePlanName } from "@/lib/plans";
+import { resolveOfficialClubCategory } from "@/lib/clubCategories";
 import {
   DEFAULT_ENROLLMENT_WHATSAPP_PHONE,
   loadEnrollmentAlertConfig,
@@ -322,22 +323,13 @@ export default function Prospects() {
     };
   }, []);
 
-  // Determinar categoría por edad
-  const determineCategory = (age?: number) => {
-    if (!age) return "Juvenil";
-    if (age < 12) return "Iniciación";
-    if (age < 15) return "Infantil";
-    if (age < 18) return "Juvenil";
-    return "Mayores";
-  };
-
-  // Determinar grupo adecuado
-  const determineGroup = (nivel?: string) => {
-    const n = (nivel || "").toLowerCase();
-    if (n.includes("avanzado") || n.includes("competitivo") || n.includes("selección") || n.includes("seleccion") || n.includes("2.5")) return "Selección A";
-    if (n.includes("intermedio") || n.includes("tecnificación") || n.includes("tecnificacion")) return "Formativo Tarde";
-    if (n.includes("fundamentación") || n.includes("fundamentacion")) return "Formativo Mañana";
-    return "Formativo Mañana";
+  // Determinar categoría y grupo oficial del Club SOUL usando nivel/experiencia, género y edad
+  const resolveSolicitudPlacement = (solicitud: Solicitud) => {
+    return resolveOfficialClubCategory({
+      nivelActual: solicitud.experiencia || solicitud.nivel,
+      genero: solicitud.genero,
+      age: solicitud.edad || solicitud.datos_biometricos?.edad || 16
+    });
   };
 
   // INSCRIBIR Y AGREGAR DIRECTAMENTE A DEPORTISTAS
@@ -354,6 +346,7 @@ export default function Prospects() {
 
       if (!isAlreadyInAthletes) {
         const assignedPlan = normalizePlanName(solicitud.plan);
+        const placement = resolveSolicitudPlacement(solicitud);
         const fullDoc = solicitud.documento 
           ? `${solicitud.tipo_documento ? solicitud.tipo_documento + " " : ""}${solicitud.documento}`
           : "";
@@ -367,8 +360,8 @@ export default function Prospects() {
           alturaCm: solicitud.altura_cm ?? solicitud.datos_biometricos?.alturaCm ?? null,
           pesoKg: solicitud.peso_kg ?? solicitud.datos_biometricos?.pesoKg ?? null,
           imc: solicitud.datos_biometricos?.imc ?? null,
-          category: determineCategory(solicitud.edad || solicitud.datos_biometricos?.edad),
-          group: determineGroup(solicitud.experiencia || solicitud.nivel),
+          category: placement.category,
+          group: placement.group,
           phone: (solicitud.telefono || "").trim(),
           telefono: (solicitud.telefono || "").trim(),
           email: (solicitud.correo || "").trim(),

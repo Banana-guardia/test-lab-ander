@@ -39,6 +39,7 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { seedInitialDataIfEmpty } from "@/lib/seedData";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
+import { DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import {
   sanitizeColombianPhone,
   resolveAthleteDueDate,
@@ -144,8 +145,8 @@ export default function Finances() {
     documento: "",
     phone: "",
     email: "",
-    plan: "Plan Alfa",
-    group: "Selección A",
+    plan: "Plan Básico",
+    group: DEFAULT_OFFICIAL_GROUP,
     fechaVencimiento: "",
     valorPendiente: "",
     financialStatus: "Al día" as FinancialStatus
@@ -551,8 +552,8 @@ export default function Finances() {
       documento: athlete.documento || "",
       phone: athlete.phone || "",
       email: athlete.email || "",
-      plan: athlete.plan || "Plan Alfa",
-      group: athlete.group || "Selección A",
+      plan: athlete.plan || "Plan Básico",
+      group: athlete.group || DEFAULT_OFFICIAL_GROUP,
       fechaVencimiento: athlete.fechaVencimiento || "",
       valorPendiente:
         athlete.valorPendiente !== undefined && athlete.valorPendiente !== null
@@ -2141,7 +2142,7 @@ export default function Finances() {
                   <Input
                     value={editAthleteForm.group}
                     onChange={(e) => setEditAthleteForm({ ...editAthleteForm, group: e.target.value })}
-                    placeholder="Selección A / Formativo..."
+                    placeholder="Iniciación Mixta / Tecnificación..."
                   />
                 </div>
               </div>

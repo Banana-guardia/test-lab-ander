@@ -31,6 +31,7 @@ import {
   type AssignableRole,
   type NonNullUserRole
 } from "@/lib/rbac";
+import { DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -648,7 +649,7 @@ export default function UsersRoles() {
               username: cleanUsername,
               email: cleanEmail,
               phone: "",
-              groups: ["Selección A"],
+              groups: [DEFAULT_OFFICIAL_GROUP],
               createdAt: serverTimestamp()
             });
           }
