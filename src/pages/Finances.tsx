@@ -99,6 +99,8 @@ export default function Finances() {
   const [loadingAthletes, setLoadingAthletes] = useState(true);
   const [activeTab, setActiveTab] = useState<"cartera" | "transacciones">("cartera");
   const [statusFilter, setStatusFilter] = useState<"all" | FinancialStatus>("all");
+  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "income" | "expense">("all");
+  const [txMonthFilter, setTxMonthFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -330,6 +332,73 @@ export default function Finances() {
       return true;
     });
   }, [athletes, statusFilter, searchQuery]);
+
+  // Extrae "Mes YYYY" (ej. "Dic 2026", "Nov 2026") de cada registro del Libro Diario
+  const extractTxMonthLabel = (dateStr?: string): string => {
+    const raw = String(dateStr || "").trim();
+    const match = raw.match(/([A-Za-zÁÉÍÓÚáéíóúñÑ]{3,}\s+\d{4})/);
+    return match ? match[1] : "";
+  };
+
+  const availableTxMonths = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    transactions.forEach((tx) => {
+      const m = extractTxMonthLabel(tx.date);
+      if (m && !seen.has(m)) {
+        seen.add(m);
+        ordered.push(m);
+      }
+    });
+    return ordered;
+  }, [transactions]);
+
+  // Cuenta cuántas fechas / pagos tiene cada deportista para resaltar historial multi-fecha
+  const athleteTxCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    transactions.forEach((tx) => {
+      if (tx.type !== "income" || !tx.athlete) return;
+      const key = tx.athlete.trim().toLowerCase();
+      map.set(key, (map.get(key) || 0) + 1);
+    });
+    return map;
+  }, [transactions]);
+
+  // Transacciones filtradas por tipo (entrada/salida), mes y búsqueda libre
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (txTypeFilter !== "all" && tx.type !== txTypeFilter) return false;
+      if (txMonthFilter !== "all") {
+        if (extractTxMonthLabel(tx.date) !== txMonthFilter) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        return (
+          tx.athlete?.toLowerCase().includes(q) ||
+          tx.athleteDocument?.toLowerCase().includes(q) ||
+          tx.concept?.toLowerCase().includes(q) ||
+          tx.paymentMethod?.toLowerCase().includes(q) ||
+          tx.date?.toLowerCase().includes(q) ||
+          tx.txCode?.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [transactions, txTypeFilter, txMonthFilter, searchQuery]);
+
+  // Balance en vivo de entradas y salidas sobre la vista actual del Libro Diario
+  const filteredLedgerSummary = useMemo(() => {
+    let entradas = 0;
+    let salidas = 0;
+    filteredTransactions.forEach((tx) => {
+      if (tx.type === "income" && (tx.status === "completed" || tx.status === "partial")) {
+        entradas += Number(tx.amount) || 0;
+      } else if (tx.type === "expense" && tx.status === "completed") {
+        salidas += Number(tx.amount) || 0;
+      }
+    });
+    return { entradas, salidas, balance: entradas - salidas };
+  }, [filteredTransactions]);
 
   // Abrir modal para configurar el abono y el saldo restante de un Pago Parcial
   const openPartialPaymentConfigModal = (athlete: AthleteFinancialItem) => {
@@ -1713,22 +1782,114 @@ export default function Finances() {
           ========================================================================= */}
       {activeTab === "transacciones" && (
         <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-          <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap justify-between items-center gap-3">
-            <div>
-              <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-base">Libro Diario de Transacciones</h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Ingresos de mensualidades de deportistas y gastos operativos registrados.</p>
+          <div className="p-4 border-b border-slate-200 dark:border-zinc-800 space-y-3">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-base">Libro Diario de Transacciones</h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Historial de entradas (pagos de deportistas en múltiples fechas) y salidas de dinero del club.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20 font-medium">
+                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "completed").length} completos
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-200/70 dark:border-sky-500/20 font-medium">
+                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "partial").length} parciales
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200/70 dark:border-amber-500/20 font-medium">
+                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "pending").length} pendientes
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20 font-medium">
+                  {filteredTransactions.filter((t) => t.type === "expense").length} salidas
+                </span>
+                <span className="text-slate-500 dark:text-zinc-400 font-medium">{filteredTransactions.length} registros</span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20 font-medium">
-                {transactions.filter((t) => t.type === "income" && t.status === "completed").length} completos
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-200/70 dark:border-sky-500/20 font-medium">
-                {transactions.filter((t) => t.type === "income" && t.status === "partial").length} parciales
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200/70 dark:border-amber-500/20 font-medium">
-                {transactions.filter((t) => t.type === "income" && t.status === "pending").length} pendientes
-              </span>
-              <span className="text-slate-500 dark:text-zinc-400 font-medium">{transactions.length} registros</span>
+
+            {/* Filtros de Tipo (Entradas / Salidas) y Mes */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => setTxTypeFilter("all")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    txTypeFilter === "all"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                  }`}
+                >
+                  Todos ({transactions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTxTypeFilter("income")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    txTypeFilter === "income"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20"
+                  }`}
+                >
+                  Entradas ({transactions.filter((t) => t.type === "income").length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTxTypeFilter("expense")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    txTypeFilter === "expense"
+                      ? "bg-rose-600 text-white"
+                      : "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20"
+                  }`}
+                >
+                  Salidas ({transactions.filter((t) => t.type === "expense").length})
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => setTxMonthFilter("all")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    txMonthFilter === "all"
+                      ? "bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
+                      : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                  }`}
+                >
+                  Todos los meses
+                </button>
+                {availableTxMonths.map((month) => (
+                  <button
+                    key={month}
+                    type="button"
+                    onClick={() => setTxMonthFilter(month)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                      txMonthFilter === month
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                    }`}
+                  >
+                    {month}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Mini Balance de Entradas, Salidas y Neto según filtros activos */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 tabular-nums">
+              <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-500/5 px-3 py-2 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">Entradas confirmadas</span>
+                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">+{formatCurrency(filteredLedgerSummary.entradas)}</span>
+              </div>
+              <div className="rounded-lg border border-rose-200/70 dark:border-rose-500/20 bg-rose-50/50 dark:bg-rose-500/5 px-3 py-2 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wide">Salidas / Gastos</span>
+                <span className="text-sm font-bold text-rose-700 dark:text-rose-400">-{formatCurrency(filteredLedgerSummary.salidas)}</span>
+              </div>
+              <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/20 bg-indigo-50/50 dark:bg-indigo-500/5 px-3 py-2 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 uppercase tracking-wide">Balance Neto</span>
+                <span className={`text-sm font-bold ${filteredLedgerSummary.balance >= 0 ? "text-indigo-700 dark:text-indigo-300" : "text-rose-600 dark:text-rose-400"}`}>
+                  {formatCurrency(filteredLedgerSummary.balance)}
+                </span>
+              </div>
             </div>
           </div>
           
@@ -1738,7 +1899,7 @@ export default function Finances() {
                 <TableRow className="hover:bg-transparent">
                   <TableHead>ID / Fecha</TableHead>
                   <TableHead>Deportista / Entidad</TableHead>
-                  <TableHead>Concepto</TableHead>
+                  <TableHead>Concepto / Método</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead className="text-right">Monto</TableHead>
                   <TableHead className="text-right">Acción</TableHead>
@@ -1752,31 +1913,62 @@ export default function Finances() {
                       Cargando finanzas...
                     </TableCell>
                   </TableRow>
-                ) : transactions.length === 0 ? (
+                ) : filteredTransactions.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
-                      No hay transacciones registradas.
+                      No hay transacciones que coincidan con el filtro seleccionado.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  transactions
-                    .filter((tx) => {
-                      if (!searchQuery.trim()) return true;
-                      const q = searchQuery.toLowerCase().trim();
-                      return tx.athlete?.toLowerCase().includes(q) ||
-                             tx.athleteDocument?.toLowerCase().includes(q) ||
-                             tx.concept?.toLowerCase().includes(q) ||
-                             tx.paymentMethod?.toLowerCase().includes(q) ||
-                             tx.txCode?.toLowerCase().includes(q);
-                    })
-                    .map((tx) => (
+                  filteredTransactions.map((tx) => {
+                    const athCount =
+                      tx.type === "income" && tx.athlete
+                        ? athleteTxCounts.get(tx.athlete.trim().toLowerCase()) || 1
+                        : 0;
+                    return (
                       <TableRow key={tx.id}>
                         <TableCell className="tabular-nums whitespace-nowrap">
                           <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs">{tx.txCode || "TX"}</p>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400">{tx.date}</p>
                         </TableCell>
-                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[180px] break-words">{tx.athlete}</TableCell>
-                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[260px] leading-snug">{tx.concept}</TableCell>
+                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[210px] break-words">
+                          <div className="flex flex-col items-start gap-1">
+                            {tx.type === "income" ? (
+                              <button
+                                type="button"
+                                onClick={() => setSearchQuery(tx.athlete)}
+                                title="Clic para filtrar todas las fechas de este deportista"
+                                className="text-left hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline transition-colors font-semibold"
+                              >
+                                {tx.athlete}
+                              </button>
+                            ) : (
+                              <span className="font-semibold">{tx.athlete}</span>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {tx.type === "expense" && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20">
+                                  Salida / Gasto
+                                </span>
+                              )}
+                              {athCount > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSearchQuery(tx.athlete)}
+                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 tabular-nums"
+                                >
+                                  {athCount} fechas
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[270px] leading-snug">
+                          <p className="text-slate-700 dark:text-zinc-300">{tx.concept}</p>
+                          {tx.paymentMethod && (
+                            <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">{tx.paymentMethod}</p>
+                          )}
+                        </TableCell>
                         <TableCell className="whitespace-nowrap">
                           <div className="flex flex-col items-start gap-1">
                             <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
@@ -1794,7 +1986,11 @@ export default function Finances() {
                                     : ""
                                 }`}
                               >
-                                {tx.status === "completed"
+                                {tx.type === "expense"
+                                  ? tx.status === "completed"
+                                    ? "Egreso Pagado"
+                                    : "Pendiente"
+                                  : tx.status === "completed"
                                   ? "Pago Completo"
                                   : tx.status === "partial"
                                   ? "Pago Parcial"
@@ -1846,7 +2042,8 @@ export default function Finances() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -1856,31 +2053,45 @@ export default function Finances() {
           <div className="md:hidden divide-y divide-slate-200 dark:divide-zinc-800">
             {loading ? (
               <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">Cargando finanzas...</div>
-            ) : transactions.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No hay transacciones registradas.</div>
+            ) : filteredTransactions.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No hay transacciones que coincidan con el filtro.</div>
             ) : (
-              transactions
-                .filter((tx) => {
-                  if (!searchQuery.trim()) return true;
-                  const q = searchQuery.toLowerCase().trim();
-                  return tx.athlete?.toLowerCase().includes(q) ||
-                         tx.athleteDocument?.toLowerCase().includes(q) ||
-                         tx.concept?.toLowerCase().includes(q) ||
-                         tx.paymentMethod?.toLowerCase().includes(q) ||
-                         tx.txCode?.toLowerCase().includes(q);
-                })
-                .map((tx) => (
+              filteredTransactions.map((tx) => {
+                const athCount =
+                  tx.type === "income" && tx.athlete
+                    ? athleteTxCounts.get(tx.athlete.trim().toLowerCase()) || 1
+                    : 0;
+                return (
                   <div key={tx.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
+                          {athCount > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery(tx.athlete)}
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70"
+                            >
+                              {athCount} fechas
+                            </button>
+                          )}
+                          {tx.type === "expense" && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400">
+                              Salida
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">{tx.txCode || "TX"} • {tx.date}</p>
                       </div>
                       <span className={`font-bold text-sm font-mono tabular-nums whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                         {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300">{tx.concept}</p>
+                    <p className="text-xs text-slate-600 dark:text-zinc-300">
+                      {tx.concept}
+                      {tx.paymentMethod ? ` • ${tx.paymentMethod}` : ""}
+                    </p>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-2">
                         <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
@@ -1898,7 +2109,11 @@ export default function Finances() {
                                 : ""
                             }
                           >
-                            {tx.status === "completed"
+                            {tx.type === "expense"
+                              ? tx.status === "completed"
+                                ? "Egreso Pagado"
+                                : "Pendiente"
+                              : tx.status === "completed"
                               ? "Pago Completo"
                               : tx.status === "partial"
                               ? "Pago Parcial"
@@ -1945,7 +2160,8 @@ export default function Finances() {
                       </div>
                     </div>
                   </div>
-                ))
+                );
+              })
             )}
           </div>
         </div>
