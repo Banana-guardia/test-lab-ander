@@ -5,17 +5,14 @@ import {
   mergeAthletesData,
   mergeGroupsData,
   resolveCoachAssignedGroups,
+  saveGroupToDatabase,
+  deleteGroupFromDatabase,
+  saveAthleteToDatabase,
+  isAthleteInMora,
   type UnifiedGroup,
   type UnifiedAthlete
 } from "@/lib/firebase";
-import {
-  collection,
-  onSnapshot,
-  addDoc,
-  deleteDoc,
-  doc,
-  serverTimestamp
-} from "firebase/firestore";
+import { collection, onSnapshot } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -31,7 +28,17 @@ import {
   AlertTriangle,
   Eye,
   UserCheck,
-  ClipboardCheck
+  ClipboardCheck,
+  Pencil,
+  UserPlus,
+  UserMinus,
+  Megaphone,
+  Copy,
+  Check,
+  Download,
+  ExternalLink,
+  ShieldCheck,
+  MessageSquare
 } from "lucide-react";
 import { seedInitialDataIfEmpty } from "@/lib/seedData";
 import { useAuthStore } from "@/store/authStore";
@@ -39,9 +46,76 @@ import { Link } from "react-router-dom";
 
 export type Group = UnifiedGroup;
 
+type GroupMessageTemplateId = "cobro" | "torneo" | "invitacion" | "entrenamiento";
+
+interface GroupMessageTemplate {
+  id: GroupMessageTemplateId;
+  label: string;
+  badge: string;
+  defaultAudience: "todos" | "mora" | "activos";
+  body: string;
+}
+
+const GROUP_MESSAGE_TEMPLATES: GroupMessageTemplate[] = [
+  {
+    id: "cobro",
+    label: "Recordatorio de Cobro",
+    badge: "Cartera",
+    defaultAudience: "mora",
+    body:
+      "Hola {nombre}, te saludamos desde el Club de Voleibol SOUL 🏐.\n\nTe recordamos actualizar tu mensualidad del grupo *{grupo}* para mantener tu cupo activo y habilitado en cancha.\n\nPuedes consultar tu saldo y realizar tu pago en nuestro portal oficial (/pagos) y enviar el comprobante a tesorería. ¡Gracias por ser parte de #EstiloSOUL!"
+  },
+  {
+    id: "torneo",
+    label: "Convocatoria a Torneo",
+    badge: "Torneo",
+    defaultAudience: "activos",
+    body:
+      "🏆 *CONVOCATORIA OFICIAL DE TORNEO — CLUB SOUL*\n\nHola {nombre}, el grupo *{grupo}* está convocado a nuestro próximo torneo.\n📍 Sede: {sede}\n📅 Horario base: {horario}\n\nPor favor confirma tu asistencia y ten lista tu indumentaria oficial. ¡Vamos con toda #EstiloSOUL! 🏐🔥"
+  },
+  {
+    id: "invitacion",
+    label: "Invitación / Evento",
+    badge: "Evento",
+    defaultAudience: "todos",
+    body:
+      "🎉 *INVITACIÓN ESPECIAL — CLUB DE VOLEIBOL SOUL*\n\nHola {nombre}, te invitamos junto a tus compañeros del grupo *{grupo}* a nuestra próxima actividad especial del club.\n📍 Lugar: {sede}\n\nConfírmanos tu participación por este medio. ¡Te esperamos! 🏐✨"
+  },
+  {
+    id: "entrenamiento",
+    label: "Aviso de Entrenamiento",
+    badge: "Cancha",
+    defaultAudience: "todos",
+    body:
+      "📣 *AVISO DE ENTRENAMIENTO — GRUPO {grupo}*\n\nHola {nombre}, te recordamos nuestra próxima sesión de entrenamiento:\n📍 Sede: {sede}\n⏰ Horario: {horario}\n\nRecuerda llegar 10 minutos antes con hidratación y uniforme completo. ¡Nos vemos en cancha! 🏐"
+  }
+];
+
+function sanitizePhoneColombia(raw?: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10 && digits.startsWith("3")) return `57${digits}`;
+  if (digits.length === 12 && digits.startsWith("57")) return digits;
+  return digits;
+}
+
+function personalizeGroupMessage(
+  template: string,
+  student: UnifiedAthlete,
+  group: UnifiedGroup
+): string {
+  return template
+    .replace(/\{nombre\}/gi, student.name || "Deportista")
+    .replace(/\{grupo\}/gi, group.name || "Club SOUL")
+    .replace(/\{sede\}/gi, group.location || "Sede SOUL")
+    .replace(/\{horario\}/gi, group.schedule || "Horario habitual")
+    .replace(/\{entrenador\}/gi, group.coach || "Cuerpo Técnico SOUL");
+}
+
 export default function Groups() {
   const { user, role } = useAuthStore();
   const isCoach = role === "coach";
+  const canManageGroups = !isCoach;
 
   const [fsGroups, setFsGroups] = useState<any[]>([]);
   const [fsCoaches, setFsCoaches] = useState<any[]>([]);
@@ -51,17 +125,32 @@ export default function Groups() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [coachScope, setCoachScope] = useState<"assigned" | "all">("assigned");
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Modal Crear / Editar Grupo
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<UnifiedGroup | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Estado para Visualización de Alumnos
-  const [rosterGroup, setRosterGroup] = useState<UnifiedGroup | null>(null);
+  // Modal Lista y Gestión de Alumnos del Grupo
+  const [rosterGroupName, setRosterGroupName] = useState<string | null>(null);
+  const [rosterSearch, setRosterSearch] = useState("");
+  const [addAthleteQuery, setAddAthleteQuery] = useState("");
+  const [updatingAthleteId, setUpdatingAthleteId] = useState<string | null>(null);
 
-  // Estado para Diálogo de Eliminación
+  // Modal Panel de Mensajes Masivos por Grupo (Modo Seguro: sin disparo automático del bot)
+  const [messagingGroup, setMessagingGroup] = useState<UnifiedGroup | null>(null);
+  const [messageTemplateId, setMessageTemplateId] = useState<GroupMessageTemplateId>("entrenamiento");
+  const [messageText, setMessageText] = useState<string>(GROUP_MESSAGE_TEMPLATES[3].body);
+  const [audienceFilter, setAudienceFilter] = useState<"todos" | "activos" | "mora">("todos");
+  const [selectedRecipientIds, setSelectedRecipientIds] = useState<Set<string>>(new Set());
+  const [copiedFeedback, setCopiedFeedback] = useState<"phones" | "message" | null>(null);
+
+  // Diálogo de Eliminación
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Form State
+  // Form State (Crear / Editar Grupo)
   const [formData, setFormData] = useState({
     name: "",
     category: "Juvenil",
@@ -70,6 +159,11 @@ export default function Groups() {
     schedule: "Lun-Mié-Vie 18:00",
     athletes: "15"
   });
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 4500);
+  };
 
   // Listeners en tiempo real de grupos, entrenadores y deportistas (con respaldo híbrido automático)
   useEffect(() => {
@@ -112,10 +206,16 @@ export default function Groups() {
       () => {}
     );
 
+    const handleSyncEvent = () => setLocalRefreshTick((t) => t + 1);
+    window.addEventListener("soul-groups-updated", handleSyncEvent);
+    window.addEventListener("soul-athletes-updated", handleSyncEvent);
+
     return () => {
       unsubGroups();
       unsubCoaches();
       unsubAthletes();
+      window.removeEventListener("soul-groups-updated", handleSyncEvent);
+      window.removeEventListener("soul-athletes-updated", handleSyncEvent);
     };
   }, []);
 
@@ -139,53 +239,71 @@ export default function Groups() {
     return coachScope === "assigned" ? assignedGroups : allGroups;
   }, [isCoach, coachScope, assignedGroups, allGroups]);
 
-  // Crear Grupo en Firestore + LocalStorage
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) return;
-
-    setSubmitting(true);
-    const newGroupPayload = {
-      name: formData.name.trim(),
-      category: formData.category,
-      coach: formData.coach.trim(),
-      location: formData.location.trim(),
-      schedule: formData.schedule.trim(),
-      athletes: parseInt(formData.athletes, 10) || 0
-    };
-
-    let createdId = `local-grp-${Date.now()}`;
-
-    try {
-      const ref = await addDoc(collection(db, "groups"), {
-        ...newGroupPayload,
-        createdAt: serverTimestamp()
-      });
-      createdId = ref.id;
-    } catch {
-      // Continuar con persistencia local si Firestore está restringido
-    }
-
-    try {
-      const stored = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
-      const filtered = stored.filter(
-        (g: any) => (g.name || "").trim().toLowerCase() !== newGroupPayload.name.toLowerCase()
-      );
-      filtered.push({ id: createdId, ...newGroupPayload });
-      localStorage.setItem("soul_local_groups", JSON.stringify(filtered));
-    } catch {}
-
-    setLocalRefreshTick((t) => t + 1);
+  // Abrir Modal Crear Grupo
+  const handleOpenCreateGroupModal = () => {
+    setEditingGroup(null);
     setFormData({
       name: "",
-      category: "Juvenil",
-      coach: "Juan Pérez",
+      category: "Iniciación",
+      coach: allCoaches[0]?.name || "Juan Pérez",
       location: "Sede Norte",
       schedule: "Lun-Mié-Vie 18:00",
-      athletes: "15"
+      athletes: "20"
     });
-    setIsModalOpen(false);
-    setSubmitting(false);
+    setIsModalOpen(true);
+  };
+
+  // Abrir Modal Editar Grupo (incluye editar nombre con propagación automática a deportistas)
+  const handleOpenEditGroupModal = (group: UnifiedGroup) => {
+    setEditingGroup(group);
+    setFormData({
+      name: group.name,
+      category: group.category || "Juvenil",
+      coach: group.coach || "Por asignar",
+      location: group.location || "Sede Norte",
+      schedule: group.schedule || "Horario por definir",
+      athletes: String(group.studentsList.length || group.athletes || 15)
+    });
+    setIsModalOpen(true);
+  };
+
+  // Guardar Grupo (Crear o Editar)
+  const handleSaveGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = formData.name.trim();
+    if (!cleanName) return;
+
+    setSubmitting(true);
+    try {
+      const result = await saveGroupToDatabase(
+        {
+          name: cleanName,
+          category: formData.category,
+          coach: formData.coach.trim(),
+          location: formData.location.trim(),
+          schedule: formData.schedule.trim(),
+          athletes: parseInt(formData.athletes, 10) || 0
+        },
+        editingGroup ? { id: editingGroup.id, name: editingGroup.name } : null,
+        allAthletes
+      );
+
+      setLocalRefreshTick((t) => t + 1);
+      setIsModalOpen(false);
+      setEditingGroup(null);
+
+      if (result.renamedFrom) {
+        showToast(
+          `Grupo renombrado de "${result.renamedFrom}" a "${cleanName}" (${result.movedAthletesCount} deportista(s) actualizados).`
+        );
+      } else if (editingGroup) {
+        showToast(`Grupo "${cleanName}" actualizado correctamente.`);
+      } else {
+        showToast(`Grupo "${cleanName}" creado correctamente.`);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   // Confirmar y Eliminar Grupo
@@ -193,21 +311,11 @@ export default function Groups() {
     if (!deleteTarget) return;
     try {
       setIsDeleting(true);
-      await deleteDoc(doc(db, "groups", deleteTarget.id));
-    } catch {
-      // Ignorar si no existe en Firestore o reglas restringidas
-    } finally {
-      try {
-        const stored = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
-        const filtered = stored.filter(
-          (g: any) =>
-            g.id !== deleteTarget.id &&
-            (g.name || "").trim().toLowerCase() !== deleteTarget.name.trim().toLowerCase()
-        );
-        localStorage.setItem("soul_local_groups", JSON.stringify(filtered));
-      } catch {}
+      await deleteGroupFromDatabase(deleteTarget);
       setLocalRefreshTick((t) => t + 1);
+      showToast(`Grupo "${deleteTarget.name}" eliminado.`);
       setDeleteTarget(null);
+    } finally {
       setIsDeleting(false);
     }
   };
@@ -219,8 +327,179 @@ export default function Groups() {
     setLoading(false);
   };
 
+  // Abrir Modal de Alumnos del Grupo
   const handleOpenRoster = (group: UnifiedGroup) => {
-    setRosterGroup(group);
+    setRosterGroupName(group.name);
+    setRosterSearch("");
+    setAddAthleteQuery("");
+  };
+
+  const activeRosterGroup: UnifiedGroup | null = useMemo(() => {
+    if (!rosterGroupName) return null;
+    return (
+      allGroups.find(
+        (g) => g.name.trim().toLowerCase() === rosterGroupName.trim().toLowerCase()
+      ) || null
+    );
+  }, [rosterGroupName, allGroups]);
+
+  const currentRosterStudents: UnifiedAthlete[] = useMemo(() => {
+    if (!activeRosterGroup) return [];
+    const q = rosterSearch.trim().toLowerCase();
+    const list = activeRosterGroup.studentsList || [];
+    if (!q) return list;
+    return list.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        String(s.documento || "").toLowerCase().includes(q)
+    );
+  }, [activeRosterGroup, rosterSearch]);
+
+  // Deportistas del club disponibles para agregar a este grupo
+  const availableAthletesToAdd: UnifiedAthlete[] = useMemo(() => {
+    if (!activeRosterGroup) return [];
+    const q = addAthleteQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const currentGroupLower = activeRosterGroup.name.trim().toLowerCase();
+    return allAthletes
+      .filter((a) => (a.group || "").trim().toLowerCase() !== currentGroupLower)
+      .filter(
+        (a) =>
+          a.name.toLowerCase().includes(q) ||
+          String(a.documento || "").toLowerCase().includes(q) ||
+          (a.group || "").toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [activeRosterGroup, addAthleteQuery, allAthletes]);
+
+  // Asignar / mover / quitar deportista de un grupo directamente
+  const handleAssignAthleteToGroup = async (athlete: UnifiedAthlete, targetGroupName: string) => {
+    try {
+      setUpdatingAthleteId(athlete.id);
+      await saveAthleteToDatabase(
+        {
+          ...athlete,
+          group: targetGroupName
+        },
+        { id: athlete.id, documento: athlete.documento, name: athlete.name }
+      );
+      setLocalRefreshTick((t) => t + 1);
+      setAddAthleteQuery("");
+      showToast(
+        targetGroupName === "Sin asignar"
+          ? `${athlete.name} fue retirado del grupo.`
+          : `${athlete.name} ahora pertenece al grupo "${targetGroupName}".`
+      );
+    } finally {
+      setUpdatingAthleteId(null);
+    }
+  };
+
+  // Abrir Panel de Mensajería Masiva por Grupo
+  const handleOpenMessagingPanel = (group: UnifiedGroup) => {
+    const defaultTpl = GROUP_MESSAGE_TEMPLATES[3];
+    setMessagingGroup(group);
+    setMessageTemplateId(defaultTpl.id);
+    setMessageText(defaultTpl.body);
+    setAudienceFilter("todos");
+    setSelectedRecipientIds(new Set(group.studentsList.map((s) => s.id)));
+    setCopiedFeedback(null);
+  };
+
+  const activeMessagingGroup: UnifiedGroup | null = useMemo(() => {
+    if (!messagingGroup) return null;
+    return (
+      allGroups.find(
+        (g) => g.name.trim().toLowerCase() === messagingGroup.name.trim().toLowerCase()
+      ) || messagingGroup
+    );
+  }, [messagingGroup, allGroups]);
+
+  const filteredMessagingRecipients: UnifiedAthlete[] = useMemo(() => {
+    if (!activeMessagingGroup) return [];
+    return activeMessagingGroup.studentsList.filter((s) => {
+      const inMora = isAthleteInMora(s) || String(s.status || "").toLowerCase() === "inactivo";
+      if (audienceFilter === "mora") return inMora;
+      if (audienceFilter === "activos") return !inMora;
+      return true;
+    });
+  }, [activeMessagingGroup, audienceFilter]);
+
+  const selectedMessagingRecipients: UnifiedAthlete[] = useMemo(() => {
+    return filteredMessagingRecipients.filter((s) => selectedRecipientIds.has(s.id));
+  }, [filteredMessagingRecipients, selectedRecipientIds]);
+
+  const handleSelectTemplate = (tpl: GroupMessageTemplate) => {
+    setMessageTemplateId(tpl.id);
+    setMessageText(tpl.body);
+    setAudienceFilter(tpl.defaultAudience);
+    if (activeMessagingGroup) {
+      const matching = activeMessagingGroup.studentsList.filter((s) => {
+        const inMora = isAthleteInMora(s) || String(s.status || "").toLowerCase() === "inactivo";
+        if (tpl.defaultAudience === "mora") return inMora;
+        if (tpl.defaultAudience === "activos") return !inMora;
+        return true;
+      });
+      setSelectedRecipientIds(new Set(matching.map((s) => s.id)));
+    }
+  };
+
+  const handleToggleRecipient = (id: string) => {
+    setSelectedRecipientIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCopyPhones = () => {
+    const phones = selectedMessagingRecipients
+      .map((s) => s.phone || s.telefono || "")
+      .filter(Boolean);
+    if (phones.length === 0) return;
+    navigator.clipboard.writeText(phones.join(", "));
+    setCopiedFeedback("phones");
+    setTimeout(() => setCopiedFeedback(null), 2500);
+  };
+
+  const handleCopyMessageTemplate = () => {
+    if (!activeMessagingGroup) return;
+    const sampleStudent = selectedMessagingRecipients[0] || {
+      id: "",
+      name: "Deportista",
+      group: activeMessagingGroup.name
+    } as UnifiedAthlete;
+    navigator.clipboard.writeText(
+      personalizeGroupMessage(messageText, sampleStudent, activeMessagingGroup)
+    );
+    setCopiedFeedback("message");
+    setTimeout(() => setCopiedFeedback(null), 2500);
+  };
+
+  const handleDownloadBroadcastCsv = () => {
+    if (!activeMessagingGroup || selectedMessagingRecipients.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["grupo", "deportista", "documento", "telefono", "estado", "mensaje_personalizado"];
+    const rows = selectedMessagingRecipients.map((s) => [
+      activeMessagingGroup.name,
+      s.name,
+      s.documento || "",
+      s.phone || s.telefono || "",
+      s.financialStatus || s.status || "Activo",
+      personalizeGroupMessage(messageText, s, activeMessagingGroup)
+    ]);
+    const csv = `\uFEFF${[headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\r\n")}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `mensajes_${activeMessagingGroup.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`CSV de envío descargado con ${selectedMessagingRecipients.length} destinatario(s).`);
   };
 
   const filteredGroups = activeGroupsList.filter(
@@ -234,17 +513,19 @@ export default function Groups() {
   const inputFieldClass =
     "w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors";
 
-  // Obtener lista actualizada de alumnos para el grupo seleccionado en el modal
-  const currentRosterStudents: UnifiedAthlete[] = useMemo(() => {
-    if (!rosterGroup) return [];
-    const found = allGroups.find(
-      (g) => g.name.trim().toLowerCase() === rosterGroup.name.trim().toLowerCase()
-    );
-    return found ? found.studentsList : rosterGroup.studentsList || [];
-  }, [rosterGroup, allGroups]);
-
   return (
     <div className="space-y-5 sm:space-y-6 pb-8 max-w-7xl mx-auto">
+      {/* Toast flotante */}
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-50 bg-emerald-950 border border-emerald-500/50 text-emerald-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2 text-xs font-semibold animate-in slide-in-from-bottom-5"
+        >
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       {/* Cabecera Simplificada */}
       <div className="agy-card p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-start gap-3">
@@ -263,7 +544,7 @@ export default function Groups() {
             <p className="text-slate-500 dark:text-zinc-400 mt-0.5 text-xs sm:text-sm">
               {isCoach
                 ? "Categorías, horarios asignados y deportistas inscritos en cada uno de tus grupos."
-                : "Gestión en tiempo real de grupos, horarios y deportistas asignados."}
+                : "Crea y edita nombres de grupos, gestiona qué deportistas están en cada uno y prepara mensajes masivos."}
             </p>
           </div>
         </div>
@@ -298,12 +579,12 @@ export default function Groups() {
             {allGroups.length === 0 && !loading && (
               <Button variant="outline" onClick={handleSeed} className="rounded-lg text-xs">
                 <Database className="w-4 h-4 mr-2" />
-                Cargar Demo
+                Cargar Base
               </Button>
             )}
 
             <Button
-              onClick={() => setIsModalOpen(true)}
+              onClick={handleOpenCreateGroupModal}
               className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white font-semibold rounded-lg shadow-sm w-full sm:w-auto h-10 px-4"
             >
               <Plus className="w-4 h-4 mr-1.5" />
@@ -343,7 +624,7 @@ export default function Groups() {
         </div>
       </div>
 
-      {/* Cuadrícula de Tarjetas de Grupos (100% responsiva en móvil, tablet y escritorio) */}
+      {/* Cuadrícula de Tarjetas de Grupos */}
       {loading ? (
         <div className="agy-card p-12 text-center text-slate-500 dark:text-zinc-400 text-sm">
           <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-2.5 text-indigo-500" />
@@ -379,9 +660,9 @@ export default function Groups() {
                 key={group.id}
                 className="agy-card agy-card-interactive p-5 flex flex-col justify-between gap-4 min-w-0"
               >
-                {/* Parte superior: Título, categoría, contador y borrar */}
+                {/* Parte superior: Título, categoría, contador, editar y borrar */}
                 <div className="space-y-4 min-w-0">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-zinc-100 leading-snug break-words">
@@ -408,16 +689,27 @@ export default function Groups() {
                       </div>
                     </div>
 
-                    {!isCoach && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleteTarget({ id: group.id, name: group.name })}
-                        className="text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-8 w-8 shrink-0 -mr-1 -mt-1"
-                        title="Eliminar grupo"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                    {canManageGroups && (
+                      <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleOpenEditGroupModal(group)}
+                          className="text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-8 w-8"
+                          title="Editar nombre, categoría, profesor u horario del grupo"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteTarget({ id: group.id, name: group.name })}
+                          className="text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-8 w-8"
+                          title="Eliminar grupo"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     )}
                   </div>
 
@@ -448,7 +740,7 @@ export default function Groups() {
 
                   {/* Vista previa de deportistas inscritos */}
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                       Deportistas en el grupo
                     </p>
                     {previewStudents.length > 0 ? (
@@ -456,7 +748,7 @@ export default function Groups() {
                         {previewStudents.map((student) => (
                           <span
                             key={student.id || student.name}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-zinc-800/90 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-700/80 max-w-full truncate"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-zinc-700/80 max-w-full truncate"
                           >
                             {student.name}
                           </span>
@@ -465,7 +757,7 @@ export default function Groups() {
                           <button
                             type="button"
                             onClick={() => handleOpenRoster(group)}
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors"
                           >
                             +{extraStudentsCount} más
                           </button>
@@ -480,17 +772,31 @@ export default function Groups() {
                 </div>
 
                 {/* Pie de tarjeta: Acciones principales */}
-                <div className="pt-3.5 border-t border-slate-200/70 dark:border-zinc-800 flex items-center gap-2">
+                <div className="pt-3.5 border-t border-slate-200/70 dark:border-zinc-800 flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleOpenRoster(group)}
                     className="flex-1 text-xs h-9 gap-1.5 rounded-lg font-semibold"
-                    title="Ver lista completa de deportistas"
+                    title="Ver y gestionar la lista de deportistas del grupo"
                   >
                     <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span>Alumnos ({group.studentsList.length})</span>
                   </Button>
+
+                  {canManageGroups && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOpenMessagingPanel(group)}
+                      className="text-xs h-9 px-2.5 gap-1.5 rounded-lg font-semibold border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                      title="Abrir panel de mensajes masivos (cobros, torneos, invitaciones)"
+                    >
+                      <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                      <span>Mensajes</span>
+                    </Button>
+                  )}
+
                   <Link
                     to={`/attendance?group=${encodeURIComponent(group.name)}`}
                     className="flex-1"
@@ -550,41 +856,54 @@ export default function Groups() {
         </div>
       )}
 
-      {/* Modal Crear Grupo */}
+      {/* Modal Crear / Editar Grupo */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="agy-card w-full max-w-lg p-5 sm:p-6 relative space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Plus className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                Crear Nuevo Grupo
+                {editingGroup ? (
+                  <Pencil className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                ) : (
+                  <Plus className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                )}
+                {editingGroup ? `Editar Grupo: ${editingGroup.name}` : "Crear Nuevo Grupo"}
               </h3>
               <button
-                onClick={() => setIsModalOpen(false)}
+                type="button"
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setEditingGroup(null);
+                }}
                 className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateGroup} className="space-y-4">
+            <form onSubmit={handleSaveGroup} className="space-y-4">
               <div>
                 <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
                   Nombre del Grupo *
                 </label>
                 <input
                   required
-                  placeholder="Ej: Selección C / Formativo Fin de Semana"
+                  placeholder="Ej: Iniciación / Fundamentación / Selección A"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className={inputFieldClass}
                 />
+                {editingGroup && formData.name.trim() && formData.name.trim() !== editingGroup.name && (
+                  <p className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1">
+                    Al cambiar el nombre, los {editingGroup.studentsList.length} deportista(s) de este grupo se actualizarán automáticamente al nuevo nombre.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-                    Categoría
+                    Categoría / Nivel
                   </label>
                   <select
                     value={formData.category}
@@ -592,6 +911,7 @@ export default function Groups() {
                     className={inputFieldClass}
                   >
                     <option value="Iniciación">Iniciación</option>
+                    <option value="Fundamentación">Fundamentación</option>
                     <option value="Infantil">Infantil</option>
                     <option value="Pre-Juvenil">Pre-Juvenil</option>
                     <option value="Juvenil">Juvenil</option>
@@ -600,12 +920,12 @@ export default function Groups() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-                    Capacidad / Alumnos
+                    Capacidad / Cupo
                   </label>
                   <input
                     type="number"
                     min="1"
-                    placeholder="15"
+                    placeholder="20"
                     value={formData.athletes}
                     onChange={(e) => setFormData({ ...formData, athletes: e.target.value })}
                     className={inputFieldClass}
@@ -619,25 +939,30 @@ export default function Groups() {
                     Entrenador Encargado
                   </label>
                   <input
-                    placeholder="Ej: Juan Pérez"
+                    required
+                    list="soul-coaches-datalist"
+                    placeholder="Nombre del entrenador"
                     value={formData.coach}
                     onChange={(e) => setFormData({ ...formData, coach: e.target.value })}
                     className={inputFieldClass}
                   />
+                  <datalist id="soul-coaches-datalist">
+                    {allCoaches.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-                    Sede
+                    Sede / Cancha
                   </label>
-                  <select
+                  <input
+                    required
+                    placeholder="Ej: Sede Norte"
                     value={formData.location}
                     onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                     className={inputFieldClass}
-                  >
-                    <option value="Sede Norte">Sede Norte</option>
-                    <option value="Sede Sur">Sede Sur</option>
-                    <option value="Sede Central">Sede Central</option>
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -646,18 +971,22 @@ export default function Groups() {
                   Horario de Entrenamiento
                 </label>
                 <input
-                  placeholder="Ej: Lun-Mié-Vie 18:00 - 20:00"
+                  required
+                  placeholder="Ej: Lun-Mié-Vie 18:00"
                   value={formData.schedule}
                   onChange={(e) => setFormData({ ...formData, schedule: e.target.value })}
                   className={inputFieldClass}
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-zinc-800">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-zinc-800">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    setEditingGroup(null);
+                  }}
                   className="rounded-xl text-xs"
                 >
                   Cancelar
@@ -667,7 +996,11 @@ export default function Groups() {
                   disabled={submitting}
                   className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold"
                 >
-                  {submitting ? "Creando..." : "Crear Grupo"}
+                  {submitting
+                    ? "Guardando..."
+                    : editingGroup
+                    ? "Guardar Cambios"
+                    : "Crear Grupo"}
                 </Button>
               </div>
             </form>
@@ -675,44 +1008,104 @@ export default function Groups() {
         </div>
       )}
 
-      {/* Modal Lista de Deportistas del Grupo */}
-      {rosterGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="agy-card max-w-lg w-full p-5 sm:p-6 relative">
+      {/* Modal Lista y Edición de Deportistas del Grupo */}
+      {activeRosterGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="agy-card max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 relative space-y-4">
             <button
-              onClick={() => setRosterGroup(null)}
+              type="button"
+              onClick={() => setRosterGroupName(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 dark:hover:text-white p-1.5 rounded-lg"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-3 mb-4 pr-6">
+            <div className="flex items-center gap-3 pr-8">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
                 <Users className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
-                  Deportistas: {rosterGroup.name}
+                  Deportistas: {activeRosterGroup.name}
                 </h2>
                 <p className="text-xs text-indigo-600 dark:text-indigo-400 truncate">
-                  {rosterGroup.category} • {rosterGroup.location} • {rosterGroup.schedule}
+                  {activeRosterGroup.category} • {activeRosterGroup.location} • {activeRosterGroup.schedule}
                 </p>
               </div>
+            </div>
+
+            {/* Agregar deportista al grupo directamente (Admin / Coordinador / Asistente) */}
+            {canManageGroups && (
+              <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-500/30 space-y-2.5">
+                <label className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                  <UserPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  Agregar o trasladar deportista a "{activeRosterGroup.name}"
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    placeholder="Escribe nombre o documento del deportista (mín. 2 letras)..."
+                    value={addAthleteQuery}
+                    onChange={(e) => setAddAthleteQuery(e.target.value)}
+                    className={`${inputFieldClass} pl-8 h-9 text-xs`}
+                  />
+                </div>
+                {availableAthletesToAdd.length > 0 && (
+                  <div className="rounded-lg border border-indigo-200/80 dark:border-zinc-700 bg-white dark:bg-zinc-900 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
+                    {availableAthletesToAdd.map((cand) => (
+                      <div
+                        key={cand.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                            {cand.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                            Doc: {cand.documento || "—"} • Grupo actual: <strong>{cand.group || "Sin asignar"}</strong>
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={updatingAthleteId === cand.id}
+                          onClick={() => handleAssignAthleteToGroup(cand, activeRosterGroup.name)}
+                          className="h-7 px-2.5 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white shrink-0"
+                        >
+                          <Plus className="w-3 h-3 mr-1" />
+                          Agregar
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Filtro dentro de la lista del grupo */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                placeholder="Filtrar alumnos dentro de este grupo..."
+                value={rosterSearch}
+                onChange={(e) => setRosterSearch(e.target.value)}
+                className={`${inputFieldClass} pl-8 h-9 text-xs`}
+              />
             </div>
 
             <div className="max-h-80 overflow-y-auto agy-surface-subtle divide-y divide-slate-200/70 dark:divide-zinc-800">
               {currentRosterStudents.length === 0 ? (
                 <div className="py-8 text-center text-slate-500 text-xs">
-                  No hay deportistas asignados a este grupo todavía.
+                  No hay deportistas asignados con ese filtro todavía.
                 </div>
               ) : (
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100/80 dark:bg-zinc-900/90 text-slate-500 uppercase text-[10px] sticky top-0">
+                  <thead className="bg-slate-100/80 dark:bg-zinc-900/90 text-slate-500 uppercase text-[10px] sticky top-0 z-10">
                     <tr>
                       <th className="py-2.5 px-3">#</th>
-                      <th className="py-2.5 px-3">Nombre del Deportista</th>
-                      <th className="py-2.5 px-3">Categoría</th>
-                      <th className="py-2.5 px-3 text-right">Estado</th>
+                      <th className="py-2.5 px-3">Deportista</th>
+                      <th className="py-2.5 px-3">Estado</th>
+                      {canManageGroups && <th className="py-2.5 px-3 text-right">Mover / Quitar</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/60 dark:divide-zinc-800 text-slate-700 dark:text-zinc-300">
@@ -724,20 +1117,52 @@ export default function Groups() {
                         <td className="py-2.5 px-3 text-slate-400 font-mono tabular-nums">
                           {idx + 1}
                         </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
-                          {s.name}
+                        <td className="py-2.5 px-3">
+                          <p className="font-semibold text-slate-900 dark:text-white leading-tight">
+                            {s.name}
+                          </p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono">
+                            {s.documento || "—"} • {s.category || activeRosterGroup.category}
+                          </p>
                         </td>
-                        <td className="py-2.5 px-3 text-slate-500 dark:text-zinc-400">
-                          {s.category || rosterGroup.category}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3">
                           <Badge
-                            variant={s.status === "Inactivo" ? "neutral" : "success"}
+                            variant={s.status === "Inactivo" ? "destructive" : "success"}
                             className="text-[10px]"
                           >
                             {s.status || "Activo"}
                           </Badge>
                         </td>
+                        {canManageGroups && (
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <select
+                                value={activeRosterGroup.name}
+                                disabled={updatingAthleteId === s.id}
+                                onChange={(e) => handleAssignAthleteToGroup(s, e.target.value)}
+                                className="h-7 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 px-2 text-[11px] text-slate-700 dark:text-zinc-200 max-w-[140px]"
+                                title="Mover deportista a otro grupo"
+                              >
+                                {allGroups.map((gOpt) => (
+                                  <option key={gOpt.id} value={gOpt.name}>
+                                    {gOpt.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                disabled={updatingAthleteId === s.id}
+                                onClick={() => handleAssignAthleteToGroup(s, "Sin asignar")}
+                                className="h-7 w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                                title="Quitar de este grupo"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -745,13 +1170,29 @@ export default function Groups() {
               )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-xs">
+            <div className="pt-3 border-t border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
                 <UserCheck className="w-4 h-4" />
-                Total: {currentRosterStudents.length} deportistas
+                Total: {activeRosterGroup.studentsList.length} deportistas
               </span>
               <div className="flex items-center gap-2">
-                <Link to={`/attendance?group=${encodeURIComponent(rosterGroup.name)}`}>
+                {canManageGroups && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const grp = activeRosterGroup;
+                      setRosterGroupName(null);
+                      handleOpenMessagingPanel(grp);
+                    }}
+                    className="text-xs h-8 gap-1.5 rounded-lg border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                  >
+                    <Megaphone className="w-3.5 h-3.5" />
+                    <span>Mensajes</span>
+                  </Button>
+                )}
+                <Link to={`/attendance?group=${encodeURIComponent(activeRosterGroup.name)}`}>
                   <Button size="sm" className="text-xs h-8 gap-1.5 rounded-lg">
                     <ClipboardCheck className="w-3.5 h-3.5" />
                     <span>Tomar Asistencia</span>
@@ -760,12 +1201,243 @@ export default function Groups() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setRosterGroup(null)}
+                  onClick={() => setRosterGroupName(null)}
                   className="text-xs h-8 rounded-lg"
                 >
                   Cerrar
                 </Button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panel de Mensajes Masivos por Grupo (Cobros, Torneos, Invitaciones, Avisos) */}
+      {activeMessagingGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="agy-card max-w-3xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 relative space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <Megaphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
+                    Panel de Mensajes Masivos — {activeMessagingGroup.name}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Prepara avisos de cobro, convocatorias a torneos o invitaciones personalizadas para los integrantes del grupo.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMessagingGroup(null)}
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1.5 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Aviso explícito de modo seguro (sin disparos automáticos del bot) */}
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Modo seguro activo:</strong> el bot automático de WhatsApp está pausado y <strong>ningún mensaje se envía automáticamente</strong>. Puedes abrir cada chat manualmente en WhatsApp, copiar los números o descargar la lista personalizada en CSV.
+              </span>
+            </div>
+
+            {/* Selector de Plantillas */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                1. Elige una plantilla rápida (editable)
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {GROUP_MESSAGE_TEMPLATES.map((tpl) => {
+                  const active = messageTemplateId === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => handleSelectTemplate(tpl)}
+                      className={`p-2.5 rounded-xl border text-left transition-all ${
+                        active
+                          ? "bg-indigo-50 dark:bg-indigo-500/15 border-indigo-500 ring-1 ring-indigo-500 text-indigo-950 dark:text-indigo-100"
+                          : "bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:border-indigo-300"
+                      }`}
+                    >
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 block">
+                        {tpl.badge}
+                      </span>
+                      <span className="text-xs font-bold block mt-0.5 leading-snug">
+                        {tpl.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Editor de Mensaje */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                  2. Redacta o personaliza el mensaje
+                </label>
+                <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono">
+                  Variables: {"{nombre}"} {"{grupo}"} {"{sede}"} {"{horario}"}
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-3 text-xs sm:text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              />
+            </div>
+
+            {/* Destinatarios y Filtro */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                  3. Destinatarios ({selectedMessagingRecipients.length} seleccionados de {filteredMessagingRecipients.length})
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: "todos", label: "Todos" },
+                      { id: "activos", label: "Solo Al día" },
+                      { id: "mora", label: "Solo En mora" }
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setAudienceFilter(f.id);
+                        const matching = activeMessagingGroup.studentsList.filter((s) => {
+                          const inMora = isAthleteInMora(s) || String(s.status || "").toLowerCase() === "inactivo";
+                          if (f.id === "mora") return inMora;
+                          if (f.id === "activos") return !inMora;
+                          return true;
+                        });
+                        setSelectedRecipientIds(new Set(matching.map((s) => s.id)));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                        audienceFilter === f.id
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 bg-white dark:bg-zinc-900/60">
+                {filteredMessagingRecipients.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+                    No hay deportistas en este grupo con el filtro seleccionado.
+                  </div>
+                ) : (
+                  filteredMessagingRecipients.map((student) => {
+                    const checked = selectedRecipientIds.has(student.id);
+                    const rawPhone = student.phone || student.telefono || "";
+                    const e164 = sanitizePhoneColombia(rawPhone);
+                    const personalized = personalizeGroupMessage(messageText, student, activeMessagingGroup);
+                    const waUrl = e164
+                      ? `https://wa.me/${e164}?text=${encodeURIComponent(personalized)}`
+                      : "";
+
+                    return (
+                      <div
+                        key={student.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-zinc-800/40"
+                      >
+                        <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleRecipient(student.id)}
+                            className="rounded border-indigo-400"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                              {student.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                              {rawPhone || "Sin teléfono"} • {student.financialStatus || student.status || "Activo"}
+                            </p>
+                          </div>
+                        </label>
+
+                        {waUrl ? (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-500/25 shrink-0"
+                            title="Abrir chat manual en WhatsApp con el mensaje personalizado"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 italic shrink-0">Sin teléfono</span>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Acciones seguras de exportación y copiado */}
+            <div className="pt-3 border-t border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedMessagingRecipients.length === 0}
+                  onClick={handleCopyPhones}
+                  className="text-xs h-8 gap-1.5 rounded-lg"
+                >
+                  {copiedFeedback === "phones" ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedFeedback === "phones" ? "Teléfonos copiados" : "Copiar teléfonos"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCopyMessageTemplate}
+                  className="text-xs h-8 gap-1.5 rounded-lg"
+                >
+                  {copiedFeedback === "message" ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedFeedback === "message" ? "Mensaje copiado" : "Copiar mensaje"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedMessagingRecipients.length === 0}
+                  onClick={handleDownloadBroadcastCsv}
+                  className="text-xs h-8 gap-1.5 rounded-lg border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Descargar lista CSV</span>
+                </Button>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setMessagingGroup(null)}
+                className="text-xs h-8 rounded-lg"
+              >
+                Cerrar
+              </Button>
             </div>
           </div>
         </div>

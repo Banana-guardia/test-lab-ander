@@ -72,7 +72,7 @@ interface StudentAttendance {
   name: string;
   documento?: string;
   group: string;
-  status: "present" | "absent" | "excused" | "none";
+  status: "present" | "late" | "absent" | "excused" | "none";
   isBlocked?: boolean;
   isInMora?: boolean;
   isCourtesy?: boolean;
@@ -85,8 +85,10 @@ interface AttendanceSession {
   id: string;
   date: string;
   group: string;
-  records: Array<{ id: string; name: string; status: "present" | "absent" | "excused" | "none"; isCourtesy?: boolean }>;
+  records: Array<{ id: string; name: string; status: "present" | "late" | "absent" | "excused" | "none"; isCourtesy?: boolean }>;
   totalPresentes: number;
+  totalATiempo?: number;
+  totalTarde?: number;
   totalAusentes: number;
   totalJustificados: number;
   courtNotes?: string;
@@ -108,6 +110,8 @@ export interface CoachSessionReport {
   durationHours: number;
   location: string;
   totalPresentes: number;
+  totalATiempo?: number;
+  totalTarde?: number;
   totalAusentes: number;
   totalJustificados: number;
   trainingTopic?: string;
@@ -522,7 +526,7 @@ export default function Attendance() {
       const combinedRoster: StudentAttendance[] = [...assignedCourtesyStudents, ...groupAthletes];
 
       const attendanceDocId = `${selectedDate}_${selectedGroup.replace(/\s+/g, "_")}`;
-      let recordsMap: Record<string, "present" | "absent" | "excused" | "none"> | null = null;
+      let recordsMap: Record<string, "present" | "late" | "absent" | "excused" | "none"> | null = null;
 
       // 1. Intentar consultar asistencia guardada en Firestore
       try {
@@ -646,7 +650,7 @@ export default function Attendance() {
   }, [saveSuccess]);
 
   // Cambiar estado individual de un alumno (bloqueado si está Inactivo / En mora en cualquier grupo)
-  const setStatus = (id: string, status: "present" | "absent" | "excused") => {
+  const setStatus = (id: string, status: "present" | "late" | "absent" | "excused") => {
     setStudents((prev) =>
       prev.map((student) => {
         if (student.id === id) {
@@ -707,8 +711,8 @@ export default function Attendance() {
           .replace(/\s+/g, " ")
           .trim();
 
-      const byDoc = new Map<string, "present" | "absent" | "excused" | "none">();
-      const byName = new Map<string, "present" | "absent" | "excused" | "none">();
+      const byDoc = new Map<string, "present" | "late" | "absent" | "excused" | "none">();
+      const byName = new Map<string, "present" | "late" | "absent" | "excused" | "none">();
       parsed.rows.forEach((r) => {
         if (r.documento) byDoc.set(r.documento, r.status);
         if (r.name) byName.set(normName(r.name), r.status);
@@ -754,7 +758,9 @@ export default function Attendance() {
     try {
       setSaving(true);
       const eligibleStudents = students.filter((s) => !s.isBlocked);
-      const totalPresentes = eligibleStudents.filter((s) => s.status === "present").length;
+      const totalATiempo = eligibleStudents.filter((s) => s.status === "present").length;
+      const totalTarde = eligibleStudents.filter((s) => s.status === "late").length;
+      const totalPresentes = totalATiempo + totalTarde;
       const totalAusentes = eligibleStudents.filter((s) => s.status === "absent").length;
       const totalJustificados = eligibleStudents.filter((s) => s.status === "excused").length;
 
@@ -777,6 +783,8 @@ export default function Attendance() {
           ...(s.isCourtesy ? { isCourtesy: true } : {})
         })),
         totalPresentes,
+        totalATiempo,
+        totalTarde,
         totalAusentes,
         totalJustificados,
         trainingTopic: trainingTopic.trim() || "Entrenamiento técnico y acondicionamiento",
@@ -797,6 +805,8 @@ export default function Attendance() {
         durationHours: DEFAULT_CLASS_DURATION_HOURS,
         location: sessionLocation,
         totalPresentes,
+        totalATiempo,
+        totalTarde,
         totalAusentes,
         totalJustificados,
         trainingTopic: trainingTopic.trim() || "Entrenamiento técnico y acondicionamiento",
@@ -872,9 +882,10 @@ export default function Attendance() {
         } catch {}
 
         for (const cs of courtesyStudentsInList) {
-          if (cs.status !== "present" && cs.status !== "absent") continue;
-          const nextEstado = cs.status === "present" ? "Asistió" : "No asistió";
-          if (cs.status === "present") completedCourtesyThisSave++;
+          const attended = cs.status === "present" || cs.status === "late";
+          if (!attended && cs.status !== "absent") continue;
+          const nextEstado = attended ? "Asistió" : "No asistió";
+          if (attended) completedCourtesyThisSave++;
 
           const courtesyUpdate = {
             estado: nextEstado,
@@ -882,7 +893,7 @@ export default function Attendance() {
             claseTomadaHora: lockedStartTime,
             claseTomadaGrupo: selectedGroup,
             claseTomadaCoach: coachDisplay,
-            ...(cs.status === "present" ? { pendienteEnvioInscripcion: true } : {})
+            ...(attended ? { pendienteEnvioInscripcion: true } : {})
           };
 
           if (cs.courtesyId && !cs.courtesyId.startsWith("cortesia-")) {
@@ -998,6 +1009,7 @@ export default function Attendance() {
   };
 
   const presentCount = students.filter((s) => !s.isBlocked && s.status === "present").length;
+  const lateCount = students.filter((s) => !s.isBlocked && s.status === "late").length;
   const absentCount = students.filter((s) => !s.isBlocked && s.status === "absent").length;
   const excusedCount = students.filter((s) => !s.isBlocked && s.status === "excused").length;
   const blockedCount = students.filter((s) => s.isBlocked).length;
@@ -1622,15 +1634,24 @@ export default function Attendance() {
                 </div>
               )}
 
-              {/* Contadores rápidos + Botón Todos Presentes */}
+              {/* Contadores rápidos + Botón Todos a Tiempo */}
               <div className="agy-card p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="grid grid-cols-3 gap-2 flex-1 tabular-nums">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 tabular-nums">
                   <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-2.5 py-2 text-center">
                     <span className="block text-base sm:text-lg font-extrabold text-emerald-600 dark:text-emerald-400 leading-none">
                       {presentCount}
                     </span>
                     <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 mt-1 block">
-                      Presentes
+                      A tiempo
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl bg-orange-50 dark:bg-orange-500/10 border border-orange-200 dark:border-orange-500/20 px-2.5 py-2 text-center">
+                    <span className="block text-base sm:text-lg font-extrabold text-orange-600 dark:text-orange-400 leading-none">
+                      {lateCount}
+                    </span>
+                    <span className="text-[11px] font-medium text-orange-700 dark:text-orange-300 mt-1 block">
+                      Tarde
                     </span>
                   </div>
 
@@ -1643,11 +1664,11 @@ export default function Attendance() {
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 px-2.5 py-2 text-center">
-                    <span className="block text-base sm:text-lg font-extrabold text-amber-600 dark:text-amber-400 leading-none">
+                  <div className="rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/20 px-2.5 py-2 text-center">
+                    <span className="block text-base sm:text-lg font-extrabold text-sky-600 dark:text-sky-400 leading-none">
                       {excusedCount}
                     </span>
-                    <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-1 block">
+                    <span className="text-[11px] font-medium text-sky-700 dark:text-sky-300 mt-1 block">
                       Permiso
                     </span>
                   </div>
@@ -1660,7 +1681,7 @@ export default function Attendance() {
                   className="w-full sm:w-auto h-10 rounded-lg border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-500/5 hover:bg-indigo-100 dark:hover:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-semibold px-4 shrink-0"
                 >
                   <CheckCheck className="w-4 h-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
-                  <span>Todos Presentes</span>
+                  <span>Todos a Tiempo</span>
                 </Button>
               </div>
 
@@ -1829,13 +1850,16 @@ export default function Attendance() {
                               ) : (
                                 <>
                                   {student.status === "present" && (
-                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Presente en cancha</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Llegó a tiempo</span>
+                                  )}
+                                  {student.status === "late" && (
+                                    <span className="text-orange-600 dark:text-orange-400 font-semibold">⏰ Llegó tarde</span>
                                   )}
                                   {student.status === "absent" && (
                                     <span className="text-rose-600 dark:text-rose-400 font-semibold">✕ Ausente</span>
                                   )}
                                   {student.status === "excused" && (
-                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">⏱ Permiso / Justificado</span>
+                                    <span className="text-sky-600 dark:text-sky-400 font-semibold">📋 Permiso / Justificado</span>
                                   )}
                                   {student.status === "none" && (
                                     <span className="text-slate-400 dark:text-zinc-500">Pendiente por marcar</span>
@@ -1857,24 +1881,37 @@ export default function Attendance() {
                             </span>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+                          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
                             <button
                               type="button"
                               onClick={() => setStatus(student.id, "present")}
-                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                              className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                                 student.status === "present"
                                   ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                                   : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
                               }`}
                             >
                               <Check className="h-3.5 w-3.5 shrink-0" />
-                              <span>Presente</span>
+                              <span>A tiempo</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setStatus(student.id, "late")}
+                              className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                                student.status === "late"
+                                  ? "bg-orange-500 text-white border-orange-500 shadow-sm"
+                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-orange-500/50 hover:text-orange-600 dark:hover:text-orange-400"
+                              }`}
+                            >
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <span>Tarde</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => setStatus(student.id, "absent")}
-                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                              className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                                 student.status === "absent"
                                   ? "bg-rose-600 text-white border-rose-600 shadow-sm"
                                   : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400"
@@ -1887,13 +1924,13 @@ export default function Attendance() {
                             <button
                               type="button"
                               onClick={() => setStatus(student.id, "excused")}
-                              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                              className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                                 student.status === "excused"
-                                  ? "bg-amber-500 text-white border-amber-500 shadow-sm"
-                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400"
+                                  ? "bg-sky-600 text-white border-sky-600 shadow-sm"
+                                  : "bg-slate-100/80 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:border-sky-500/50 hover:text-sky-600 dark:hover:text-sky-400"
                               }`}
                             >
-                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <FileText className="h-3.5 w-3.5 shrink-0" />
                               <span>Permiso</span>
                             </button>
                           </div>
@@ -2347,9 +2384,14 @@ export default function Attendance() {
                           <span className="text-xs text-slate-500">({formatDisplayDate(session.date)})</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5 text-xs mt-1">
-                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ {session.totalPresentes || 0}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                            ✓ {session.totalATiempo !== undefined ? session.totalATiempo : Math.max(0, (session.totalPresentes || 0) - (session.totalTarde || 0))} a tiempo
+                          </span>
+                          <span className="text-orange-600 dark:text-orange-400 font-semibold">
+                            ⏰ {session.totalTarde || 0} tarde
+                          </span>
                           <span className="text-rose-600 dark:text-rose-400 font-semibold">✕ {session.totalAusentes || 0}</span>
-                          <span className="text-amber-600 dark:text-amber-400 font-semibold">⏱ {session.totalJustificados || 0}</span>
+                          <span className="text-sky-600 dark:text-sky-400 font-semibold">📋 {session.totalJustificados || 0}</span>
                           <span className="text-slate-400">({porcentaje}% asist.)</span>
                         </div>
                       </div>
@@ -2462,10 +2504,18 @@ export default function Attendance() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center text-xs agy-surface-subtle p-3">
+            <div className="grid grid-cols-4 gap-2 text-center text-xs agy-surface-subtle p-3">
               <div>
-                <span className="text-slate-500 block text-[10px]">PRESENTES</span>
-                <strong className="text-emerald-600 dark:text-emerald-400 text-base">{selectedReportModal.totalPresentes}</strong>
+                <span className="text-slate-500 block text-[10px]">A TIEMPO</span>
+                <strong className="text-emerald-600 dark:text-emerald-400 text-base">
+                  {selectedReportModal.totalATiempo !== undefined
+                    ? selectedReportModal.totalATiempo
+                    : Math.max(0, (selectedReportModal.totalPresentes || 0) - (selectedReportModal.totalTarde || 0))}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px]">TARDE</span>
+                <strong className="text-orange-600 dark:text-orange-400 text-base">{selectedReportModal.totalTarde || 0}</strong>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">AUSENTES</span>
@@ -2473,7 +2523,7 @@ export default function Attendance() {
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">PERMISO</span>
-                <strong className="text-amber-600 dark:text-amber-400 text-base">{selectedReportModal.totalJustificados}</strong>
+                <strong className="text-sky-600 dark:text-sky-400 text-base">{selectedReportModal.totalJustificados}</strong>
               </div>
             </div>
 
@@ -2599,10 +2649,18 @@ export default function Attendance() {
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 agy-surface-subtle p-3 shrink-0 text-xs text-center">
+            <div className="grid grid-cols-4 gap-2 agy-surface-subtle p-3 shrink-0 text-xs text-center">
               <div>
-                <span className="text-slate-500 block">Presentes</span>
-                <strong className="text-emerald-600 dark:text-emerald-400 text-sm">{selectedSessionDetail.totalPresentes || 0}</strong>
+                <span className="text-slate-500 block">A tiempo</span>
+                <strong className="text-emerald-600 dark:text-emerald-400 text-sm">
+                  {selectedSessionDetail.totalATiempo !== undefined
+                    ? selectedSessionDetail.totalATiempo
+                    : Math.max(0, (selectedSessionDetail.totalPresentes || 0) - (selectedSessionDetail.totalTarde || 0))}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Tarde</span>
+                <strong className="text-orange-600 dark:text-orange-400 text-sm">{selectedSessionDetail.totalTarde || 0}</strong>
               </div>
               <div>
                 <span className="text-slate-500 block">Ausentes</span>
@@ -2610,7 +2668,7 @@ export default function Attendance() {
               </div>
               <div>
                 <span className="text-slate-500 block">Permiso</span>
-                <strong className="text-amber-600 dark:text-amber-400 text-sm">{selectedSessionDetail.totalJustificados || 0}</strong>
+                <strong className="text-sky-600 dark:text-sky-400 text-sm">{selectedSessionDetail.totalJustificados || 0}</strong>
               </div>
             </div>
 
@@ -2621,7 +2679,12 @@ export default function Attendance() {
                   <span>
                     {record.status === "present" && (
                       <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
-                        ✓ Presente
+                        ✓ A tiempo
+                      </span>
+                    )}
+                    {record.status === "late" && (
+                      <span className="px-2 py-0.5 rounded-md bg-orange-500/15 text-orange-700 dark:text-orange-300 font-semibold">
+                        ⏰ Tarde
                       </span>
                     )}
                     {record.status === "absent" && (
@@ -2630,8 +2693,8 @@ export default function Attendance() {
                       </span>
                     )}
                     {record.status === "excused" && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">
-                        ⏱ Permiso
+                      <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold">
+                        📋 Permiso
                       </span>
                     )}
                     {(!record.status || record.status === "none") && (

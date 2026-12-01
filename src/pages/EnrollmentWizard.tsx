@@ -206,6 +206,7 @@ export interface EnrollmentFormState {
 
   // 4. Perfil Deportivo
   tallaIndumentaria: string;
+  tallaSudadera: string;
   tiempoEntrenando: string;
   haPertenecidoAOtroClub: "Sí" | "No" | "";
 
@@ -253,7 +254,33 @@ const LOCALIDADES_BOGOTA = [
   "Cundinamarca (Chía, Cota, Cajicá, Soacha, otro)"
 ];
 
-const TALLAS_INDUMENTARIA = ["XS", "S", "M", "L", "XL"];
+const TALLAS_UNIFORME = [
+  { value: "8", label: "Talla 8 (Infantil)" },
+  { value: "10", label: "Talla 10 (Infantil)" },
+  { value: "12", label: "Talla 12 (Infantil)" },
+  { value: "14", label: "Talla 14 (Juvenil)" },
+  { value: "16", label: "Talla 16 (Juvenil)" },
+  { value: "XS", label: "XS (Adulto)" },
+  { value: "S", label: "S (Adulto)" },
+  { value: "M", label: "M (Adulto)" },
+  { value: "L", label: "L (Adulto)" },
+  { value: "XL", label: "XL (Adulto)" },
+  { value: "XXL", label: "XXL (Adulto)" }
+];
+
+const TALLAS_SUDADERA = [
+  { value: "8", label: "Talla 8 (Infantil)" },
+  { value: "10", label: "Talla 10 (Infantil)" },
+  { value: "12", label: "Talla 12 (Infantil)" },
+  { value: "14", label: "Talla 14 (Juvenil)" },
+  { value: "16", label: "Talla 16 (Juvenil)" },
+  { value: "XS", label: "XS (Adulto)" },
+  { value: "S", label: "S (Adulto)" },
+  { value: "M", label: "M (Adulto)" },
+  { value: "L", label: "L (Adulto)" },
+  { value: "XL", label: "XL (Adulto)" },
+  { value: "XXL", label: "XXL (Adulto)" }
+];
 
 const TIEMPO_ENTRENANDO_OPTIONS = [
   "0 a 6 meses (Iniciación)",
@@ -323,6 +350,7 @@ export default function EnrollmentWizard() {
     archivoCertificadoEps: null,
     alergias: "",
     tallaIndumentaria: "",
+    tallaSudadera: "",
     tiempoEntrenando: "",
     haPertenecidoAOtroClub: "",
     archivoDocumentoFrente: null,
@@ -412,7 +440,8 @@ export default function EnrollmentWizard() {
     }
 
     if (step === 4) {
-      if (!form.tallaIndumentaria) return "Selecciona la talla para la indumentaria deportiva.";
+      if (!form.tallaIndumentaria) return "Selecciona la talla del uniforme (camiseta y pantaloneta).";
+      if (!form.tallaSudadera) return "Selecciona la talla de la sudadera / buzo.";
       if (!form.tiempoEntrenando) return "Selecciona el tiempo entrenando voleibol.";
       if (!form.haPertenecidoAOtroClub) {
         return "Indica si el estudiante ha pertenecido a otro club anteriormente (Sí / No).";
@@ -645,6 +674,8 @@ export default function EnrollmentWizard() {
         alergias: form.alergias.trim(),
         // 4. Perfil Deportivo
         talla: form.tallaIndumentaria,
+        tallaUniforme: form.tallaIndumentaria,
+        tallaSudadera: form.tallaSudadera,
         experiencia: form.tiempoEntrenando,
         pertenecio_otro_club: form.haPertenecidoAOtroClub,
         // 5. Metadatos y Vistas Previas de Archivos Cargados
@@ -793,6 +824,7 @@ export default function EnrollmentWizard() {
       `📏 *Biometría:* ${form.edad} años | ${form.alturaCm} cm | ${form.pesoKg} kg${computedBmi ? ` | IMC ${computedBmi}` : ""}`,
       `👨‍👩‍👧 *Acudiente(s):* ${form.nombresPadresAcudientes}`,
       `🏥 *EPS:* ${form.epsEstudiante} | *Alergias:* ${form.alergias}`,
+      `👕 *Tallas:* Uniforme ${form.tallaIndumentaria} | Sudadera/Buzo ${form.tallaSudadera}`,
       `📋 *Plan elegido:* ${form.planAPagar} (${formatCurrency(totalAmount)})`
     ].join("\n");
     const whatsappNotifyHref = `https://wa.me/${toWhatsAppE164(enrollmentAlertPhone)}?text=${encodeURIComponent(
@@ -1400,7 +1432,8 @@ export default function EnrollmentWizard() {
               <div className="space-y-6 animate-in fade-in duration-200">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <QuestionBlock
-                    label="Talla para Indumentaria Oficial"
+                    label="Talla de Uniforme (Camiseta y Pantaloneta)"
+                    helper="Tallas infantiles/juveniles (8 a 16) y adulto (XS a XXL)."
                     error={showErrors && !form.tallaIndumentaria}
                   >
                     <select
@@ -1411,38 +1444,61 @@ export default function EnrollmentWizard() {
                       }`}
                     >
                       <option value="" disabled>
-                        Selecciona la talla...
+                        Selecciona la talla de uniforme...
                       </option>
-                      {TALLAS_INDUMENTARIA.map((talla) => (
-                        <option key={talla} value={talla}>
-                          {talla}
+                      {TALLAS_UNIFORME.map((talla) => (
+                        <option key={talla.value} value={talla.value}>
+                          {talla.label}
                         </option>
                       ))}
                     </select>
                   </QuestionBlock>
 
                   <QuestionBlock
-                    label="Tiempo Entrenando Voleibol"
-                    error={showErrors && !form.tiempoEntrenando}
+                    label="Talla de Sudadera / Buzo"
+                    helper="Selecciona la talla para sudadera, buzo o chaqueta oficial."
+                    error={showErrors && !form.tallaSudadera}
                   >
                     <select
-                      value={form.tiempoEntrenando}
-                      onChange={(e) => setForm({ ...form, tiempoEntrenando: e.target.value })}
+                      value={form.tallaSudadera}
+                      onChange={(e) => setForm({ ...form, tallaSudadera: e.target.value })}
                       className={`${FIELD_INPUT_BASE} ${
-                        showErrors && !form.tiempoEntrenando ? FIELD_INPUT_ERROR : ""
+                        showErrors && !form.tallaSudadera ? FIELD_INPUT_ERROR : ""
                       }`}
                     >
                       <option value="" disabled>
-                        Selecciona tu nivel de experiencia...
+                        Selecciona la talla de sudadera / buzo...
                       </option>
-                      {TIEMPO_ENTRENANDO_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
+                      {TALLAS_SUDADERA.map((talla) => (
+                        <option key={talla.value} value={talla.value}>
+                          {talla.label}
                         </option>
                       ))}
                     </select>
                   </QuestionBlock>
                 </div>
+
+                <QuestionBlock
+                  label="Tiempo Entrenando Voleibol"
+                  error={showErrors && !form.tiempoEntrenando}
+                >
+                  <select
+                    value={form.tiempoEntrenando}
+                    onChange={(e) => setForm({ ...form, tiempoEntrenando: e.target.value })}
+                    className={`${FIELD_INPUT_BASE} ${
+                      showErrors && !form.tiempoEntrenando ? FIELD_INPUT_ERROR : ""
+                    }`}
+                  >
+                    <option value="" disabled>
+                      Selecciona tu nivel de experiencia...
+                    </option>
+                    {TIEMPO_ENTRENANDO_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </QuestionBlock>
 
                 <QuestionBlock
                   label="¿Ha pertenecido a otro club de voleibol anteriormente?"
@@ -1716,6 +1772,7 @@ export default function EnrollmentWizard() {
                       </div>
                       <div className="space-y-1 text-xs text-slate-700">
                         <div><strong>Talla uniforme:</strong> {form.tallaIndumentaria}</div>
+                        <div><strong>Talla sudadera / buzo:</strong> {form.tallaSudadera}</div>
                         <div><strong>Experiencia:</strong> {form.tiempoEntrenando}</div>
                         <div><strong>Otro club anterior:</strong> {form.haPertenecidoAOtroClub}</div>
                       </div>

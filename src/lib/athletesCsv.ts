@@ -127,6 +127,11 @@ export const ATHLETE_CSV_COLUMNS: AthleteCsvColumnDef[] = [
     aliases: ["talla", "talla_uniforme", "talla_de_uniforme", "talla_camiseta", "uniforme", "size"]
   },
   {
+    key: "tallaSudadera",
+    header: "talla_sudadera",
+    aliases: ["talla_sudadera", "talla_buzo", "talla_buso", "sudadera", "buzo", "buso", "talla_chaqueta", "hoodie_size"]
+  },
+  {
     key: "localidad",
     header: "localidad",
     aliases: ["localidad", "localidad_de_residencia", "zona", "comuna", "municipio", "ciudad"]
@@ -181,6 +186,7 @@ export interface ParsedCsvAthlete {
   eps?: string;
   alergias?: string | null;
   talla?: string | null;
+  tallaSudadera?: string | null;
   localidad?: string | null;
   barrio?: string | null;
   direccion?: string | null;
@@ -555,6 +561,7 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
       eps: rowObj.eps || "",
       alergias: rowObj.alergias || null,
       talla: rowObj.talla || null,
+      tallaSudadera: rowObj.tallaSudadera || null,
       localidad: rowObj.localidad || null,
       barrio: rowObj.barrio || null,
       direccion: rowObj.direccion || null,
@@ -631,6 +638,7 @@ export function buildAthletesCsvContent(athletes: Array<Record<string, any>>): s
       eps: a.eps || "",
       alergias: a.alergias || "",
       talla: a.talla || "",
+      tallaSudadera: a.tallaSudadera || a.talla_sudadera || "",
       localidad: a.localidad || "",
       barrio: a.barrio || "",
       direccion: a.direccion || "",

@@ -1667,17 +1667,24 @@ export function mergeGroupsData(
   athletes: UnifiedAthlete[] = []
 ): UnifiedGroup[] {
   let localGroups: any[] = [];
+  let deletedGroupKeys: string[] = [];
   try {
     localGroups = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
   } catch {}
+  try {
+    deletedGroupKeys = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+  } catch {}
+  const deletedSet = new Set(deletedGroupKeys.map((k) => String(k || "").trim().toLowerCase()));
 
   const map = new Map<string, Omit<UnifiedGroup, "athletes" | "studentsList">>();
 
-  // 1. Base semilla
+  // 1. Base semilla (respetando renombrados o eliminados)
   initialGroups.forEach((ig, idx) => {
     const key = ig.name.trim().toLowerCase();
+    const id = `init-grp-${idx}`;
+    if (deletedSet.has(key) || deletedSet.has(id)) return;
     map.set(key, {
-      id: `init-grp-${idx}`,
+      id,
       name: ig.name,
       category: ig.category,
       coach: ig.coach,
@@ -1686,24 +1693,11 @@ export function mergeGroupsData(
     });
   });
 
-  // 2. LocalStorage
-  localGroups.forEach((lg, idx) => {
-    if (!lg?.name) return;
-    const key = lg.name.trim().toLowerCase();
-    map.set(key, {
-      id: lg.id || `local-grp-${idx}`,
-      name: lg.name,
-      category: lg.category || "Juvenil",
-      coach: lg.coach || "Por asignar",
-      location: lg.location || "Sede Norte",
-      schedule: lg.schedule || "Horario por definir"
-    });
-  });
-
-  // 3. Firestore
+  // 2. Firestore (respetando renombrados o eliminados)
   firestoreGroups.forEach((fg) => {
     if (!fg?.name) return;
     const key = fg.name.trim().toLowerCase();
+    if (deletedSet.has(key) || (fg.id && deletedSet.has(String(fg.id).toLowerCase()))) return;
     map.set(key, {
       id: fg.id,
       name: fg.name,
@@ -1714,12 +1708,28 @@ export function mergeGroupsData(
     });
   });
 
-  // 4. Asegurar que cualquier grupo asignado a un entrenador en `coaches` exista también en el mapa
+  // 3. LocalStorage (`soul_local_groups`) tiene prioridad sobre ediciones recientes
+  localGroups.forEach((lg, idx) => {
+    if (!lg?.name) return;
+    const key = lg.name.trim().toLowerCase();
+    if (deletedSet.has(key) || (lg.id && deletedSet.has(String(lg.id).toLowerCase()))) return;
+    map.set(key, {
+      id: lg.id || `local-grp-${idx}`,
+      name: lg.name,
+      category: lg.category || "Juvenil",
+      coach: lg.coach || "Por asignar",
+      location: lg.location || "Sede Norte",
+      schedule: lg.schedule || "Horario por definir"
+    });
+  });
+
+  // 4. Asegurar que cualquier grupo asignado a un entrenador en `coaches` exista también en el mapa (si no fue renombrado/eliminado)
   coaches.forEach((c) => {
     (c.groups || []).forEach((gName) => {
       const cleanG = (gName || "").trim();
       if (!cleanG) return;
       const key = cleanG.toLowerCase();
+      if (deletedSet.has(key)) return;
       if (!map.has(key)) {
         map.set(key, {
           id: `coach-grp-${key.replace(/[^a-z0-9]/g, "_")}`,
@@ -1730,6 +1740,8 @@ export function mergeGroupsData(
             ? "Infantil"
             : cleanG.toLowerCase().includes("iniciación") || cleanG.toLowerCase().includes("iniciacion")
             ? "Iniciación"
+            : cleanG.toLowerCase().includes("fundament")
+            ? "Fundamentación"
             : "Formativo / Competitivo",
           coach: c.name,
           location: "Sede Norte",
@@ -1752,6 +1764,226 @@ export function mergeGroupsData(
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Crea o edita un grupo en Firestore + `soul_local_groups`.
+ * Si cambia el nombre del grupo, propaga automáticamente el nuevo nombre a todos sus deportistas y entrenadores
+ * y oculta el nombre anterior para que no quede duplicado.
+ */
+export async function saveGroupToDatabase(
+  payload: {
+    name: string;
+    category: string;
+    coach: string;
+    location: string;
+    schedule: string;
+    athletes?: number;
+  },
+  editingGroup?: { id?: string; name: string } | null,
+  affectedAthletes: UnifiedAthlete[] = []
+): Promise<{ id: string; renamedFrom?: string; movedAthletesCount: number }> {
+  const { addDoc, setDoc, serverTimestamp } = await import("firebase/firestore");
+
+  const cleanName = payload.name.trim();
+  const oldName = editingGroup?.name ? editingGroup.name.trim() : "";
+  const wasRenamed = Boolean(oldName && oldName.toLowerCase() !== cleanName.toLowerCase());
+
+  let targetId = editingGroup?.id || "";
+  const isSyntheticId =
+    !targetId ||
+    targetId.startsWith("init-grp-") ||
+    targetId.startsWith("local-grp-") ||
+    targetId.startsWith("coach-grp-");
+
+  const groupData = {
+    name: cleanName,
+    category: payload.category || "Juvenil",
+    coach: payload.coach.trim() || "Por asignar",
+    location: payload.location.trim() || "Sede Norte",
+    schedule: payload.schedule.trim() || "Horario por definir",
+    athletes: Number(payload.athletes) || 0
+  };
+
+  // 1. Persistir inmediatamente en localStorage (`soul_local_groups`, `soul_deleted_groups` y atletas renombrados) -> 0 ms
+  try {
+    if (!targetId) targetId = `local-grp-${Date.now()}`;
+    const stored: any[] = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
+    const filtered = Array.isArray(stored)
+      ? stored.filter((g) => {
+          const gName = String(g?.name || "").trim().toLowerCase();
+          if (g?.id && (g.id === targetId || (editingGroup?.id && g.id === editingGroup.id))) return false;
+          if (gName === cleanName.toLowerCase()) return false;
+          if (wasRenamed && gName === oldName.toLowerCase()) return false;
+          return true;
+        })
+      : [];
+    filtered.push({ id: targetId, ...groupData });
+    localStorage.setItem("soul_local_groups", JSON.stringify(filtered));
+
+    const deleted: string[] = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+    const nextDeleted = new Set(
+      (Array.isArray(deleted) ? deleted : []).map((k) => String(k || "").trim().toLowerCase())
+    );
+    nextDeleted.delete(cleanName.toLowerCase());
+    nextDeleted.delete(targetId.toLowerCase());
+    if (wasRenamed) {
+      nextDeleted.add(oldName.toLowerCase());
+      if (editingGroup?.id && editingGroup.id !== targetId) {
+        nextDeleted.add(editingGroup.id.toLowerCase());
+      }
+    }
+    localStorage.setItem("soul_deleted_groups", JSON.stringify(Array.from(nextDeleted)));
+  } catch {}
+
+  // Si se renombró el grupo, actualizar en bloque todos sus deportistas en localStorage (1 sola escritura) y entrenadores
+  const toUpdateAthletes = wasRenamed
+    ? affectedAthletes.filter(
+        (a) => (a.group || "").trim().toLowerCase() === oldName.toLowerCase()
+      )
+    : [];
+  const movedAthletesCount = toUpdateAthletes.length;
+
+  if (wasRenamed && toUpdateAthletes.length > 0) {
+    try {
+      const storedAth: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
+      const mapById = new Map<string, any>();
+      (Array.isArray(storedAth) ? storedAth : []).forEach((item) => {
+        if (item?.id) mapById.set(String(item.id), item);
+      });
+      toUpdateAthletes.forEach((ath) => {
+        const cleanCopy: Record<string, any> = { ...ath, group: cleanName };
+        delete cleanCopy.createdAt;
+        delete cleanCopy.updatedAt;
+        mapById.set(String(ath.id), {
+          ...cleanCopy,
+          originalId: ath.id,
+          originalDocumento: ath.documento || "",
+          originalName: ath.name || ""
+        });
+      });
+      localStorage.setItem("soul_local_athletes", JSON.stringify(Array.from(mapById.values())));
+    } catch {}
+
+    try {
+      const localCoaches: any[] = JSON.parse(localStorage.getItem("soul_local_coaches") || "[]");
+      if (Array.isArray(localCoaches) && localCoaches.length > 0) {
+        const updatedCoaches = localCoaches.map((c) => ({
+          ...c,
+          groups: Array.isArray(c.groups)
+            ? c.groups.map((g: string) =>
+                String(g || "").trim().toLowerCase() === oldName.toLowerCase() ? cleanName : g
+              )
+            : c.groups
+        }));
+        localStorage.setItem("soul_local_coaches", JSON.stringify(updatedCoaches));
+      }
+    } catch {}
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("soul-groups-updated"));
+    window.dispatchEvent(new Event("soul-athletes-updated"));
+  }
+
+  // 2. Sincronizar con Firestore en segundo plano (en lotes paralelos con timeout corto, sin congelar la interfaz)
+  void (async () => {
+    try {
+      if (targetId && !isSyntheticId) {
+        await withFirestoreTimeout(
+          setDoc(
+            doc(db, "groups", targetId),
+            { ...groupData, updatedAt: serverTimestamp() },
+            { merge: true }
+          ),
+          3500
+        );
+      } else {
+        const ref = await withFirestoreTimeout(
+          addDoc(collection(db, "groups"), {
+            ...groupData,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }),
+          3500
+        );
+        targetId = ref.id;
+      }
+
+      if (wasRenamed && toUpdateAthletes.length > 0) {
+        const CHUNK = 20;
+        for (let i = 0; i < toUpdateAthletes.length; i += CHUNK) {
+          const batch = toUpdateAthletes.slice(i, i + CHUNK);
+          const results = await Promise.allSettled(
+            batch.map((ath) => {
+              const docId =
+                ath.id && !String(ath.id).startsWith("demo-")
+                  ? String(ath.id)
+                  : ath.documento
+                  ? `ath_${String(ath.documento).trim()}`
+                  : String(ath.id);
+              return withFirestoreTimeout(
+                setDoc(
+                  doc(db, "athletes", docId),
+                  { group: cleanName, updatedAt: serverTimestamp() },
+                  { merge: true }
+                ),
+                3500
+              );
+            })
+          );
+          if (i === 0 && results.every((r) => r.status === "rejected")) break;
+        }
+      }
+    } catch {
+      // Sin conexión o reglas restringidas: cambios ya guardados localmente
+    }
+  })();
+
+  return {
+    id: targetId,
+    renamedFrom: wasRenamed ? oldName : undefined,
+    movedAthletesCount
+  };
+}
+
+/**
+ * Elimina un grupo de Firestore + `soul_local_groups` y registra su baja en `soul_deleted_groups`.
+ */
+export async function deleteGroupFromDatabase(target: { id: string; name: string }): Promise<void> {
+  const { deleteDoc } = await import("firebase/firestore");
+  try {
+    if (
+      target.id &&
+      !target.id.startsWith("init-grp-") &&
+      !target.id.startsWith("local-grp-") &&
+      !target.id.startsWith("coach-grp-")
+    ) {
+      await deleteDoc(doc(db, "groups", target.id));
+    }
+  } catch {}
+
+  try {
+    const stored: any[] = JSON.parse(localStorage.getItem("soul_local_groups") || "[]");
+    const filtered = (Array.isArray(stored) ? stored : []).filter(
+      (g) =>
+        g?.id !== target.id &&
+        String(g?.name || "").trim().toLowerCase() !== target.name.trim().toLowerCase()
+    );
+    localStorage.setItem("soul_local_groups", JSON.stringify(filtered));
+
+    const deleted: string[] = JSON.parse(localStorage.getItem("soul_deleted_groups") || "[]");
+    const nextDeleted = new Set(
+      (Array.isArray(deleted) ? deleted : []).map((k) => String(k || "").trim().toLowerCase())
+    );
+    nextDeleted.add(target.name.trim().toLowerCase());
+    if (target.id) nextDeleted.add(target.id.trim().toLowerCase());
+    localStorage.setItem("soul_deleted_groups", JSON.stringify(Array.from(nextDeleted)));
+  } catch {}
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("soul-groups-updated"));
+  }
 }
 
 /**

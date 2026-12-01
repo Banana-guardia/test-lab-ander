@@ -1,4 +1,4 @@
-export type AttendanceCsvStatus = "present" | "absent" | "excused" | "none";
+export type AttendanceCsvStatus = "present" | "late" | "absent" | "excused" | "none";
 
 export interface AttendanceCsvStudentInput {
   id: string;
@@ -126,7 +126,8 @@ function downloadBlobCsv(content: string, filename: string): void {
 
 function statusToSpanishLabel(status: AttendanceCsvStatus, isBlocked?: boolean): string {
   if (isBlocked) return "Bloqueado (Inactivo)";
-  if (status === "present") return "Presente";
+  if (status === "present") return "A tiempo";
+  if (status === "late") return "Tarde";
   if (status === "absent") return "Ausente";
   if (status === "excused") return "Excusa";
   return "";
@@ -136,6 +137,17 @@ function parseAttendanceStatusValue(raw: string): AttendanceCsvStatus {
   const n = normKey(raw);
   if (!n || n.includes("bloquead") || n.includes("inactiv")) return "none";
   if (
+    n === "tarde" ||
+    n === "t" ||
+    n === "tardanza" ||
+    n === "retraso" ||
+    n === "llegada_tarde" ||
+    n === "llego_tarde" ||
+    n === "late"
+  ) {
+    return "late";
+  }
+  if (
     n === "presente" ||
     n === "p" ||
     n === "si" ||
@@ -143,6 +155,9 @@ function parseAttendanceStatusValue(raw: string): AttendanceCsvStatus {
     n === "1" ||
     n === "x" ||
     n === "a_tiempo" ||
+    n === "llego_a_tiempo" ||
+    n === "llegada_a_tiempo" ||
+    n === "puntual" ||
     n === "ok"
   ) {
     return "present";
@@ -185,10 +200,10 @@ export function downloadAttendanceCsvTemplate(
     s.name,
     groupName,
     dateStr,
-    s.isBlocked ? "Bloqueado (Inactivo)" : "Presente",
+    s.isBlocked ? "Bloqueado (Inactivo)" : "A tiempo",
     s.isBlocked
       ? "Bloqueado por estado inactivo — no habilitar en lista"
-      : "Valores válidos en columna asistencia: Presente, Ausente o Excusa"
+      : "Valores válidos en columna asistencia: A tiempo, Tarde, Ausente o Excusa"
   ]);
 
   const lines = [headers.join(","), ...rows.map((r) => r.map(escCsv).join(","))];
@@ -228,6 +243,8 @@ export function exportAttendanceHistoryCsv(
     coachName?: string;
     location?: string;
     totalPresentes?: number;
+    totalATiempo?: number;
+    totalTarde?: number;
     totalAusentes?: number;
     totalJustificados?: number;
     trainingTopic?: string;
@@ -238,21 +255,30 @@ export function exportAttendanceHistoryCsv(
     "grupo",
     "profesor",
     "sede",
-    "presentes",
+    "a_tiempo",
+    "tarde",
+    "total_asistieron",
     "ausentes",
     "excusas",
     "tema_entrenamiento"
   ];
-  const rows = sessions.map((s) => [
-    s.date || "",
-    s.group || "",
-    s.coachName || "",
-    s.location || "",
-    s.totalPresentes ?? 0,
-    s.totalAusentes ?? 0,
-    s.totalJustificados ?? 0,
-    s.trainingTopic || ""
-  ]);
+  const rows = sessions.map((s) => {
+    const tarde = s.totalTarde ?? 0;
+    const totalAsist = s.totalPresentes ?? 0;
+    const aTiempo = s.totalATiempo !== undefined ? s.totalATiempo : Math.max(0, totalAsist - tarde);
+    return [
+      s.date || "",
+      s.group || "",
+      s.coachName || "",
+      s.location || "",
+      aTiempo,
+      tarde,
+      totalAsist,
+      s.totalAusentes ?? 0,
+      s.totalJustificados ?? 0,
+      s.trainingTopic || ""
+    ];
+  });
   const lines = [headers.join(","), ...rows.map((r) => r.map(escCsv).join(","))];
   const today = new Date().toISOString().slice(0, 10);
   downloadBlobCsv(lines.join("\r\n"), `historial_asistencias_soul_${today}.csv`);
@@ -301,7 +327,7 @@ export function parseAttendanceCsv(rawText: string): AttendanceCsvParseResult {
     if (!documento && !name) continue;
     const status = parseAttendanceStatusValue(rawStatus);
     if (status === "none" && rawStatus && !normKey(rawStatus).includes("bloquead")) {
-      warnings.push(`Fila ${i + 1} (${name || documento}): valor "${rawStatus}" no reconocido (usa Presente, Ausente o Excusa).`);
+      warnings.push(`Fila ${i + 1} (${name || documento}): valor "${rawStatus}" no reconocido (usa A tiempo, Tarde, Ausente o Excusa).`);
       continue;
     }
     rows.push({ documento, name, status });

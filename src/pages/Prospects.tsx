@@ -86,6 +86,8 @@ export interface Solicitud {
   eps?: string;
   alergias?: string;
   talla?: string;
+  tallaUniforme?: string;
+  tallaSudadera?: string;
   experiencia?: string;
   pertenecio_otro_club?: string;
   archivos?: SolicitudArchivos;
@@ -378,7 +380,8 @@ export default function Prospects() {
           parentPhone: (solicitud.telefono || "").trim(),
           eps: solicitud.eps || null,
           alergias: solicitud.alergias || "Ninguna",
-          talla: solicitud.talla || null,
+          talla: solicitud.tallaUniforme || solicitud.talla || null,
+      tallaSudadera: solicitud.tallaSudadera || null,
           experiencia: solicitud.experiencia || null,
           pertenecioOtroClub: solicitud.pertenecio_otro_club || "No",
           archivos: solicitud.archivos || null,
@@ -1297,8 +1300,12 @@ export default function Prospects() {
                   4. Perfil Deportivo y Plan Elegido
                 </p>
                 <p>
-                  <span className="text-slate-500 dark:text-zinc-400">Talla de indumentaria:</span>{" "}
-                  <strong>{selectedSolicitudForReview.talla || "No especificada"}</strong>
+                  <span className="text-slate-500 dark:text-zinc-400">Talla de uniforme:</span>{" "}
+                  <strong>{selectedSolicitudForReview.tallaUniforme || selectedSolicitudForReview.talla || "No especificada"}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500 dark:text-zinc-400">Talla de sudadera / buzo:</span>{" "}
+                  <strong>{selectedSolicitudForReview.tallaSudadera || "No especificada"}</strong>
                 </p>
                 <p>
                   <span className="text-slate-500 dark:text-zinc-400">Tiempo entrenando:</span>{" "}

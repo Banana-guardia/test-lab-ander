@@ -105,6 +105,7 @@ export interface Athlete {
   eps?: string;
   alergias?: string | null;
   talla?: string | null;
+  tallaSudadera?: string | null;
   experiencia?: string | null;
   pertenecioOtroClub?: string | null;
   archivos?: AthleteArchivos | null;
@@ -220,6 +221,7 @@ export default function Athletes() {
     eps: "",
     alergias: "",
     talla: "",
+    tallaSudadera: "",
     localidad: "",
     direccion: ""
   });
@@ -340,6 +342,7 @@ export default function Athletes() {
       eps: "",
       alergias: "",
       talla: "",
+    tallaSudadera: "",
       localidad: "",
       direccion: ""
     });
@@ -378,6 +381,7 @@ export default function Athletes() {
       eps: athlete.eps || "",
       alergias: athlete.alergias || "",
       talla: athlete.talla || "",
+      tallaSudadera: athlete.tallaSudadera || "",
       localidad: athlete.localidad || "",
       direccion: athlete.direccion || ""
     });
@@ -442,6 +446,7 @@ export default function Athletes() {
       eps: formData.eps.trim(),
       alergias: formData.alergias.trim() || null,
       talla: formData.talla.trim() || null,
+      tallaSudadera: formData.tallaSudadera.trim() || null,
       localidad: formData.localidad.trim() || null,
       direccion: formData.direccion.trim() || null
     };
@@ -1394,11 +1399,20 @@ export default function Athletes() {
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Talla Indumentaria</label>
+                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Talla Uniforme</label>
                     <Input 
-                      placeholder="Ej: M (Adulto)" 
+                      placeholder="Ej: 12, 14, S, M, L..." 
                       value={formData.talla}
                       onChange={(e) => setFormData({ ...formData, talla: e.target.value })}
+                      className="text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Talla Sudadera / Buzo</label>
+                    <Input 
+                      placeholder="Ej: 14, S, M, L, XL..." 
+                      value={formData.tallaSudadera}
+                      onChange={(e) => setFormData({ ...formData, tallaSudadera: e.target.value })}
                       className="text-xs"
                     />
                   </div>
@@ -1552,8 +1566,12 @@ export default function Athletes() {
                   4. Perfil Deportivo & Plan
                 </p>
                 <p>
-                  <span className="text-slate-500 dark:text-zinc-400">Talla Indumentaria:</span>{" "}
+                  <span className="text-slate-500 dark:text-zinc-400">Talla Uniforme:</span>{" "}
                   <strong>{selectedAthleteFicha.talla || "No especificada"}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500 dark:text-zinc-400">Talla Sudadera / Buzo:</span>{" "}
+                  <strong>{selectedAthleteFicha.tallaSudadera || "No especificada"}</strong>
                 </p>
                 <p>
                   <span className="text-slate-500 dark:text-zinc-400">Experiencia:</span>{" "}
