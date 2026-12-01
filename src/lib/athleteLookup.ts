@@ -283,3 +283,47 @@ export async function searchPublicAthletes(
   const match = await lookupPublicAthleteByDocument(rawDocument, signal);
   return match ? [match] : [];
 }
+
+export interface PendingPaymentValidationInfo {
+  reference: string;
+  date: string;
+  amount: number;
+  concept: string;
+}
+
+/**
+ * Consulta si el deportista ya tiene un intento de pago reciente en estado "pending" (Por revisar)
+ * para informarle con claridad que su pago sigue en validación y aún no figura como "Al día".
+ */
+export function findPendingPaymentNotificationForAthlete(
+  athleteId?: string | null,
+  athleteName?: string | null
+): PendingPaymentValidationInfo | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored: any[] = JSON.parse(localStorage.getItem("soul_local_payment_notifications") || "[]");
+    if (!Array.isArray(stored) || stored.length === 0) return null;
+
+    const cleanId = String(athleteId || "").trim();
+    const cleanName = String(athleteName || "").trim().toLowerCase();
+
+    const match = stored.find((item) => {
+      if (!item || item.status !== "pending") return false;
+      const itemId = String(item.athleteId || "").trim();
+      const itemName = String(item.athlete || "").trim().toLowerCase();
+      if (cleanId && itemId && itemId === cleanId) return true;
+      if (cleanName && itemName && itemName === cleanName) return true;
+      return false;
+    });
+
+    if (!match) return null;
+    return {
+      reference: String(match.wompiReference || match.txCode || match.id || ""),
+      date: String(match.date || "Reciente"),
+      amount: Number(match.amount) || 0,
+      concept: String(match.concept || "Mensualidad")
+    };
+  } catch {
+    return null;
+  }
+}

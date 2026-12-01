@@ -6,8 +6,10 @@ import { PLANES_PAGO } from "@/lib/plans";
 import {
   MIN_DOCUMENT_DIGITS,
   evaluatePaymentEligibility,
+  findPendingPaymentNotificationForAthlete,
   lookupPublicAthleteByDocument,
   normalizeDocumentInput,
+  type PendingPaymentValidationInfo,
   type PublicAthleteLookupItem
 } from "@/lib/athleteLookup";
 import { formatCurrency } from "@/lib/utils";
@@ -496,6 +498,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   const [searchingAthletes, setSearchingAthletes] = useState<boolean>(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [selectedAthlete, setSelectedAthlete] = useState<PublicAthleteLookupItem | null>(null);
+  const [pendingValidation, setPendingValidation] = useState<PendingPaymentValidationInfo | null>(null);
 
   const [tournaments, setTournaments] = useState<PublicTournamentItem[]>(DEFAULT_PUBLIC_TOURNAMENTS);
   const [, setCustomPlanesLinks] = useState<Record<string, string>>(PLANES_PAGO);
@@ -777,6 +780,12 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         source: "portal_pagos_wompi"
       });
       notificationRef = res.reference;
+      setPendingValidation({
+        reference: res.reference,
+        date: res.dateLabel,
+        amount: amountToCopy,
+        concept: label
+      });
     } catch (err) {
       console.warn("Aviso al enviar notificación de pago:", err);
     }
@@ -790,6 +799,17 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
       notificationRef
     });
   };
+
+  // Sincronizar si el deportista seleccionado tiene un pago pendiente por revisión de Tesorería
+  useEffect(() => {
+    if (!selectedAthlete || selectedAthlete.financialStatus === "Al día") {
+      setPendingValidation(null);
+      return;
+    }
+    setPendingValidation(
+      findPendingPaymentNotificationForAthlete(selectedAthlete.id, selectedAthlete.name)
+    );
+  }, [selectedAthlete]);
 
   // Botón claro de WhatsApp dirigido siempre a la tesorería oficial del Club SOUL (jamás al teléfono del estudiante)
   const handleContactClubWhatsApp = () => {
@@ -2225,6 +2245,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
                           {selectedAthlete && (
                             <div className="pt-4 border-t border-[#963146]/65 space-y-3">
+                              {pendingValidation && !paymentEligibility.isUpToDate && (
+                                <div className="p-3.5 bg-amber-950/60 border-2 border-amber-400/70 text-amber-100 text-xs sm:text-sm space-y-1">
+                                  <p className="font-extrabold uppercase tracking-wide text-amber-300 flex items-center gap-1.5">
+                                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                                    Pago en proceso de validación ({pendingValidation.reference})
+                                  </p>
+                                  <p className="leading-relaxed text-amber-100/90">
+                                    Registramos tu aviso por <strong>{formatCurrency(pendingValidation.amount)}</strong> ({pendingValidation.date}). Tu cuenta <strong>no cambia a «Al día»</strong> hasta que Tesorería verifique tu comprobante o Wompi confirme la transacción.
+                                  </p>
+                                </div>
+                              )}
+
                               <div className="flex flex-col sm:flex-row gap-3">
                                 {paymentEligibility.canPayMonthly && (
                                   <Button
@@ -2312,6 +2344,15 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                             </p>
                             <p className="text-xs sm:text-sm leading-relaxed text-[#DDD4C4]">
                               Al abrir Nequi / Wompi copiamos el valor exacto automáticamente. Luego puedes usar <strong>«Enviar comprobante por WhatsApp»</strong> para confirmar tu pago con tesorería.
+                            </p>
+                          </div>
+
+                          <div className="p-3.5 bg-[#220F14] border-l-4 border-[#E11D48]">
+                            <p className="font-bold text-[#FFFFFF] text-xs uppercase tracking-wider mb-1">
+                              4. Cómo validamos tu pago
+                            </p>
+                            <p className="text-xs sm:text-sm leading-relaxed text-[#DDD4C4]">
+                              Abrir Wompi <strong>no</strong> te marca «Al día» automáticamente: el pago entra en estado <strong>Pendiente por revisar</strong>. Una vez Tesorería aprueba tu soporte (o Wompi confirma por webhook), tu estado pasa a <strong>Al día</strong> y quedas habilitado en cancha.
                             </p>
                           </div>
                         </CardContent>
@@ -4057,6 +4098,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
                         {selectedAthlete && (
                           <div className="pt-4 border-t border-white/10 space-y-3">
+                            {pendingValidation && !paymentEligibility.isUpToDate && (
+                              <div className="p-3.5 rounded-2xl bg-amber-950/55 border border-amber-400/50 text-amber-100 text-xs sm:text-sm space-y-1">
+                                <p className="font-extrabold uppercase tracking-wide text-amber-300 flex items-center gap-1.5">
+                                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                                  Pago en proceso de validación ({pendingValidation.reference})
+                                </p>
+                                <p className="leading-relaxed text-amber-100/90">
+                                  Registramos tu aviso por <strong>{formatCurrency(pendingValidation.amount)}</strong> ({pendingValidation.date}). Tu cuenta <strong>no cambia a «Al día»</strong> hasta que Tesorería verifique tu comprobante o Wompi confirme la transacción.
+                                </p>
+                              </div>
+                            )}
+
                             <div className="flex flex-col sm:flex-row gap-3">
                               {/* Solo habilitar botón de pago Wompi si el usuario NO está Al día */}
                               {paymentEligibility.canPayMonthly && (
@@ -4149,6 +4202,15 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                           </p>
                           <p className="text-xs sm:text-sm leading-relaxed">
                             Al abrir Nequi / Wompi copiamos el valor exacto automáticamente. Luego puedes usar <strong>«Enviar comprobante por WhatsApp»</strong> para confirmar tu pago con tesorería.
+                          </p>
+                        </div>
+
+                        <div className="p-3.5 rounded-2xl bg-[#150824]/75 border border-amber-400/35">
+                          <p className="font-bold text-amber-300 text-xs uppercase tracking-wider mb-1">
+                            4. Cómo validamos tu pago
+                          </p>
+                          <p className="text-xs sm:text-sm leading-relaxed">
+                            Abrir Wompi <strong>no</strong> marca tu cuenta «Al día» automáticamente: queda en <strong>Pendiente por revisar</strong>. Solo cuando Tesorería aprueba tu comprobante (o Wompi confirma vía webhook), pasas a <strong>Al día</strong> y quedas habilitado en asistencia.
                           </p>
                         </div>
                       </CardContent>

@@ -26,9 +26,14 @@ service cloud.firestore {
       return isAdmin() || currentUserRole() == 'marketing';
     }
 
-    // Verifica si el usuario tiene rol 'admin', 'management' o 'finance'
+    // Verifica si el usuario tiene rol 'admin', 'management' o 'finance' (Contador)
     function isFinanceAllowed() {
       return isAdmin() || currentUserRole() in ['finance', 'management'];
+    }
+
+    // Verifica si el usuario tiene rol operativo deportivo (Coordinador Deportivo o Asistente)
+    function isSportsManagement() {
+      return isAdmin() || currentUserRole() in ['coordinator', 'assistant', 'management'];
     }
 
     // =========================================================================
@@ -71,17 +76,17 @@ service cloud.firestore {
     }
 
     match /inventory/{docId} {
-      allow read, write: if isFinanceAllowed() || currentUserRole() == 'coach';
+      allow read, write: if isFinanceAllowed() || isSportsManagement() || currentUserRole() == 'coach';
     }
 
     // Lectura controlada de deportistas:
-    // - Personal autorizado (Admin, Finanzas, Entrenador, Gestión) tiene acceso completo de lectura.
+    // - Personal autorizado (Admin, Coordinador, Asistente, Contador/Finanzas, Profesor, Gestión) tiene acceso completo de lectura.
     // - Consultas públicas desde el Portal de Pagos solo pueden solicitar búsquedas acotadas (limit <= 8),
     //   bloqueando descargas masivas de la base de datos completa de afiliados.
     match /athletes/{athleteId} {
-      allow get: if isFinanceAllowed() || currentUserRole() == 'coach';
-      allow list: if isFinanceAllowed() || currentUserRole() == 'coach' || (request.query.limit != null && request.query.limit <= 8);
-      allow write: if isAdmin() || currentUserRole() == 'management';
+      allow get: if isFinanceAllowed() || isSportsManagement() || currentUserRole() == 'coach';
+      allow list: if isFinanceAllowed() || isSportsManagement() || currentUserRole() == 'coach' || (request.query.limit != null && request.query.limit <= 8);
+      allow write: if isSportsManagement();
     }
 
     // =========================================================================
@@ -102,19 +107,19 @@ service cloud.firestore {
     // =========================================================================
     match /solicitudes/{solicitudId} {
       allow create: if true;
-      allow read, update, delete: if isAdmin() || currentUserRole() == 'management';
+      allow read, update, delete: if isSportsManagement();
     }
 
     match /clases_cortesia/{cortesiaId} {
       allow create: if true;
-      allow read, update, delete: if isAdmin() || currentUserRole() == 'management';
+      allow read, update, delete: if isSportsManagement();
     }
 
     // =========================================================================
     // 5. RESTO DE COLECCIONES INTERNAS DEL CLUB (Protegidas; Marketing y Finanzas bloqueados)
     // =========================================================================
     match /{document=**} {
-      allow read, write: if isAdmin() || currentUserRole() in ['coach', 'management'];
+      allow read, write: if isSportsManagement() || currentUserRole() == 'coach';
     }
   }
 }

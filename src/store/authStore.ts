@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { User } from 'firebase/auth';
 
-export type UserRole = 'admin' | 'finance' | 'marketing' | 'coach' | 'management' | null;
+export type UserRole = 'admin' | 'coordinator' | 'assistant' | 'coach' | 'finance' | 'marketing' | 'management' | null;
 export type AppAuthUser = (User | { uid: string; email: string | null; displayName?: string | null }) & {
   username?: string;
 };

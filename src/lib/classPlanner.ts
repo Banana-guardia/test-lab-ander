@@ -773,5 +773,369 @@ export function exportWeeklyPlanningCSV(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface PlanningCsvImportResult {
+  sessions: PlannedClassSession[];
+  warnings: string[];
+  totalRowsRead: number;
+}
+
+function normCsvKey(raw: unknown): string {
+  return String(raw || "")
+    .replace(/^\uFEFF/, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function detectPlanningCsvDelimiter(text: string): "," | ";" | "\t" {
+  const sample = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0)
+    .slice(0, 5)
+    .join("\n");
+  const countOutside = (ch: string) => {
+    let inQuotes = false;
+    let total = 0;
+    for (let i = 0; i < sample.length; i++) {
+      if (sample[i] === '"') {
+        if (inQuotes && sample[i + 1] === '"') i++;
+        else inQuotes = !inQuotes;
+      } else if (!inQuotes && sample[i] === ch) {
+        total++;
+      }
+    }
+    return total;
+  };
+  const c = countOutside(",");
+  const s = countOutside(";");
+  const t = countOutside("\t");
+  if (t > c && t > s) return "\t";
+  if (s > c) return ";";
+  return ",";
+}
+
+function parsePlanningCsvMatrix(rawText: string, delimiter: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delimiter) {
+        row.push(field.trim());
+        field = "";
+      } else if (ch === "\r" && next === "\n") {
+        row.push(field.trim());
+        rows.push(row);
+        row = [];
+        field = "";
+        i++;
+      } else if (ch === "\n" || ch === "\r") {
+        row.push(field.trim());
+        rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += ch;
+      }
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
+}
+
+function normalizeDayOfWeekFromCsv(raw: string): DayOfWeek | null {
+  const n = normCsvKey(raw);
+  if (n.startsWith("lun")) return "Lunes";
+  if (n.startsWith("mar")) return "Martes";
+  if (n.startsWith("mie")) return "Miércoles";
+  if (n.startsWith("jue")) return "Jueves";
+  if (n.startsWith("vie")) return "Viernes";
+  if (n.startsWith("sab")) return "Sábado";
+  if (n.startsWith("dom")) return "Domingo";
+  return null;
+}
+
+function computeDurationFromTimes(startTime: string, endTime: string): number {
+  const parseMins = (hhmm: string) => {
+    const m = hhmm.match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const s = parseMins(startTime);
+  const e = parseMins(endTime);
+  if (s === null || e === null || e <= s) return 1.5;
+  return Number(((e - s) / 60).toFixed(1));
+}
+
+/**
+ * Descarga una plantilla oficial .CSV de planificación semanal lista para abrir y llenar en Excel.
+ */
+export function downloadPlanningCsvTemplate(
+  weekDays: Array<{ day: DayOfWeek; date: string }>,
+  defaultGroup = "Selección A",
+  defaultCoachName = "Entrenador SOUL"
+): void {
+  const headers = [
+    "dia",
+    "fecha",
+    "hora_inicio",
+    "hora_fin",
+    "grupo",
+    "sede",
+    "profesor",
+    "tema_semana",
+    "tema_clase",
+    "objetivo",
+    "valor_trabajado",
+    "calentamiento",
+    "parte_principal",
+    "vuelta_calma",
+    "materiales",
+    "estado"
+  ];
+
+  const monday = weekDays[0]?.date || new Date().toISOString().slice(0, 10);
+  const wednesday = weekDays[2]?.date || monday;
+  const friday = weekDays[4]?.date || monday;
+
+  const sampleRows = [
+    [
+      "Lunes",
+      monday,
+      "18:00",
+      "19:30",
+      defaultGroup,
+      "Sede Norte",
+      defaultCoachName,
+      "Fundamentos de Recepción y K1",
+      "Recepción de saque flotante con pase a zona 3",
+      "Consolidar postura baja de antebrazos y dirección al armador.",
+      "Disciplina",
+      "Movilidad articular + desplazamientos laterales con balón (15 min)",
+      "Estaciones de recepción por parejas + K1 controlado en red (55 min)",
+      "Estiramiento guiado y retroalimentación grupal (15 min)",
+      "15 Balones Molten | 20 Conos | 1 Red Oficial",
+      "Planificada"
+    ],
+    [
+      "Miércoles",
+      wednesday,
+      "18:00",
+      "19:30",
+      "Formativo Tarde",
+      "Sede Sur",
+      defaultCoachName,
+      "Control de Balón y Coordinación de Pase",
+      "Pase de dedos en triángulo y control aéreo",
+      "Mejorar técnica de contacto y comunicación antes del toque.",
+      "Trabajo en Equipo",
+      "Activación lúdica de reflejos y pases cortos (15 min)",
+      "Circuitos técnicos de golpe de dedos + mini voleibol 4 vs 4 (55 min)",
+      "Respiración y estiramiento de tren superior (15 min)",
+      "18 Balones Soft | Petos | Conos",
+      "Planificada"
+    ],
+    [
+      "Viernes",
+      friday,
+      "19:00",
+      "20:30",
+      "Selección B",
+      "Sede Central",
+      defaultCoachName,
+      "Bloqueo Doble y Defensa en Zona 6 (K2)",
+      "Bloqueo doble punta-central y cobertura",
+      "Sincronizar desplazamiento en red y transición defensiva.",
+      "Comunicación",
+      "Calentamiento pliométrico de saltos y hombro elástico (15 min)",
+      "Secuencias K2 desde ataque dirigido + partido condicionado 6 vs 6 (60 min)",
+      "Vuelta a la calma y estiramiento muscular (15 min)",
+      "14 Balones Mikasa | Escaleras de Agilidad | Pizarra Táctica",
+      "Planificada"
+    ]
+  ];
+
+  const escapeCell = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const csvContent =
+    "\uFEFF" +
+    [headers.map(escapeCell).join(","), ...sampleRows.map((r) => r.map(escapeCell).join(","))].join("\r\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", "plantilla_planificacion_semanal_soul.csv");
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Parsea un archivo .CSV de planificaciones semanales (compatible con la plantilla y con la sábana exportada).
+ */
+export function parsePlanningCsv(
+  rawText: string,
+  weekDays: Array<{ day: DayOfWeek; date: string }>,
+  defaults: {
+    coachId: string;
+    coachName: string;
+    coachEmail?: string;
+    defaultGroup?: string;
+  }
+): PlanningCsvImportResult {
+  const warnings: string[] = [];
+  const delimiter = detectPlanningCsvDelimiter(rawText);
+  const matrix = parsePlanningCsvMatrix(rawText, delimiter);
+
+  if (matrix.length < 2) {
+    return {
+      sessions: [],
+      warnings: ["El archivo CSV no contiene filas de sesiones debajo de los encabezados."],
+      totalRowsRead: 0
+    };
+  }
+
+  const headers = matrix[0].map((h) => normCsvKey(h));
+  const findCol = (aliases: string[]) => headers.findIndex((h) => aliases.includes(h));
+
+  const colDay = findCol(["dia", "dia_semana", "day"]);
+  const colDate = findCol(["fecha", "date"]);
+  const colStart = findCol(["hora_inicio", "horario_inicio", "inicio", "start_time"]);
+  const colEnd = findCol(["hora_fin", "horario_fin", "fin", "end_time"]);
+  const colDuration = findCol(["duracion", "duracion_horas", "horas", "duration"]);
+  const colGroup = findCol(["grupo", "equipo", "group"]);
+  const colLocation = findCol(["sede", "cancha", "ubicacion", "location"]);
+  const colCoach = findCol(["profesor", "entrenador", "coach", "docente"]);
+  const colWeeklyTopic = findCol(["tema_semana", "tema_semanal", "weekly_topic"]);
+  const colTopic = findCol(["tema_clase", "tema_tecnico_dictado", "tema_tecnico", "tema", "training_topic"]);
+  const colObj = findCol(["objetivo", "objetivos", "objetivos_pedagogicos", "technical_objectives"]);
+  const colValue = findCol(["valor_trabajado", "valor", "worked_value"]);
+  const colWarmup = findCol(["calentamiento", "fase_calentamiento"]);
+  const colMain = findCol(["parte_principal", "fase_principal", "fase_tecnica"]);
+  const colCool = findCol(["vuelta_calma", "vuelta_a_la_calma", "fase_vuelta_calma"]);
+  const colMaterials = findCol(["materiales", "materiales_requeridos", "materials"]);
+  const colStatus = findCol(["estado", "status"]);
+
+  if (colTopic < 0 && colGroup < 0 && colDay < 0 && colDate < 0) {
+    warnings.push(
+      'No se reconocieron columnas de planificación ("dia", "fecha", "grupo", "tema_clase"). Descarga primero la plantilla CSV oficial.'
+    );
+    return { sessions: [], warnings, totalRowsRead: matrix.length - 1 };
+  }
+
+  const dateToDay = new Map<string, DayOfWeek>();
+  const dayToDate = new Map<DayOfWeek, string>();
+  weekDays.forEach((wd) => {
+    dateToDay.set(wd.date, wd.day);
+    dayToDate.set(wd.day, wd.date);
+  });
+
+  const sessions: PlannedClassSession[] = [];
+  const baseTs = Date.now();
+
+  for (let i = 1; i < matrix.length; i++) {
+    const c = matrix[i];
+    const get = (idx: number) => (idx >= 0 ? String(c[idx] || "").trim() : "");
+
+    const rawDay = get(colDay);
+    const rawDate = get(colDate);
+    const group = get(colGroup) || defaults.defaultGroup || "Selección A";
+    const topic = get(colTopic) || get(colWeeklyTopic);
+    const objective = get(colObj);
+
+    if (!topic && !objective && !rawDay && !rawDate) continue;
+
+    let dayOfWeek: DayOfWeek = normalizeDayOfWeekFromCsv(rawDay) || "Lunes";
+    let dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "";
+
+    if (dateStr && dateToDay.has(dateStr)) {
+      dayOfWeek = dateToDay.get(dateStr)!;
+    } else if (!dateStr && dayToDate.has(dayOfWeek)) {
+      dateStr = dayToDate.get(dayOfWeek)!;
+    } else if (!dateStr) {
+      dateStr = weekDays[0]?.date || new Date().toISOString().slice(0, 10);
+    }
+
+    const startTime = /^\d{1,2}:\d{2}/.test(get(colStart)) ? get(colStart).slice(0, 5) : "18:00";
+    const endTime = /^\d{1,2}:\d{2}/.test(get(colEnd)) ? get(colEnd).slice(0, 5) : "19:30";
+    const rawDur = Number(get(colDuration).replace(",", "."));
+    const durationHours =
+      Number.isFinite(rawDur) && rawDur > 0 && rawDur <= 12
+        ? rawDur
+        : computeDurationFromTimes(startTime, endTime);
+
+    const statusNorm = normCsvKey(get(colStatus));
+    const status: PlannedClassSession["status"] =
+      statusNorm.includes("complet") || statusNorm.includes("dictad")
+        ? "completada"
+        : statusNorm.includes("curso")
+        ? "en_curso"
+        : statusNorm.includes("cancel")
+        ? "cancelada"
+        : "planificada";
+
+    const materialsRaw = get(colMaterials);
+    const materialsNeeded = materialsRaw
+      ? materialsRaw
+          .split(/[|;]/)
+          .map((m) => m.trim())
+          .filter(Boolean)
+      : [];
+
+    const coachName = get(colCoach) || defaults.coachName || "Entrenador SOUL";
+    const safeGroupSlug = normCsvKey(group).slice(0, 20) || "grupo";
+
+    sessions.push({
+      id: `plan_csv_${dateStr}_${safeGroupSlug}_${baseTs}_${i}`,
+      coachId: defaults.coachId || "coach_csv",
+      coachName,
+      coachEmail: defaults.coachEmail || "",
+      group,
+      dayOfWeek,
+      date: dateStr,
+      startTime,
+      endTime,
+      durationHours,
+      location: get(colLocation) || "Sede Norte",
+      trainingTopic: topic || "Entrenamiento Técnico SOUL",
+      technicalObjectives: objective || "Ejecución técnica planificada desde plantilla CSV.",
+      weeklyTopic: get(colWeeklyTopic) || undefined,
+      specificTopic: topic || undefined,
+      workedValue: get(colValue) || undefined,
+      phaseCalentamiento: get(colWarmup) || undefined,
+      phasePrincipal: get(colMain) || undefined,
+      phaseVueltaCalma: get(colCool) || undefined,
+      materialsNeeded,
+      status
+    });
+  }
+
+  return { sessions, warnings, totalRowsRead: matrix.length - 1 };
 }
 

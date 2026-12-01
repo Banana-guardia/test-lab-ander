@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
 import {
@@ -32,6 +32,8 @@ import {
   deletePlannedSession,
   computeCoachPlanningAccounting,
   exportWeeklyPlanningCSV,
+  downloadPlanningCsvTemplate,
+  parsePlanningCsv,
   type DayOfWeek,
   type PlannedClassSession,
   type SessionPhase,
@@ -58,6 +60,7 @@ import {
   Boxes,
   FileSpreadsheet,
   Download,
+  Upload,
   Trash2,
   Edit2,
   Sparkles,
@@ -93,6 +96,8 @@ export default function ClassPlanner() {
   const [editingWeeklyTopicWeekKey, setEditingWeeklyTopicWeekKey] = useState<string | null>(null);
   const [weeklyTopicInput, setWeeklyTopicInput] = useState<string>("");
   const [showAdvancedInModal, setShowAdvancedInModal] = useState<boolean>(false);
+  const planningCsvInputRef = useRef<HTMLInputElement | null>(null);
+  const [importingPlanCsv, setImportingPlanCsv] = useState(false);
 
   // Filtros
   const [selectedCoachFilter, setSelectedCoachFilter] = useState<string>("todos");
@@ -797,6 +802,58 @@ export default function ClassPlanner() {
     showToast("Planificación exportada a CSV");
   };
 
+  // Descargar Plantilla CSV de Planificación
+  const handleDownloadPlanningCsvTemplate = () => {
+    const daysPayload = weekDays.map((wd) => ({ day: wd.dayName, date: wd.iso }));
+    const defaultCoachName =
+      user?.displayName || allCoaches[0]?.name || "Entrenador SOUL";
+    downloadPlanningCsvTemplate(
+      daysPayload,
+      selectedMonthlyGroup || allGroups[0]?.name || "Selección A",
+      defaultCoachName
+    );
+    showToast("Plantilla CSV de planificación descargada");
+  };
+
+  // Importar Planificación desde CSV
+  const handleImportPlanningCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setImportingPlanCsv(true);
+      const rawText = await file.text();
+      const daysPayload = weekDays.map((wd) => ({ day: wd.dayName, date: wd.iso }));
+      const matchedCoach = allCoaches.find(
+        (c) => c.email?.toLowerCase() === user?.email?.toLowerCase()
+      );
+      const parsed = parsePlanningCsv(rawText, daysPayload, {
+        coachId: matchedCoach?.id || user?.uid || "coach_csv",
+        coachName: matchedCoach?.name || user?.displayName || "Entrenador SOUL",
+        coachEmail: matchedCoach?.email || user?.email || "",
+        defaultGroup: selectedMonthlyGroup || allGroups[0]?.name || "Selección A"
+      });
+
+      if (parsed.sessions.length === 0) {
+        showToast(parsed.warnings[0] || "El CSV no contiene sesiones válidas.", "error");
+        return;
+      }
+
+      for (const session of parsed.sessions) {
+        await savePlannedSession(session);
+      }
+
+      showToast(`Se importaron ${parsed.sessions.length} clase(s) desde "${file.name}".`);
+    } catch (err) {
+      console.error("Error importando planificación CSV:", err);
+      showToast("No se pudo leer el archivo CSV de planificación.", "error");
+    } finally {
+      setImportingPlanCsv(false);
+      if (planningCsvInputRef.current) {
+        planningCsvInputRef.current.value = "";
+      }
+    }
+  };
+
   // Renderizado de Tarjeta de Clase: Vista Previa Sencilla sin tanto texto, desplegable al hacer clic
   const renderClassCard = (session: PlannedClassSession, showDayBadge = false) => {
     const isExpanded = expandedSessionIds.has(session.id);
@@ -1068,7 +1125,40 @@ export default function ClassPlanner() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={planningCsvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleImportPlanningCsvFile}
+            className="hidden"
+          />
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadPlanningCsvTemplate}
+            className="text-xs h-9 gap-1.5 rounded-xl border-slate-200 dark:border-zinc-700 font-semibold"
+            title="Descargar plantilla .CSV de planificación semanal para llenar en Excel"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Plantilla CSV</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={importingPlanCsv}
+            onClick={() => planningCsvInputRef.current?.click()}
+            className="text-xs h-9 gap-1.5 rounded-xl border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-semibold"
+            title="Importar sesiones planificadas desde un archivo .CSV"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{importingPlanCsv ? "Importando..." : "Importar CSV"}</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"

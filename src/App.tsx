@@ -139,29 +139,33 @@ function App() {
             {/* Redirección automática según el rol activo */}
             <Route path="/admin" element={<AdminHomeRedirect />} />
 
-            {/* Módulos de Cancha / Operación (Admin, Entrenador, Gestión) — Bloqueados para Finanzas y Marketing */}
-            <Route element={<ProtectedRoute allowedRoles={["admin", "coach", "management"]} />}>
+            {/* Módulos de Cancha / Operación (Admin, Coordinador, Asistente, Profesor, Gestión) */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "assistant", "coach", "management"]} />}>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/groups" element={<Groups />} />
               <Route path="/attendance" element={<Attendance />} />
+            </Route>
+
+            {/* Planificador de Clases (Admin, Coordinador Deportivo, Profesor, Gestión) */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "coach", "management"]} />}>
               <Route path="/planner" element={<ClassPlanner />} />
               <Route path="/planificador" element={<Navigate to="/planner" replace />} />
             </Route>
 
-            {/* Inventario (Admin, Finanzas, Entrenador, Gestión) — Bloqueado para Marketing */}
-            <Route element={<ProtectedRoute allowedRoles={["admin", "finance", "coach", "management"]} />}>
+            {/* Inventario (Admin, Coordinador, Asistente, Contador/Finanzas, Profesor, Gestión) — Bloqueado para Marketing */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "assistant", "finance", "coach", "management"]} />}>
               <Route path="/inventory" element={<Inventory />} />
               <Route path="/inventario" element={<Navigate to="/inventory" replace />} />
             </Route>
 
-            {/* Finanzas y Notificaciones de Pago (Admin, Finanzas, Gestión) — Bloqueados para Marketing y Entrenador */}
+            {/* Finanzas y Notificaciones de Pago (Exclusivo Admin, Contador/Finanzas y Gestión) */}
             <Route element={<ProtectedRoute allowedRoles={["admin", "finance", "management"]} />}>
               <Route path="/finances" element={<Finances />} />
               <Route path="/payment-notifications" element={<PaymentNotifications />} />
             </Route>
 
-            {/* Gestión Administrativa del Club (Admin y Gestión) — Bloqueados para Finanzas, Marketing y Entrenador */}
-            <Route element={<ProtectedRoute allowedRoles={["admin", "management"]} />}>
+            {/* Gestión Operativa de Deportistas e Inscripciones (Admin, Coordinador Deportivo, Asistente y Gestión) */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "assistant", "management"]} />}>
               <Route path="/prospects" element={<Prospects />} />
               <Route path="/courtesy-classes" element={<CourtesyClasses />} />
               <Route path="/cortesias" element={<Navigate to="/courtesy-classes" replace />} />
@@ -169,6 +173,10 @@ function App() {
               <Route path="/plans" element={<Navigate to="/dashboard" replace />} />
               {/* Módulo Torneos deshabilitado */}
               <Route path="/tournaments" element={<Navigate to="/dashboard" replace />} />
+            </Route>
+
+            {/* Gestión de Entrenadores / Profesores (Admin, Coordinador Deportivo y Gestión) */}
+            <Route element={<ProtectedRoute allowedRoles={["admin", "coordinator", "management"]} />}>
               <Route path="/coaches" element={<Coaches />} />
             </Route>
 

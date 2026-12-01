@@ -6,9 +6,11 @@ import ForcePasswordChangeModal from "@/components/ForcePasswordChangeModal";
 
 const AUTHORIZED_STAFF_ROLES: NonNullUserRole[] = [
   "admin",
+  "coordinator",
+  "assistant",
+  "coach",
   "finance",
   "marketing",
-  "coach",
   "management"
 ];
 

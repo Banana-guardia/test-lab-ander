@@ -316,6 +316,43 @@ export default function PaymentNotifications() {
     }
   };
 
+  // Rechazar intento de pago sin soporte (mantiene al deportista En mora / Inactivo, nunca Al día)
+  const handleRejectPending = async (notif: PaymentNotification) => {
+    if (
+      !confirm(
+        `¿Rechazar el aviso de pago ${notif.txCode} de ${notif.athlete}? El deportista permanecerá en estado En mora (Inactivo) hasta confirmar un pago real.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await saveFinanceTransaction(
+        {
+          ...notif,
+          type: "income",
+          status: "declined",
+          revisado: true,
+          paymentMethod: (notif.paymentMethod || "Nequi / Wompi").replace(" (Por revisar)", " (No verificado)")
+        },
+        notif.id
+      );
+      await syncNotificationDocState(notif, { status: "declined", revisado: true });
+
+      if (notif.athleteId) {
+        await saveAthleteToDatabase(
+          {
+            financialStatus: "En mora",
+            estado_pago: "en_mora",
+            status: "Inactivo"
+          },
+          { id: notif.athleteId, name: notif.athlete }
+        );
+      }
+    } catch (err) {
+      console.error("Error al rechazar aviso de pago pendiente:", err);
+    }
+  };
+
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -461,6 +498,16 @@ export default function PaymentNotifications() {
         </Card>
       </div>
 
+      {/* Guía de Validación de Pagos del Portal */}
+      <div className="p-3.5 sm:p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-indigo-950 dark:text-indigo-100">
+        <div className="flex items-start gap-2.5">
+          <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            <strong>Validación segura:</strong> cuando un deportista abre Wompi desde <code>/pagos</code>, su intento llega aquí como <strong>Pendiente</strong> (jamás pasa a «Al día» solo). Al verificar el comprobante en Nequi/Wompi, pulsa <strong>Aprobar</strong> para activarlo («Al día») o <strong>Rechazar</strong> si no realizó el pago.
+          </p>
+        </div>
+      </div>
+
       {/* Contenedor Principal: Filtros y Tabla de Notificaciones */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
         {/* Barra de Filtros */}
@@ -565,15 +612,19 @@ export default function PaymentNotifications() {
                           className={`whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-semibold ${
                             isCompleted 
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20" 
+                              : notif.status === "declined"
+                              ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20"
                               : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
                           }`}
                         >
                           {isCompleted ? (
                             <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : notif.status === "declined" ? (
+                            <X className="w-3 h-3 shrink-0" />
                           ) : (
                             <AlertTriangle className="w-3 h-3 shrink-0" />
                           )}
-                          <span>{isCompleted ? "Aprobado" : "Pendiente"}</span>
+                          <span>{isCompleted ? "Aprobado" : notif.status === "declined" ? "Rechazado" : "Pendiente"}</span>
                         </Badge>
                       </TableCell>
 
@@ -637,16 +688,28 @@ export default function PaymentNotifications() {
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           {notif.status === "pending" && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleApprovePending(notif)}
-                              className="text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 font-semibold gap-1"
-                              title="Aprobar pago y marcar deportista al día"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span className="hidden xl:inline">Aprobar</span>
-                            </Button>
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleApprovePending(notif)}
+                                className="text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 font-semibold gap-1"
+                                title="Aprobar pago y marcar deportista al día"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden xl:inline">Aprobar</span>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRejectPending(notif)}
+                                className="text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-7 px-2 font-semibold gap-1"
+                                title="Rechazar aviso sin soporte (mantener en mora)"
+                              >
+                                <X className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden xl:inline">Rechazar</span>
+                              </Button>
+                            </>
                           )}
                           <Button
                             size="sm"
@@ -702,9 +765,11 @@ export default function PaymentNotifications() {
                       variant="outline" 
                       className={notif.status === "completed" 
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 text-[10px]" 
+                        : notif.status === "declined"
+                        ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20 text-[10px]"
                         : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 text-[10px]"}
                     >
-                      {notif.status === "completed" ? "Aprobado" : "Pendiente"}
+                      {notif.status === "completed" ? "Aprobado" : notif.status === "declined" ? "Rechazado" : "Pendiente"}
                     </Badge>
                     <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">{notif.date}</span>
                   </div>
@@ -725,14 +790,24 @@ export default function PaymentNotifications() {
                   <span className="text-indigo-600 dark:text-indigo-400 font-medium">{notif.paymentMethod || "Wompi"}</span>
                   <div className="flex items-center gap-1">
                     {notif.status === "pending" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleApprovePending(notif)}
-                        className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 text-xs px-2 font-semibold"
-                      >
-                        Aprobar
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleApprovePending(notif)}
+                          className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 text-xs px-2 font-semibold"
+                        >
+                          Aprobar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleRejectPending(notif)}
+                          className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-7 text-xs px-2 font-semibold"
+                        >
+                          Rechazar
+                        </Button>
+                      </>
                     )}
                     <Button
                       size="sm"

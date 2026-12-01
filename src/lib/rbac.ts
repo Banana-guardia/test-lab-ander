@@ -1,7 +1,7 @@
 import type { UserRole } from "@/store/authStore";
 
 export type NonNullUserRole = Exclude<UserRole, null>;
-export type AssignableRole = "admin" | "finance" | "marketing" | "coach";
+export type AssignableRole = "admin" | "coordinator" | "assistant" | "coach" | "finance" | "marketing";
 
 export interface RoleDefinition {
   id: NonNullUserRole;
@@ -33,17 +33,72 @@ export const ROLE_DEFINITIONS: Record<NonNullUserRole, RoleDefinition> = {
     badgeClass:
       "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30"
   },
+  coordinator: {
+    id: "coordinator",
+    label: "Coordinador Deportivo",
+    shortLabel: "Coordinador",
+    portalTitle: "Coordinación Deportiva",
+    description:
+      "Dirección técnica y operativa: supervisa y aprueba planificaciones, gestiona deportistas, grupos, asistencia, profesores, inscripciones e inventario (sin acceso a finanzas ni diseños).",
+    defaultPath: "/dashboard",
+    modules: [
+      "Dashboard Operativo",
+      "Planificador (Supervisión y Aprobación)",
+      "Asistencia & Cancha",
+      "Grupos y Deportistas",
+      "Nuevas Inscripciones y Cortesías",
+      "Entrenadores e Inventario"
+    ],
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30"
+  },
+  assistant: {
+    id: "assistant",
+    label: "Asistente",
+    shortLabel: "Asistente",
+    portalTitle: "Portal Asistente",
+    description:
+      "Apoyo administrativo y de cancha: toma asistencia, consulta grupos, gestiona fichas de deportistas, nuevas inscripciones, clases de cortesía y materiales (sin finanzas ni usuarios).",
+    defaultPath: "/dashboard",
+    modules: [
+      "Dashboard Operativo",
+      "Asistencia & Cancha",
+      "Grupos y Deportistas",
+      "Nuevas Inscripciones y Cortesías",
+      "Materiales e Inventario"
+    ],
+    badgeClass:
+      "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30"
+  },
+  coach: {
+    id: "coach",
+    label: "Profesor / Entrenador",
+    shortLabel: "Profesor",
+    portalTitle: "Portal Profesor",
+    description:
+      "Acceso operativo de cancha: resumen propio, planificador de clases, asistencia, grupos y materiales de cancha (sin datos financieros).",
+    defaultPath: "/dashboard",
+    modules: [
+      "Dashboard Profesor",
+      "Planificador de Clases",
+      "Asistencia & Cancha",
+      "Grupos",
+      "Materiales de Cancha"
+    ],
+    badgeClass:
+      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
+  },
   finance: {
     id: "finance",
-    label: "Finanzas",
-    shortLabel: "Finanzas",
-    portalTitle: "Módulo de Finanzas",
+    label: "Contador / Finanzas",
+    shortLabel: "Contador",
+    portalTitle: "Módulo Contable y Finanzas",
     description:
-      "Acceso exclusivo a entradas y salidas de dinero, notificaciones de pago e inventario. Sin acceso a otros módulos.",
+      "Acceso exclusivo a contabilidad, entradas y salidas de dinero, cartera, notificaciones de pago e inventario. Sin acceso a módulos deportivos ni diseños.",
     defaultPath: "/finances",
     modules: [
-      "Finanzas (Entradas y Salidas)",
-      "Notificaciones de Pago",
+      "Finanzas (Entradas, Salidas y Cartera)",
+      "Notificaciones y Validación de Pagos",
       "Inventario"
     ],
     badgeClass:
@@ -61,24 +116,6 @@ export const ROLE_DEFINITIONS: Record<NonNullUserRole, RoleDefinition> = {
     badgeClass:
       "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-500/15 dark:text-fuchsia-300 dark:border-fuchsia-500/30"
   },
-  coach: {
-    id: "coach",
-    label: "Entrenador",
-    shortLabel: "Entrenador",
-    portalTitle: "Portal Entrenador",
-    description:
-      "Acceso operativo de cancha: resumen propio, planificador, asistencia, grupos y materiales de cancha (sin datos financieros).",
-    defaultPath: "/dashboard",
-    modules: [
-      "Dashboard Entrenador",
-      "Planificador",
-      "Asistencia & Cancha",
-      "Grupos",
-      "Materiales de Cancha"
-    ],
-    badgeClass:
-      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
-  },
   management: {
     id: "management",
     label: "Coordinación / Gestión",
@@ -93,14 +130,45 @@ export const ROLE_DEFINITIONS: Record<NonNullUserRole, RoleDefinition> = {
   }
 };
 
-export const ASSIGNABLE_ROLES: AssignableRole[] = ["admin", "finance", "marketing", "coach"];
+export const ASSIGNABLE_ROLES: AssignableRole[] = [
+  "admin",
+  "coordinator",
+  "assistant",
+  "coach",
+  "finance",
+  "marketing"
+];
 
 export function normalizeUserRole(raw: unknown, fallback: NonNullUserRole = "coach"): NonNullUserRole {
-  const val = String(raw || "").trim().toLowerCase();
-  if (val === "admin" || val === "administrador") return "admin";
-  if (val === "finance" || val === "finanzas" || val === "fianzas") return "finance";
-  if (val === "marketing" || val === "marqueting" || val === "diseno" || val === "diseño") return "marketing";
-  if (val === "coach" || val === "entrenador" || val === "profesor") return "coach";
+  const val = String(raw || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (val === "admin" || val === "administrador" || val === "administrador total") return "admin";
+  if (
+    val === "coordinator" ||
+    val === "coordinador" ||
+    val === "coordinador deportivo" ||
+    val === "coordinador_deportivo" ||
+    val === "coordinacion deportiva"
+  ) {
+    return "coordinator";
+  }
+  if (val === "assistant" || val === "asistente" || val === "auxiliar") return "assistant";
+  if (
+    val === "finance" ||
+    val === "finanzas" ||
+    val === "fianzas" ||
+    val === "contador" ||
+    val === "contabilidad" ||
+    val === "tesoreria" ||
+    val === "tesorero"
+  ) {
+    return "finance";
+  }
+  if (val === "marketing" || val === "marqueting" || val === "diseno") return "marketing";
+  if (val === "coach" || val === "entrenador" || val === "profesor" || val === "profe") return "coach";
   if (val === "management" || val === "gestion" || val === "coordinacion") return "management";
   return fallback;
 }

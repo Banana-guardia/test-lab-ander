@@ -57,8 +57,10 @@ export default function Layout() {
   const isCoach = role === "coach";
   const isFinance = role === "finance";
   const isMarketing = role === "marketing";
+  const isCoordinator = role === "coordinator";
+  const isAssistant = role === "assistant";
   const isAdminOrManagement = role === "admin" || role === "management";
-  const canSeeOperationalAlerts = isAdminOrManagement;
+  const canSeeOperationalAlerts = isAdminOrManagement || isCoordinator || isAssistant;
   const canSeeFinanceAlerts = isAdminOrManagement || isFinance;
   const roleDef = getRoleDefinition(role);
   const homePath = getDefaultRouteForRole(role);
@@ -369,17 +371,17 @@ export default function Layout() {
     icon: any;
     allowedRoles: NonNullUserRole[];
   }[] = [
-    { name: "Dashboard", shortName: "Inicio", path: "/dashboard", icon: LayoutDashboard, allowedRoles: ["admin", "coach", "management"] },
-    { name: "Planificador", shortName: "Planificador", path: "/planner", icon: CalendarRange, allowedRoles: ["admin", "coach", "management"] },
-    { name: "Asistencia & Cancha", shortName: "Asistencia", path: "/attendance", icon: UserCog, allowedRoles: ["admin", "coach", "management"] },
-    { name: "Grupos", shortName: "Grupos", path: "/groups", icon: UserPlus, allowedRoles: ["admin", "coach", "management"] },
-    { name: "Deportistas", shortName: "Deportistas", path: "/athletes", icon: Users, allowedRoles: ["admin", "management"] },
+    { name: "Dashboard", shortName: "Inicio", path: "/dashboard", icon: LayoutDashboard, allowedRoles: ["admin", "coordinator", "assistant", "coach", "management"] },
+    { name: "Planificador", shortName: "Planificador", path: "/planner", icon: CalendarRange, allowedRoles: ["admin", "coordinator", "coach", "management"] },
+    { name: "Asistencia & Cancha", shortName: "Asistencia", path: "/attendance", icon: UserCog, allowedRoles: ["admin", "coordinator", "assistant", "coach", "management"] },
+    { name: "Grupos", shortName: "Grupos", path: "/groups", icon: UserPlus, allowedRoles: ["admin", "coordinator", "assistant", "coach", "management"] },
+    { name: "Deportistas", shortName: "Deportistas", path: "/athletes", icon: Users, allowedRoles: ["admin", "coordinator", "assistant", "management"] },
     { name: "Finanzas", shortName: "Finanzas", path: "/finances", icon: CreditCard, allowedRoles: ["admin", "finance", "management"] },
     { name: "Notificaciones de Pago", shortName: "Pagos", path: "/payment-notifications", icon: Bell, allowedRoles: ["admin", "finance", "management"] },
-    { name: isCoach ? "Materiales de Cancha" : "Inventario", shortName: isCoach ? "Materiales" : "Inventario", path: "/inventory", icon: Boxes, allowedRoles: ["admin", "finance", "coach", "management"] },
-    { name: "Nuevas Inscripciones", shortName: "Inscripciones", path: "/prospects", icon: UserCheck, allowedRoles: ["admin", "management"] },
-    { name: "Clases de Cortesía", shortName: "Cortesías", path: "/courtesy-classes", icon: CalendarCheck, allowedRoles: ["admin", "management"] },
-    { name: "Entrenadores", shortName: "Profes", path: "/coaches", icon: Contact, allowedRoles: ["admin", "management"] },
+    { name: isCoach ? "Materiales de Cancha" : "Inventario", shortName: isCoach ? "Materiales" : "Inventario", path: "/inventory", icon: Boxes, allowedRoles: ["admin", "coordinator", "assistant", "finance", "coach", "management"] },
+    { name: "Nuevas Inscripciones", shortName: "Inscripciones", path: "/prospects", icon: UserCheck, allowedRoles: ["admin", "coordinator", "assistant", "management"] },
+    { name: "Clases de Cortesía", shortName: "Cortesías", path: "/courtesy-classes", icon: CalendarCheck, allowedRoles: ["admin", "coordinator", "assistant", "management"] },
+    { name: "Entrenadores", shortName: "Profes", path: "/coaches", icon: Contact, allowedRoles: ["admin", "coordinator", "management"] },
     { name: "Galería de Diseños", shortName: "Diseños", path: "/admin/disenos", icon: Palette, allowedRoles: ["admin", "marketing"] },
     { name: "Usuarios y Roles", shortName: "Usuarios", path: "/users-roles", icon: ShieldCheck, allowedRoles: ["admin"] }
   ];

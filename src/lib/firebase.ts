@@ -333,9 +333,11 @@ export interface AuthUserHint {
 
 const VALID_STAFF_ROLES = new Set<Exclude<UserRole, null>>([
   "admin",
+  "coordinator",
+  "assistant",
+  "coach",
   "finance",
   "marketing",
-  "coach",
   "management"
 ]);
 

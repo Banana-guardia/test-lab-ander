@@ -211,6 +211,9 @@ export default function Dashboard() {
     return <CoachDashboard />;
   }
 
+  const canSeeFinanceKpi = role === "admin" || role === "finance" || role === "management";
+  const canSeeCoachesKpi = role === "admin" || role === "coordinator" || role === "management";
+
   return (
     <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-300">
       {/* Cabecera SaaS Limpia */}
@@ -277,26 +280,48 @@ export default function Dashboard() {
           </div>
         </Link>
 
-        {/* 2. Recaudo del Mes */}
-        <Link to="/finances" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
-              Recaudo del Mes
-            </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <CreditCard className="w-4 h-4" />
+        {/* 2. Recaudo del Mes (solo roles con acceso financiero) o Solicitudes Nuevas (Coordinador / Asistente) */}
+        {canSeeFinanceKpi ? (
+          <Link to="/finances" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
+                Recaudo del Mes
+              </span>
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div>
-            <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 truncate">
-              {formatCurrency(totalIncome)}
-            </p>
-            <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1">
-              <span className="truncate">Ver cartera</span>
-              <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </p>
-          </div>
-        </Link>
+            <div>
+              <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 truncate">
+                {formatCurrency(totalIncome)}
+              </p>
+              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1">
+                <span className="truncate">Ver cartera</span>
+                <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </p>
+            </div>
+          </Link>
+        ) : (
+          <Link to="/prospects" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
+                Inscripciones Nuevas
+              </span>
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </div>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
+                {newRequestsCount}
+              </p>
+              <p className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1">
+                <span className="truncate">Revisar solicitudes</span>
+                <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </p>
+            </div>
+          </Link>
+        )}
 
         {/* 3. Grupos Activos */}
         <Link to="/groups" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
@@ -319,26 +344,48 @@ export default function Dashboard() {
           </div>
         </Link>
 
-        {/* 4. Cuerpo Técnico */}
-        <Link to="/coaches" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
-              Cuerpo Técnico
-            </span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4" />
+        {/* 4. Cuerpo Técnico (Admin / Coordinador) o Materiales (Asistente) */}
+        {canSeeCoachesKpi ? (
+          <Link to="/coaches" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
+                Cuerpo Técnico
+              </span>
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div>
-            <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
-              {totalCoaches}
-            </p>
-            <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2 flex items-center gap-1">
-              <span className="truncate">Ver entrenadores</span>
-              <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </p>
-          </div>
-        </Link>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
+                {totalCoaches}
+              </p>
+              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2 flex items-center gap-1">
+                <span className="truncate">Ver entrenadores</span>
+                <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </p>
+            </div>
+          </Link>
+        ) : (
+          <Link to="/inventory" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
+                Materiales e Inventario
+              </span>
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 flex items-center justify-center shrink-0">
+                <Boxes className="w-4 h-4" />
+              </div>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
+                {totalInventoryUnits}
+              </p>
+              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2 flex items-center gap-1">
+                <span className="truncate">Ver inventario</span>
+                <ArrowRight className="w-3 h-3 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </p>
+            </div>
+          </Link>
+        )}
       </section>
 
       {/* Sección Inferior */}

@@ -221,10 +221,12 @@ export default function UsersRoles() {
 
     const order: Record<NonNullUserRole, number> = {
       admin: 0,
-      finance: 1,
-      marketing: 2,
+      coordinator: 1,
+      assistant: 2,
       coach: 3,
-      management: 4
+      finance: 4,
+      marketing: 5,
+      management: 6
     };
 
     return Array.from(byKey.values()).sort((a, b) => {
@@ -751,8 +753,9 @@ export default function UsersRoles() {
               Usuarios y Control de Roles
             </h1>
             <p className="text-slate-600 dark:text-zinc-400 text-sm mt-0.5">
-              Crea cuentas con <strong>nombre de usuario</strong> (sin correo) y asigna permisos estrictos por rol (<strong>Administrador</strong>,{" "}
-              <strong>Finanzas</strong>, <strong>Marketing</strong> o <strong>Entrenador</strong>).
+              Crea cuentas con <strong>nombre de usuario</strong> (sin correo) y asigna permisos estrictos por rol:{" "}
+              <strong>Administrador</strong>, <strong>Coordinador Deportivo</strong>, <strong>Asistente</strong>,{" "}
+              <strong>Profesor</strong>, <strong>Contador</strong> o <strong>Marketing</strong>.
             </p>
           </div>
         </div>
@@ -868,14 +871,20 @@ export default function UsersRoles() {
                           <option value="admin" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
                             Administrador Total
                           </option>
+                          <option value="coordinator" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Coordinador Deportivo
+                          </option>
+                          <option value="assistant" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Asistente
+                          </option>
+                          <option value="coach" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                            Profesor / Entrenador
+                          </option>
                           <option value="finance" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Finanzas (Inv., Pagos, Fin.)
+                            Contador / Finanzas
                           </option>
                           <option value="marketing" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
                             Marketing (Diseños)
-                          </option>
-                          <option value="coach" className="bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
-                            Entrenador (Cancha)
                           </option>
                         </select>
                       </TableCell>
@@ -983,9 +992,11 @@ export default function UsersRoles() {
                       className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border outline-none ${roleDef.badgeClass} disabled:opacity-75`}
                     >
                       <option value="admin">Administrador Total</option>
-                      <option value="finance">Finanzas (Inv., Pagos, Fin.)</option>
+                      <option value="coordinator">Coordinador Deportivo</option>
+                      <option value="assistant">Asistente</option>
+                      <option value="coach">Profesor / Entrenador</option>
+                      <option value="finance">Contador / Finanzas</option>
                       <option value="marketing">Marketing (Diseños)</option>
-                      <option value="coach">Entrenador (Cancha)</option>
                     </select>
                     <div className="flex flex-wrap items-center gap-1">
                       {!isMainAdmin && (
@@ -1051,7 +1062,7 @@ export default function UsersRoles() {
                 </label>
                 <Input
                   required
-                  placeholder="Ej: Laura Gómez (Finanzas) / Camila Ruiz (Marketing)"
+                  placeholder="Ej: Carlos López (Coordinador) / Laura Gómez (Contador)"
                   value={formData.displayName}
                   onChange={(e) => {
                     const nextName = e.target.value;

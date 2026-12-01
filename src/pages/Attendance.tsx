@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   db,
   mergeCoachesData,
@@ -27,6 +27,12 @@ import {
   resolveSessionCoachDisplay,
   type SessionInventoryUsageItem
 } from "@/lib/coachSessions";
+import {
+  downloadAttendanceCsvTemplate,
+  exportAttendanceCsv,
+  exportAttendanceHistoryCsv,
+  parseAttendanceCsv
+} from "@/lib/attendanceCsv";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -55,12 +61,16 @@ import {
   Boxes,
   Minus,
   Plus,
-  Package
+  Package,
+  Download,
+  Upload,
+  FileSpreadsheet
 } from "lucide-react";
 
 interface StudentAttendance {
   id: string;
   name: string;
+  documento?: string;
   group: string;
   status: "present" | "absent" | "excused" | "none";
   isBlocked?: boolean;
@@ -132,6 +142,8 @@ export default function Attendance() {
   const [athletesSyncTick, setAthletesSyncTick] = useState<number>(0);
   const [courtesyRecords, setCourtesyRecords] = useState<any[]>([]);
   const [courtesyCompletedCount, setCourtesyCompletedCount] = useState<number>(0);
+  const [csvNotice, setCsvNotice] = useState<string | null>(null);
+  const attendanceCsvInputRef = useRef<HTMLInputElement | null>(null);
   const [hasInitializedCoachGroup, setHasInitializedCoachGroup] = useState<boolean>(!!initialQueryGroup);
 
   const DEFAULT_CLASS_DURATION_HOURS = 1.5;
@@ -470,6 +482,7 @@ export default function Attendance() {
           return {
             id: a.id,
             name: a.name,
+            documento: a.documento || "",
             group: a.group || selectedGroup,
             status: "none" as const,
             isBlocked,
@@ -655,6 +668,85 @@ export default function Attendance() {
       prev.map((s) => (s.isBlocked ? { ...s, status: "none" } : { ...s, status: "present" }))
     );
     setSaveSuccess(false);
+  };
+
+  // Descargar Plantilla CSV prellenada con los deportistas del grupo
+  const handleDownloadAttendanceCsvTemplate = () => {
+    if (students.length === 0) return;
+    downloadAttendanceCsvTemplate(students, selectedGroup, selectedDate);
+    setCsvNotice(`Plantilla CSV descargada para ${selectedGroup} (${selectedDate}).`);
+    setTimeout(() => setCsvNotice(null), 4000);
+  };
+
+  // Exportar lista de asistencia actual a CSV
+  const handleExportCurrentAttendanceCsv = () => {
+    if (students.length === 0) return;
+    exportAttendanceCsv(students, selectedGroup, selectedDate);
+    setCsvNotice(`Lista de asistencia de ${selectedGroup} exportada a CSV.`);
+    setTimeout(() => setCsvNotice(null), 4000);
+  };
+
+  // Importar lista de asistencia desde CSV (respetando el bloqueo de estudiantes inactivos/en mora)
+  const handleImportAttendanceCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseAttendanceCsv(text);
+      if (parsed.rows.length === 0) {
+        setCsvNotice(parsed.warnings[0] || "El CSV no contiene registros válidos de asistencia.");
+        setTimeout(() => setCsvNotice(null), 5000);
+        return;
+      }
+
+      const normName = (n: string) =>
+        String(n || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/\s+/g, " ")
+          .trim();
+
+      const byDoc = new Map<string, "present" | "absent" | "excused" | "none">();
+      const byName = new Map<string, "present" | "absent" | "excused" | "none">();
+      parsed.rows.forEach((r) => {
+        if (r.documento) byDoc.set(r.documento, r.status);
+        if (r.name) byName.set(normName(r.name), r.status);
+      });
+
+      let appliedCount = 0;
+      let skippedBlockedCount = 0;
+
+      setStudents((prev) =>
+        prev.map((s) => {
+          const matchedStatus =
+            (s.documento && byDoc.get(String(s.documento).replace(/[\s.,-]/g, "").trim())) ||
+            byName.get(normName(s.name));
+          if (!matchedStatus) return s;
+          if (s.isBlocked) {
+            skippedBlockedCount++;
+            return { ...s, status: "none" };
+          }
+          appliedCount++;
+          return { ...s, status: matchedStatus };
+        })
+      );
+
+      setSaveSuccess(false);
+      setCsvNotice(
+        `CSV aplicado: ${appliedCount} asistencia(s) marcadas${
+          skippedBlockedCount > 0 ? ` (${skippedBlockedCount} inactivo(s) bloqueados omitidos)` : ""
+        }. Recuerda pulsar "Guardar Asistencia".`
+      );
+      setTimeout(() => setCsvNotice(null), 6000);
+    } catch {
+      setCsvNotice("No se pudo leer el archivo CSV seleccionado.");
+      setTimeout(() => setCsvNotice(null), 4500);
+    } finally {
+      if (attendanceCsvInputRef.current) {
+        attendanceCsvInputRef.current.value = "";
+      }
+    }
   };
 
   // Guardar en Firestore + LocalStorage: Guarda la asistencia y genera el reporte de sesión de cancha
@@ -1590,10 +1682,62 @@ export default function Attendance() {
                       </span>
                     )}
                   </h3>
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                    {formatDisplayDate(selectedDate)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      ref={attendanceCsvInputRef}
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={handleImportAttendanceCsvFile}
+                      className="hidden"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadAttendanceCsvTemplate}
+                      disabled={students.length === 0}
+                      className="h-7 px-2 text-[11px] font-semibold gap-1 rounded-lg"
+                      title="Descargar plantilla CSV prellenada con los deportistas de este grupo"
+                    >
+                      <FileSpreadsheet className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                      <span>Plantilla CSV</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => attendanceCsvInputRef.current?.click()}
+                      disabled={students.length === 0}
+                      className="h-7 px-2 text-[11px] font-semibold gap-1 rounded-lg border-indigo-200 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300"
+                      title="Importar marcas de asistencia desde un archivo CSV"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Importar CSV</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportCurrentAttendanceCsv}
+                      disabled={students.length === 0}
+                      className="h-7 px-2 text-[11px] font-semibold gap-1 rounded-lg"
+                      title="Exportar lista actual a CSV"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Exportar</span>
+                    </Button>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums ml-1">
+                      {formatDisplayDate(selectedDate)}
+                    </span>
+                  </div>
                 </div>
+
+                {csvNotice && (
+                  <div className="px-4 sm:px-6 py-2 bg-indigo-50/80 dark:bg-indigo-950/30 border-b border-indigo-200/70 dark:border-indigo-500/25 flex items-center gap-2 text-xs font-medium text-indigo-800 dark:text-indigo-200">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span>{csvNotice}</span>
+                  </div>
+                )}
 
                 {blockedCount > 0 && (
                   <div className="px-4 sm:px-6 py-2.5 bg-rose-50/80 dark:bg-rose-950/25 border-b border-rose-200/70 dark:border-rose-500/20 flex items-center gap-2 text-xs text-rose-800 dark:text-rose-200">
@@ -2127,6 +2271,18 @@ export default function Attendance() {
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={filteredHistory.length === 0}
+                onClick={() => exportAttendanceHistoryCsv(filteredHistory)}
+                className="text-xs px-2.5 h-8 rounded-lg shrink-0 gap-1 font-semibold border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                title="Exportar historial filtrado de asistencias a CSV"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Exportar CSV</span>
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
