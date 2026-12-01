@@ -20,7 +20,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { 
   Bell, 
   CheckCircle2, 
@@ -800,11 +799,11 @@ export default function PaymentNotifications() {
         </div>
       </div>
 
-      {/* Contenedor Principal: Filtros y Tabla de Notificaciones */}
-      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
-        {/* Barra de Filtros */}
-        <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+      {/* Contenedor Principal: Filtros y Listado Completo sin Scroll Horizontal */}
+      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden w-full max-w-full">
+        {/* Barra de Filtros (ajustable en múltiples líneas sin deslizar) */}
+        <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-0 lg:max-w-md">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-zinc-500" />
             <Input 
               placeholder="Buscar por deportista, referencia o concepto..." 
@@ -814,7 +813,7 @@ export default function PaymentNotifications() {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               variant={filterStatus === "todos" ? "default" : "ghost"}
@@ -868,111 +867,114 @@ export default function PaymentNotifications() {
           </div>
         </div>
 
-        {/* Tabla Desktop (ajustada sin desbordes ni columnas cortadas) */}
-        <div className="hidden xl:block">
-          <Table>
-            <TableHeader className="bg-slate-50/80 dark:bg-zinc-800/50">
-              <TableRow className="border-slate-200 dark:border-zinc-800 hover:bg-transparent">
-                <TableHead className="w-[116px]">Estado</TableHead>
-                <TableHead>Deportista</TableHead>
-                <TableHead>Concepto / Referencia</TableHead>
-                <TableHead className="text-right">Monto</TableHead>
-                <TableHead>Método / Fecha</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
-                    <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
-                    Cargando notificaciones en tiempo real desde Firestore...
-                  </TableCell>
-                </TableRow>
-              ) : filteredNotifications.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
-                    <Bell className="w-8 h-8 mx-auto mb-2 text-slate-400 dark:text-zinc-600" />
-                    No hay notificaciones de pago registradas con estos filtros.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredNotifications.map((notif) => {
-                  const isCompleted = notif.status === "completed";
-                  const isPartial = notif.status === "partial";
-                  const isDeclined = notif.status === "declined";
-                  const athleteDoc = notif.athleteDocument;
-                  return (
-                    <TableRow 
-                      key={notif.id} 
-                      className={`border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors ${
-                        !notif.revisado ? "bg-indigo-50/40 dark:bg-indigo-500/5" : ""
-                      }`}
-                    >
-                      {/* Estado */}
-                      <TableCell className="whitespace-nowrap">
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge 
-                            variant="outline" 
-                            className={`whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-semibold ${
-                              isCompleted 
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20" 
-                                : isPartial
-                                ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
-                                : isDeclined
-                                ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20"
-                                : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
-                            }`}
-                          >
-                            {isCompleted ? (
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            ) : isPartial ? (
-                              <PieChart className="w-3 h-3 shrink-0" />
-                            ) : isDeclined ? (
-                              <X className="w-3 h-3 shrink-0" />
-                            ) : (
-                              <AlertTriangle className="w-3 h-3 shrink-0" />
-                            )}
-                            <span>
-                              {isCompleted
-                                ? "Completo"
-                                : isPartial
-                                ? "Parcial"
-                                : isDeclined
-                                ? "Rechazado"
-                                : "Pendiente"}
-                            </span>
-                          </Badge>
-                          {isPartial && Number(notif.remainingBalance || 0) > 0 && (
-                            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 tabular-nums">
-                              Saldo: {formatCurrency(Number(notif.remainingBalance))}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
+        {/* Feed Responsivo Unificado: Muestra el 100% de la información sin desplazamiento horizontal en ningún ancho */}
+        <div className="divide-y divide-slate-200/80 dark:divide-zinc-800">
+          {loading ? (
+            <div className="p-10 text-center text-slate-500 dark:text-zinc-400 text-sm">
+              <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
+              Cargando notificaciones en tiempo real desde Firestore...
+            </div>
+          ) : filteredNotifications.length === 0 ? (
+            <div className="p-10 text-center text-slate-500 dark:text-zinc-400 text-sm">
+              <Bell className="w-8 h-8 mx-auto mb-2 text-slate-400 dark:text-zinc-600" />
+              No hay notificaciones de pago registradas con estos filtros.
+            </div>
+          ) : (
+            filteredNotifications.map((notif) => {
+              const isCompleted = notif.status === "completed";
+              const isPartial = notif.status === "partial";
+              const isDeclined = notif.status === "declined";
+              const athleteDoc = notif.athleteDocument;
 
-                      {/* Deportista */}
-                      <TableCell className="min-w-[130px] max-w-[190px]">
-                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm flex items-center gap-1.5 leading-snug">
-                          <span className="break-words">{notif.athlete}</span>
-                          {!notif.revisado && (
-                            <span className="w-2 h-2 shrink-0 rounded-full bg-indigo-600 dark:bg-indigo-400" title="Nuevo sin revisar" />
+              return (
+                <article
+                  key={notif.id}
+                  data-notification-row={notif.id}
+                  className={`p-4 hover:bg-slate-50/90 dark:hover:bg-zinc-800/40 transition-colors ${
+                    !notif.revisado ? "bg-indigo-50/40 dark:bg-indigo-500/5" : ""
+                  }`}
+                >
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 sm:gap-4 min-w-0">
+                    {/* Bloque Principal: Estado, Deportista, Concepto completo, Referencia, Método y Fecha */}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      {/* Línea 1: Estado + Saldo parcial + Fecha + Método de pago */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                            isCompleted
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
+                              : isPartial
+                              ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
+                              : isDeclined
+                              ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20"
+                              : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
+                          }`}
+                        >
+                          {isCompleted ? (
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : isPartial ? (
+                            <PieChart className="w-3 h-3 shrink-0" />
+                          ) : isDeclined ? (
+                            <X className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
                           )}
-                        </div>
-                        {athleteDoc && (
-                          <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                            Doc: {athleteDoc}
-                          </p>
+                          <span>
+                            {isCompleted
+                              ? "Pago Completo"
+                              : isPartial
+                              ? "Pago Parcial"
+                              : isDeclined
+                              ? "Rechazado"
+                              : "Pendiente"}
+                          </span>
+                        </Badge>
+
+                        {isPartial && Number(notif.remainingBalance || 0) > 0 && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 tabular-nums">
+                            Saldo: {formatCurrency(Number(notif.remainingBalance))}
+                          </span>
                         )}
-                      </TableCell>
 
-                      {/* Concepto y Referencia */}
-                      <TableCell className="min-w-[170px] max-w-[270px]">
-                        <p className="text-xs text-slate-700 dark:text-zinc-200 leading-snug line-clamp-2" title={notif.concept}>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/20">
+                          {notif.paymentMethod || "Wompi"}
+                        </span>
+
+                        <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums font-medium">
+                          {notif.date}
+                        </span>
+
+                        {!notif.revisado && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400"
+                            title="Nuevo sin revisar"
+                          >
+                            <span className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400" />
+                            Nuevo
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Línea 2: Nombre completo del deportista + Documento */}
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <h3 className="font-bold text-slate-900 dark:text-zinc-100 text-sm sm:text-[15px] leading-snug break-words">
+                          {notif.athlete}
+                        </h3>
+                        {athleteDoc && (
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 tabular-nums">
+                            Doc: {athleteDoc}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Línea 3: Concepto completo + Referencia copiable */}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <p className="text-slate-700 dark:text-zinc-300 leading-snug break-words">
                           {notif.concept}
                         </p>
-                        <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 mt-1">
-                          <span className="truncate max-w-[160px]">{notif.txCode}</span>
+                        <div className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 bg-slate-100 dark:bg-zinc-800/80 px-2 py-0.5 rounded border border-slate-200/70 dark:border-zinc-700/70">
+                          <span className="break-all">Ref: {notif.txCode}</span>
                           <button
                             type="button"
                             onClick={() => handleCopy(notif.txCode, notif.id)}
@@ -986,195 +988,91 @@ export default function PaymentNotifications() {
                             )}
                           </button>
                         </div>
-                      </TableCell>
+                      </div>
 
-                      {/* Monto */}
-                      <TableCell className="text-right whitespace-nowrap">
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums text-xs sm:text-sm whitespace-nowrap">
+                      {notif.approvalNotes && (
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 italic break-words">
+                          Nota: {notif.approvalNotes}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Bloque Derecho: Monto destacado + Acciones completas siempre visibles */}
+                    <div className="flex flex-col md:items-end justify-between gap-2.5 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between md:justify-end gap-3">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 md:hidden">
+                          Monto recibido
+                        </span>
+                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums text-base sm:text-lg whitespace-nowrap">
                           {formatCurrency(notif.amount)}
                         </span>
-                      </TableCell>
+                      </div>
 
-                      {/* Método de Pago y Fecha */}
-                      <TableCell className="whitespace-nowrap">
-                        <div className="flex flex-col items-start gap-1">
-                          <span className="inline-block whitespace-nowrap text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 px-2 py-0.5 rounded-full max-w-[155px] truncate" title={notif.paymentMethod || "Wompi"}>
-                            {notif.paymentMethod || "Wompi"}
-                          </span>
-                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                            {notif.date}
-                          </span>
-                        </div>
-                      </TableCell>
-
-                      {/* Acciones */}
-                      <TableCell className="text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          {notif.status === "pending" && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => openApprovalModal(notif, "full")}
-                                className="text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 font-semibold gap-1"
-                                title="Aprobar como pago completo (deportista Al día)"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                <span className="hidden xl:inline">Completo</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => openApprovalModal(notif, "partial")}
-                                className="text-xs text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 h-7 px-2 font-semibold gap-1"
-                                title="Aprobar como pago parcial / abono y registrar saldo pendiente"
-                              >
-                                <PieChart className="w-3.5 h-3.5 shrink-0" />
-                                <span className="hidden xl:inline">Parcial</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleRejectPending(notif)}
-                                className="text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-7 px-2 font-semibold gap-1"
-                                title="Rechazar aviso sin soporte (mantener en mora)"
-                              >
-                                <X className="w-3.5 h-3.5 shrink-0" />
-                                <span className="hidden 2xl:inline">Rechazar</span>
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setSelectedReceipt(notif)}
-                            className="text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-2 gap-1"
-                            title="Ver detalles"
-                          >
-                            <FileText className="w-3.5 h-3.5 shrink-0" />
-                            <span>Detalles</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleMarkAsReviewed(notif.id, notif.revisado || false)}
-                            className={`text-xs h-7 px-2 gap-1 ${
-                              notif.revisado 
-                                ? "text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" 
-                                : "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
-                            }`}
-                            title={notif.revisado ? "Marcar como no leído" : "Marcar como revisado"}
-                          >
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden 2xl:inline">{notif.revisado ? "Revisado" : "Visto"}</span>
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {/* Vista Móvil y Tablet (Tarjetas de Notificación) */}
-        <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
-          {loading ? (
-            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
-              <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
-              Cargando notificaciones...
-            </div>
-          ) : filteredNotifications.length === 0 ? (
-            <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
-              No hay notificaciones con los filtros actuales.
-            </div>
-          ) : (
-            filteredNotifications.map((notif) => (
-              <div key={notif.id} className="p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Badge 
-                      variant="outline" 
-                      className={notif.status === "completed" 
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20 text-[10px]" 
-                        : notif.status === "partial"
-                        ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20 text-[10px]"
-                        : notif.status === "declined"
-                        ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20 text-[10px]"
-                        : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20 text-[10px]"}
-                    >
-                      {notif.status === "completed"
-                        ? "Pago Completo"
-                        : notif.status === "partial"
-                        ? "Pago Parcial"
-                        : notif.status === "declined"
-                        ? "Rechazado"
-                        : "Pendiente"}
-                    </Badge>
-                    {notif.status === "partial" && Number(notif.remainingBalance || 0) > 0 && (
-                      <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
-                        Saldo: {formatCurrency(Number(notif.remainingBalance))}
-                      </span>
-                    )}
-                    <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">{notif.date}</span>
+                      <div className="flex flex-wrap items-center md:justify-end gap-1.5">
+                        {notif.status === "pending" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openApprovalModal(notif, "full")}
+                              className="h-7 px-2.5 text-xs font-semibold gap-1 border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:bg-emerald-500/20"
+                              title="Aprobar como pago completo (deportista Al día)"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Completo</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openApprovalModal(notif, "partial")}
+                              className="h-7 px-2.5 text-xs font-semibold gap-1 border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400 dark:hover:bg-sky-500/20"
+                              title="Aprobar como pago parcial / abono y registrar saldo pendiente"
+                            >
+                              <PieChart className="w-3.5 h-3.5 shrink-0" />
+                              <span>Parcial</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRejectPending(notif)}
+                              className="h-7 px-2 text-xs font-semibold gap-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                              title="Rechazar aviso sin soporte"
+                            >
+                              <X className="w-3.5 h-3.5 shrink-0" />
+                              <span>Rechazar</span>
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedReceipt(notif)}
+                          className="h-7 px-2.5 text-xs font-medium gap-1 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                          title="Ver comprobante detallado"
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Detalles</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleMarkAsReviewed(notif.id, notif.revisado || false)}
+                          className={`h-7 px-2 text-xs gap-1 ${
+                            notif.revisado
+                              ? "text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300"
+                              : "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
+                          }`}
+                          title={notif.revisado ? "Marcar como no leído" : "Marcar como revisado"}
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{notif.revisado ? "Revisado" : "Visto"}</span>
+                        </Button>
+                      </div>
+                    </div>
                   </div>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums text-sm">
-                    {formatCurrency(notif.amount)}
-                  </span>
-                </div>
-
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-zinc-100">{notif.athlete}</p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">{notif.concept}</p>
-                  <p className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
-                    Ref: {notif.txCode}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-zinc-800 text-xs">
-                  <span className="text-indigo-600 dark:text-indigo-400 font-medium">{notif.paymentMethod || "Wompi"}</span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {notif.status === "pending" && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openApprovalModal(notif, "full")}
-                          className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 text-xs px-2 font-semibold"
-                        >
-                          Completo
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openApprovalModal(notif, "partial")}
-                          className="text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 h-7 text-xs px-2 font-semibold"
-                        >
-                          Parcial
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleRejectPending(notif)}
-                          className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 h-7 text-xs px-2 font-semibold"
-                        >
-                          Rechazar
-                        </Button>
-                      </>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setSelectedReceipt(notif)}
-                      className="text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 text-xs px-2"
-                    >
-                      Ver Comprobante
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ))
+                </article>
+              );
+            })
           )}
         </div>
       </div>
