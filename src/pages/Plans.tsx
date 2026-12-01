@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { db } from "@/lib/firebase";
+import { db, mergeAthletesData } from "@/lib/firebase";
 import { 
   collection, 
   onSnapshot, 
@@ -90,20 +90,30 @@ export default function Plans() {
     setTimeout(() => setCopiedPlanId(null), 2500);
   };
 
-  // 1. Escuchar Deportistas en tiempo real
+  // 1. Escuchar Deportistas en tiempo real (unificados con la base oficial real y sin datos ficticios)
   useEffect(() => {
-    const unsubAthletes = onSnapshot(collection(db, "athletes"), (snap) => {
-      const list: AthleteRecord[] = [];
-      snap.forEach((d) => {
-        list.push({ id: d.id, ...d.data() } as AthleteRecord);
-      });
-      list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-      setAthletes(list);
+    let fsAthletes: any[] = [];
+
+    const refreshUnifiedAthletes = () => {
+      const merged = mergeAthletesData(fsAthletes) as AthleteRecord[];
+      merged.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+      setAthletes(merged);
       setLoading(false);
-    }, (err) => {
-      console.error("Error al escuchar athletes en Planes:", err);
-      setLoading(false);
-    });
+    };
+
+    refreshUnifiedAthletes();
+
+    const unsubAthletes = onSnapshot(
+      collection(db, "athletes"),
+      (snap) => {
+        fsAthletes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        refreshUnifiedAthletes();
+      },
+      (err) => {
+        console.error("Error al escuchar athletes en Planes:", err);
+        refreshUnifiedAthletes();
+      }
+    );
 
     // 2. Escuchar Solicitudes en tiempo real
     const unsubSolicitudes = onSnapshot(collection(db, "solicitudes"), (snap) => {
@@ -114,9 +124,12 @@ export default function Plans() {
       setSolicitudes(list);
     });
 
+    window.addEventListener("soul-athletes-updated", refreshUnifiedAthletes);
+
     return () => {
       unsubAthletes();
       unsubSolicitudes();
+      window.removeEventListener("soul-athletes-updated", refreshUnifiedAthletes);
     };
   }, []);
 

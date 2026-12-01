@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { db } from "@/lib/firebase";
+import { db, mergeAthletesData } from "@/lib/firebase";
 import {
   collection,
   onSnapshot,
@@ -180,23 +180,42 @@ export default function Coaches() {
     return () => unsubscribe();
   }, []);
 
-  // 2. Escuchar deportistas para calcular cuántos alumnos están bajo la tutela de cada profe/asistente
+  // 2. Escuchar deportistas reales unificados para calcular cuántos alumnos están bajo la tutela de cada profe/asistente
   useEffect(() => {
-    const unsubAthletes = onSnapshot(collection(db, "athletes"), (snapshot) => {
-      const list: AthleteSimple[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        list.push({
-          id: docSnap.id,
+    let fsAthletes: any[] = [];
+
+    const refreshAthletes = () => {
+      const merged = mergeAthletesData(fsAthletes);
+      setAthletes(
+        merged.map((data) => ({
+          id: data.id,
           name: data.name || data.nombres,
           group: data.group || "General",
           status: data.status || "Activo"
-        });
-      });
-      setAthletes(list);
-    });
+        }))
+      );
+    };
 
-    return () => unsubAthletes();
+    refreshAthletes();
+
+    const unsubAthletes = onSnapshot(
+      collection(db, "athletes"),
+      (snapshot) => {
+        fsAthletes = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data()
+        }));
+        refreshAthletes();
+      },
+      () => refreshAthletes()
+    );
+
+    window.addEventListener("soul-athletes-updated", refreshAthletes);
+
+    return () => {
+      unsubAthletes();
+      window.removeEventListener("soul-athletes-updated", refreshAthletes);
+    };
   }, []);
 
   // 3. Escuchar grupos de Firestore

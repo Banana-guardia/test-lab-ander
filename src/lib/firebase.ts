@@ -845,8 +845,267 @@ export function isAthleteInMora(
 }
 
 const ATHLETES_SUPPRESS_DEMO_KEY = "soul_athletes_replace_demo";
+const OFFICIAL_ROSTER_VERSION_KEY = "soul_official_roster_version";
+export const OFFICIAL_ROSTER_VERSION = "2026-01-inscripcion-239-v1";
+
+// Identificadores exactos de los 19 deportistas ficticios de prueba anteriores + registro basura del Excel
+// NOTA: La deportista real "Angelica Maria Guzman Ramirez" (doc 1021312829, id ath_1021312829) se preserva intacta;
+// únicamente se depura su registro demo anterior (id WV5q6R9yc200hwJFGUdJ / doc 1098765123 / angelica.guzman@gmail.com).
+const LEGACY_DEMO_ATHLETE_IDS = new Set([
+  "DVnGOXAzGKw6b9dZSdO9",
+  "WV5q6R9yc200hwJFGUdJ",
+  "ath_1093496820",
+  "ath_1098765123",
+  "ath_1023456789",
+  "ath_1098765432",
+  "ath_1014567890",
+  "ath_1032654987",
+  "ath_1019876543",
+  "ath_1028765432",
+  "ath_1017894561",
+  "ath_1034567812",
+  "ath_1021987654",
+  "ath_1012345678",
+  "ath_1035678901",
+  "ath_1024567891",
+  "ath_1016789012",
+  "ath_1025678912",
+  "ath_1013456789",
+  "ath_1031245678",
+  "ath_1026789123",
+  "ath_23412341234"
+]);
+
+const LEGACY_DEMO_ATHLETE_DOCS = new Set([
+  "1093496820",
+  "1098765123",
+  "1023456789",
+  "1098765432",
+  "1014567890",
+  "1032654987",
+  "1019876543",
+  "1028765432",
+  "1017894561",
+  "1034567812",
+  "1021987654",
+  "1012345678",
+  "1035678901",
+  "1024567891",
+  "1016789012",
+  "1025678912",
+  "1013456789",
+  "1031245678",
+  "1026789123",
+  "23412341234"
+]);
+
+const LEGACY_DEMO_ATHLETE_EMAILS = new Set([
+  "angelica.guzman@gmail.com",
+  "carlos.ramirez@gmail.com",
+  "sofia.m@gmail.com",
+  "diego.gomez@hotmail.com",
+  "valen.torres@gmail.com",
+  "andres.silva@outlook.com",
+  "mariana.restrepo@gmail.com",
+  "juanp.castano@gmail.com",
+  "camila.vargas@outlook.com",
+  "santiago.mendoza@hotmail.com",
+  "isabella.morales@gmail.com",
+  "mateo.hernandez@gmail.com",
+  "gaby.rincon@gmail.com",
+  "sebastian.quintero@hotmail.com",
+  "lucia.fernandez@gmail.com",
+  "samuel.ospina@gmail.com",
+  "valeria.duarte@gmail.com",
+  "nicolas.bermudez@gmail.com"
+]);
+
+const LEGACY_DEMO_ONLY_NAMES = new Set([
+  "andi rojas",
+  "carlos ramirez",
+  "sofia martinez",
+  "diego gomez",
+  "valentina torres",
+  "andres silva",
+  "mariana restrepo",
+  "juan pablo castano",
+  "camila andrea vargas",
+  "santiago mendoza",
+  "isabella morales",
+  "mateo hernandez",
+  "gabriela rincon",
+  "sebastian quintero",
+  "lucia fernandez",
+  "samuel david ospina",
+  "valeria duarte",
+  "nicolas bermudez",
+  "wefwed wefwefaw"
+]);
+
+function normalizeTextForMatch(raw?: unknown): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Detecta si un registro corresponde a uno de los deportistas ficticios de prueba anteriores
+ * o a una fila basura, para excluirlo y depurarlo permanentemente sin afectar a los 239 deportistas reales.
+ */
+export function isLegacyDemoAthlete(raw: any): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const idStr = String(raw.id || "").trim();
+  const docStr = String(raw.documento || raw.numeroIdentidad || raw.cedula || "")
+    .replace(/[\s.,-]/g, "")
+    .trim();
+  const emailStr = String(raw.email || "").trim().toLowerCase();
+  const nameNorm = normalizeTextForMatch(raw.name || raw.nombres || "");
+
+  if (idStr && (LEGACY_DEMO_ATHLETE_IDS.has(idStr) || idStr.startsWith("demo-"))) return true;
+  if (docStr && LEGACY_DEMO_ATHLETE_DOCS.has(docStr)) return true;
+  if (emailStr && LEGACY_DEMO_ATHLETE_EMAILS.has(emailStr)) return true;
+  if (nameNorm && (LEGACY_DEMO_ONLY_NAMES.has(nameNorm) || nameNorm.includes("wefwed"))) return true;
+  return false;
+}
+
+/**
+ * Migración automática única por navegador al listado oficial de 239 deportistas reales del Excel:
+ * - Limpia la bandera heredada de supresión de datos semilla para mostrar los 239 deportistas reales.
+ * - Elimina los registros ficticios cacheados en `localStorage` sin tocar deportistas reales personalizados.
+ */
+export function ensureOfficialRosterMigration(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (localStorage.getItem(OFFICIAL_ROSTER_VERSION_KEY) === OFFICIAL_ROSTER_VERSION) {
+      return;
+    }
+
+    // Limpiar supresión antigua para habilitar la nueva base oficial del Excel
+    localStorage.removeItem(ATHLETES_SUPPRESS_DEMO_KEY);
+
+    // Depurar deportistas ficticios del caché local conservando cualquier registro real agregado manualmente
+    const storedLocal: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
+    if (Array.isArray(storedLocal)) {
+      const cleanedLocal = storedLocal.filter((item) => !isLegacyDemoAthlete(item));
+      localStorage.setItem("soul_local_athletes", JSON.stringify(cleanedLocal));
+    }
+
+    const storedDeleted: any[] = JSON.parse(localStorage.getItem("soul_deleted_athletes") || "[]");
+    if (Array.isArray(storedDeleted)) {
+      const cleanedDeleted = storedDeleted.filter((item) => !isLegacyDemoAthlete(item));
+      localStorage.setItem("soul_deleted_athletes", JSON.stringify(cleanedDeleted));
+    }
+
+    localStorage.setItem(OFFICIAL_ROSTER_VERSION_KEY, OFFICIAL_ROSTER_VERSION);
+  } catch {}
+}
+
+let officialRosterFirestoreSyncPromise: Promise<{ purged: number; synced: number }> | null = null;
+let officialRosterFirestoreSyncedSession = false;
+
+/**
+ * Elimina de Firestore todos los documentos de deportistas ficticios anteriores
+ * y sincroniza en Firestore los deportistas reales faltantes del Excel oficial (IDs `ath_*`).
+ * NO envía ni dispara ningún mensaje del bot de WhatsApp.
+ */
+export async function purgeFakeAthletesAndSyncOfficialRoster(
+  firestoreAthletes: Array<Record<string, any>> = [],
+  force = false
+): Promise<{ purged: number; synced: number }> {
+  if (!force && officialRosterFirestoreSyncedSession) {
+    return { purged: 0, synced: 0 };
+  }
+  if (officialRosterFirestoreSyncPromise) {
+    return officialRosterFirestoreSyncPromise;
+  }
+
+  officialRosterFirestoreSyncPromise = (async () => {
+    try {
+      const { deleteDoc, setDoc, serverTimestamp } = await import("firebase/firestore");
+
+      // 1. Detectar y borrar en Firestore todos los documentos ficticios anteriores
+      const fakeDocs = firestoreAthletes.filter((fa) => fa?.id && isLegacyDemoAthlete(fa));
+      let purged = 0;
+      if (fakeDocs.length > 0) {
+        const CHUNK_DEL = 15;
+        for (let i = 0; i < fakeDocs.length; i += CHUNK_DEL) {
+          const chunk = fakeDocs.slice(i, i + CHUNK_DEL);
+          const delResults = await Promise.allSettled(
+            chunk.map((fd) => withFirestoreTimeout(deleteDoc(doc(db, "athletes", String(fd.id))), 4500))
+          );
+          const okCount = delResults.filter((r) => r.status === "fulfilled").length;
+          purged += okCount;
+          if (i === 0 && okCount === 0) {
+            // Sin permisos de escritura en esta sesión (ej. entrenador o invitado)
+            return { purged: 0, synced: 0 };
+          }
+        }
+      }
+
+      // 2. Sincronizar en Firestore los deportistas reales del Excel que aún no estén creados (solo IDs determinísticos `ath_*`)
+      const existingValidIds = new Set(
+        firestoreAthletes
+          .filter((fa) => fa?.id && !isLegacyDemoAthlete(fa))
+          .map((fa) => String(fa.id).trim())
+      );
+
+      const missingOfficial = initialAthletes.filter((ia: any) => {
+        const targetId = String(ia.id || `ath_${String(ia.documento || "").trim()}`).trim();
+        return targetId && !existingValidIds.has(targetId);
+      });
+
+      let synced = 0;
+      if (missingOfficial.length > 0) {
+        const CHUNK_WRITE = 20;
+        for (let i = 0; i < missingOfficial.length; i += CHUNK_WRITE) {
+          const chunk = missingOfficial.slice(i, i + CHUNK_WRITE);
+          const writeResults = await Promise.allSettled(
+            chunk.map((item: any) => {
+              const targetId = String(item.id || `ath_${String(item.documento || "").trim()}`).trim();
+              return withFirestoreTimeout(
+                setDoc(
+                  doc(db, "athletes", targetId),
+                  {
+                    ...item,
+                    estado_pago: item.financialStatus === "En mora" ? "en_mora" : "al_dia",
+                    updatedAt: serverTimestamp()
+                  },
+                  { merge: true }
+                ),
+                4500
+              );
+            })
+          );
+          const okCount = writeResults.filter((r) => r.status === "fulfilled").length;
+          synced += okCount;
+          if (i === 0 && okCount === 0) {
+            return { purged, synced: 0 };
+          }
+        }
+      }
+
+      officialRosterFirestoreSyncedSession = true;
+      if (purged > 0 || synced > 0) {
+        console.log(
+          `[OfficialRosterSync] Firestore depurado: ${purged} deportista(s) ficticio(s) eliminado(s), ${synced} deportista(s) real(es) sincronizado(s). (0 mensajes WhatsApp)`
+        );
+      }
+      return { purged, synced };
+    } catch {
+      return { purged: 0, synced: 0 };
+    } finally {
+      officialRosterFirestoreSyncPromise = null;
+    }
+  })();
+
+  return officialRosterFirestoreSyncPromise;
+}
 
 export function isDemoAthletesSuppressed(): boolean {
+  ensureOfficialRosterMigration();
   try {
     return localStorage.getItem(ATHLETES_SUPPRESS_DEMO_KEY) === "true";
   } catch {
@@ -866,9 +1125,10 @@ export function setDemoAthletesSuppressed(suppressed: boolean): void {
 
 /**
  * Unifica deportistas desde Firestore + localStorage (`soul_local_athletes`) + `initialAthletes`
- * respetando todas las ediciones, eliminaciones y reemplazos globales por CSV hechos en el panel administrativo.
+ * eliminando siempre los antiguos deportistas ficticios y respetando ediciones, bajas y cargas CSV.
  */
 export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete[] {
+  ensureOfficialRosterMigration();
   let localAthletes: any[] = [];
   let deletedEntries: Array<{ id?: string; documento?: string; name?: string }> = [];
   const suppressDemoSeeds = isDemoAthletesSuppressed();
@@ -970,8 +1230,9 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
     });
   }
 
-  // 2. Datos en vivo de Firestore
+  // 2. Datos en vivo de Firestore (excluyendo siempre los antiguos deportistas ficticios)
   firestoreAthletes.forEach((fa: any, idx) => {
+    if (isLegacyDemoAthlete(fa)) return;
     const normalized = normalizeAthlete(fa, fa.id || `fs-${idx}`);
     const matchIdx = findMatchIndex(normalized);
     if (matchIdx >= 0) {
@@ -981,8 +1242,9 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
     }
   });
 
-  // 3. Modificaciones y creaciones locales (`soul_local_athletes`) tienen máxima prioridad
+  // 3. Modificaciones y creaciones locales (`soul_local_athletes`) tienen máxima prioridad (excluyendo ficticios)
   localAthletes.forEach((la: any, idx) => {
+    if (isLegacyDemoAthlete(la)) return;
     const normalized = normalizeAthlete(la, la.id || `local-ath-${idx}`);
     const matchIdx = findMatchIndex(la);
     if (matchIdx >= 0) {

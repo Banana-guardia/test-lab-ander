@@ -1,4 +1,9 @@
-import { db, isDemoAthletesSuppressed } from "@/lib/firebase";
+import {
+  db,
+  ensureOfficialRosterMigration,
+  isDemoAthletesSuppressed,
+  isLegacyDemoAthlete
+} from "@/lib/firebase";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { PAYMENT_PLANS, getPlanDetails, type PaymentPlanInfo } from "@/lib/plans";
 import { initialAthletes } from "@/lib/seedData";
@@ -232,18 +237,22 @@ export async function lookupPublicAthleteByDocument(
       const snap = await getDocs(q);
       if (!snap.empty) {
         const docSnap = snap.docs[0];
-        return toPublicAthleteRecord(docSnap.id, docSnap.data());
+        const rawData = { id: docSnap.id, ...docSnap.data() };
+        if (!isLegacyDemoAthlete(rawData)) {
+          return toPublicAthleteRecord(docSnap.id, rawData);
+        }
       }
     }
   } catch {
     // Firestore sin permisos o sin conexión
   }
 
-  // 3. Respaldo exacto local (solo coincidencia 100% exacta del documento completo)
+  // 3. Respaldo exacto local (solo coincidencia 100% exacta del documento completo, excluyendo ficticios)
+  ensureOfficialRosterMigration();
   let localAthletes: any[] = [];
   try {
     const parsed = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
-    if (Array.isArray(parsed)) localAthletes = parsed;
+    if (Array.isArray(parsed)) localAthletes = parsed.filter((item) => !isLegacyDemoAthlete(item));
   } catch {}
 
   const fallbackPool = [

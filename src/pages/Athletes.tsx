@@ -1,18 +1,21 @@
 import { useState, useEffect, useRef } from "react";
 import {
   db,
+  auth,
   mergeAthletesData,
   saveAthleteToDatabase,
   deleteAthleteFromDatabase,
   importAthletesBatchToDatabase,
   isDemoAthletesSuppressed,
   setDemoAthletesSuppressed,
-  isAthleteInMora
+  isAthleteInMora,
+  purgeFakeAthletesAndSyncOfficialRoster
 } from "@/lib/firebase";
 import { 
   collection, 
   onSnapshot 
 } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -224,12 +227,31 @@ export default function Athletes() {
   // Suscripción en tiempo real a Firestore (athletes y groups) con sincronización híbrida completa
   useEffect(() => {
     let latestFirestoreList: any[] = [];
+    let hasReceivedSnapshot = false;
 
     const refreshUnifiedAthletes = () => {
       const merged = mergeAthletesData(latestFirestoreList) as Athlete[];
       setAthletes(merged);
       setLoading(false);
     };
+
+    const triggerOfficialFirestorePurgeAndSync = () => {
+      if (!auth.currentUser || !hasReceivedSnapshot) return;
+      purgeFakeAthletesAndSyncOfficialRoster(latestFirestoreList)
+        .then((res) => {
+          if (res.purged > 0 || res.synced > 0) {
+            showToast(
+              "Base Oficial Sincronizada",
+              "al_dia",
+              `Se eliminaron ${res.purged} registro(s) ficticio(s) y se sincronizaron ${res.synced} deportista(s) reales del Excel.`
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
+    // Cargar de inmediato los 239 deportistas oficiales (0 ms) sin esperar a Firestore
+    refreshUnifiedAthletes();
 
     const unsubscribeAthletes = onSnapshot(
       collection(db, "athletes"),
@@ -245,13 +267,23 @@ export default function Athletes() {
         });
 
         latestFirestoreList = list;
+        hasReceivedSnapshot = true;
         refreshUnifiedAthletes();
+
+        // Purgar en Firestore los antiguos deportistas ficticios y sincronizar los 239 reales del Excel (0 mensajes WhatsApp)
+        triggerOfficialFirestorePurgeAndSync();
       },
       (error) => {
         console.warn("Aviso en listener de athletes (usando copia local y base de datos):", error);
         refreshUnifiedAthletes();
       }
     );
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        triggerOfficialFirestorePurgeAndSync();
+      }
+    });
 
     const unsubscribeGroups = onSnapshot(
       collection(db, "groups"),
@@ -278,6 +310,7 @@ export default function Athletes() {
 
     return () => {
       unsubscribeAthletes();
+      unsubscribeAuth();
       unsubscribeGroups();
       window.removeEventListener("soul-athletes-updated", refreshUnifiedAthletes);
     };
@@ -1869,16 +1902,16 @@ export default function Athletes() {
                   variant="ghost"
                   size="sm"
                   onClick={async () => {
-                    if (!confirm("¿Deseas volver a mostrar los deportistas de ejemplo del sistema?")) return;
+                    if (!confirm("¿Deseas restaurar la base oficial de 239 deportistas reales del Club SOUL?")) return;
                     setDemoAthletesSuppressed(false);
                     window.dispatchEvent(new Event("soul-athletes-updated"));
                     setIsCsvModalOpen(false);
-                    showToast("Deportistas", "al_dia", "Deportistas de ejemplo restaurados.");
+                    showToast("Deportistas", "al_dia", "Base oficial de deportistas reales restaurada.");
                   }}
                   className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200"
                 >
                   <Database className="w-3.5 h-3.5 mr-1.5" />
-                  Restaurar datos de ejemplo
+                  Restaurar base oficial (Excel)
                 </Button>
               ) : (
                 <span className="text-[11px] text-slate-400 dark:text-zinc-500">
