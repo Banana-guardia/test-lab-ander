@@ -19,6 +19,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
+import { EXCLUDED_INACTIVE_ATHLETE_IDS, EXCLUDED_INACTIVE_ATHLETE_DOCS } from '@/lib/clubAthletesData';
 import {
   OFFICIAL_CLUB_GROUPS,
   DEFAULT_OFFICIAL_GROUP,
@@ -867,7 +868,10 @@ export function isAthleteInMora(
 
 const ATHLETES_SUPPRESS_DEMO_KEY = "soul_athletes_replace_demo";
 const OFFICIAL_ROSTER_VERSION_KEY = "soul_official_roster_version";
-export const OFFICIAL_ROSTER_VERSION = "2026-01-official-categories-12-v2";
+export const OFFICIAL_ROSTER_VERSION = "2026-12-active-roster-105-v3";
+
+const EXCLUDED_INACTIVE_ID_SET = new Set(EXCLUDED_INACTIVE_ATHLETE_IDS);
+const EXCLUDED_INACTIVE_DOC_SET = new Set(EXCLUDED_INACTIVE_ATHLETE_DOCS);
 
 // Identificadores exactos de los 19 deportistas ficticios de prueba anteriores + registro basura del Excel
 // NOTA: La deportista real "Angelica Maria Guzman Ramirez" (doc 1021312829, id ath_1021312829) se preserva intacta;
@@ -992,7 +996,24 @@ export function isLegacyDemoAthlete(raw: any): boolean {
   return false;
 }
 
-// Índice rápido de los 239 deportistas oficiales con sus categorías reales asignadas desde el Excel
+/**
+ * Detecta si un deportista del archivo anterior quedó por fuera del listado oficial de deportistas ACTIVOS
+ * (SIN PAGO, BLOQUEADO ADM, PAUSADO, INACTIVO, LESION/ENFERMEDAD o retirado del control vigente),
+ * para depurarlo de caché local y Firestore. Si el admin lo reactiva manualmente después (`reactivatedAt`), se permite.
+ */
+export function isExcludedInactiveAthlete(raw: any): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  if (raw.reactivatedAt) return false;
+  const idStr = String(raw.id || "").trim();
+  const docStr = String(raw.documento || raw.numeroIdentidad || raw.cedula || "")
+    .replace(/\D/g, "")
+    .trim();
+  if (idStr && EXCLUDED_INACTIVE_ID_SET.has(idStr)) return true;
+  if (docStr && EXCLUDED_INACTIVE_DOC_SET.has(docStr)) return true;
+  return false;
+}
+
+// Índice rápido de los 105 deportistas oficiales ACTIVOS con sus categorías y planes actualizados
 const OFFICIAL_ATHLETE_BY_ID = new Map<string, any>();
 const OFFICIAL_ATHLETE_BY_NAME = new Map<string, any>();
 const OFFICIAL_ATHLETE_BY_DOC = new Map<string, any>();
@@ -1060,12 +1081,34 @@ export function ensureOfficialRosterMigration(): void {
     // Limpiar supresión antigua para habilitar la nueva base oficial del Excel
     localStorage.removeItem(ATHLETES_SUPPRESS_DEMO_KEY);
 
-    // 1. Depurar deportistas ficticios y migrar categorías heredadas en `soul_local_athletes`
+    // 1. Depurar deportistas ficticios e inactivos/retirados y sincronizar categorías/planes de activos en `soul_local_athletes`
     const storedLocal: any[] = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
     if (Array.isArray(storedLocal)) {
       const cleanedLocal = storedLocal
-        .filter((item) => !isLegacyDemoAthlete(item))
+        .filter((item) => !isLegacyDemoAthlete(item) && !isExcludedInactiveAthlete(item))
         .map((item) => {
+          const official = findOfficialAthleteMatch(item);
+          if (official) {
+            return {
+              ...item,
+              id: official.id,
+              documento: official.documento,
+              group: official.group,
+              category: official.category,
+              plan: official.plan,
+              status: "Activo",
+              financialStatus: "Al día",
+              estado_pago: "al_dia",
+              valorPendiente: null,
+              nivelActual: official.nivelActual || item.nivelActual || "",
+              jornada: official.jornada || item.jornada || "",
+              ultimoMesCancelado: official.ultimoMesCancelado || null,
+              beneficio: official.beneficio || "REGULAR",
+              obsTesoreria: official.obsTesoreria || null,
+              obsAdmin: official.obsAdmin || null,
+              rosterSyncVersion: OFFICIAL_ROSTER_VERSION
+            };
+          }
           if (!item?.group || isLegacyDemoGroupName(item.group)) {
             const migrated = resolveMigratedCategoryForAthlete(item);
             return { ...item, group: migrated.group, category: migrated.category };
@@ -1077,7 +1120,9 @@ export function ensureOfficialRosterMigration(): void {
 
     const storedDeleted: any[] = JSON.parse(localStorage.getItem("soul_deleted_athletes") || "[]");
     if (Array.isArray(storedDeleted)) {
-      const cleanedDeleted = storedDeleted.filter((item) => !isLegacyDemoAthlete(item));
+      const cleanedDeleted = storedDeleted.filter(
+        (item) => !isLegacyDemoAthlete(item) && !isExcludedInactiveAthlete(item)
+      );
       localStorage.setItem("soul_deleted_athletes", JSON.stringify(cleanedDeleted));
     }
 
@@ -1149,13 +1194,15 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
     try {
       const { deleteDoc, setDoc, serverTimestamp } = await import("firebase/firestore");
 
-      // 1. Detectar y borrar en Firestore todos los documentos ficticios anteriores
-      const fakeDocs = firestoreAthletes.filter((fa) => fa?.id && isLegacyDemoAthlete(fa));
+      // 1. Detectar y borrar en Firestore todos los documentos ficticios anteriores y deportistas no activos excluidos
+      const staleDocs = firestoreAthletes.filter(
+        (fa) => fa?.id && (isLegacyDemoAthlete(fa) || isExcludedInactiveAthlete(fa))
+      );
       let purged = 0;
-      if (fakeDocs.length > 0) {
+      if (staleDocs.length > 0) {
         const CHUNK_DEL = 15;
-        for (let i = 0; i < fakeDocs.length; i += CHUNK_DEL) {
-          const chunk = fakeDocs.slice(i, i + CHUNK_DEL);
+        for (let i = 0; i < staleDocs.length; i += CHUNK_DEL) {
+          const chunk = staleDocs.slice(i, i + CHUNK_DEL);
           const delResults = await Promise.allSettled(
             chunk.map((fd) => withFirestoreTimeout(deleteDoc(doc(db, "athletes", String(fd.id))), 4500))
           );
@@ -1167,10 +1214,10 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
         }
       }
 
-      // 2. Sincronizar en Firestore los deportistas reales faltantes y migrar categorías viejas en los ya existentes
+      // 2. Sincronizar en Firestore los 105 deportistas ACTIVOS oficiales (altas + categorías/planes actualizados)
       const existingValidById = new Map<string, Record<string, any>>();
       firestoreAthletes
-        .filter((fa) => fa?.id && !isLegacyDemoAthlete(fa))
+        .filter((fa) => fa?.id && !isLegacyDemoAthlete(fa) && !isExcludedInactiveAthlete(fa))
         .forEach((fa) => existingValidById.set(String(fa.id).trim(), fa));
 
       const toSyncOfficial: Array<{ id: string; payload: Record<string, any> }> = [];
@@ -1184,17 +1231,34 @@ export async function purgeFakeAthletesAndSyncOfficialRoster(
             id: targetId,
             payload: {
               ...ia,
-              estado_pago: ia.financialStatus === "En mora" ? "en_mora" : "al_dia",
+              estado_pago: "al_dia",
+              rosterSyncVersion: OFFICIAL_ROSTER_VERSION,
               updatedAt: serverTimestamp()
             }
           });
-        } else if (!existing.group || isLegacyDemoGroupName(existing.group)) {
+        } else if (
+          existing.rosterSyncVersion !== OFFICIAL_ROSTER_VERSION ||
+          !existing.group ||
+          isLegacyDemoGroupName(existing.group)
+        ) {
           toSyncOfficial.push({
             id: targetId,
             payload: {
+              documento: ia.documento,
               group: ia.group,
               category: ia.category,
+              plan: ia.plan,
+              status: "Activo",
+              financialStatus: "Al día",
+              estado_pago: "al_dia",
+              valorPendiente: null,
               nivelActual: ia.nivelActual || existing.nivelActual || "",
+              jornada: ia.jornada || existing.jornada || "",
+              ultimoMesCancelado: ia.ultimoMesCancelado || null,
+              beneficio: ia.beneficio || "REGULAR",
+              obsTesoreria: ia.obsTesoreria || null,
+              obsAdmin: ia.obsAdmin || null,
+              rosterSyncVersion: OFFICIAL_ROSTER_VERSION,
               updatedAt: serverTimestamp()
             }
           });
@@ -1483,21 +1547,34 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
     });
   }
 
-  // 2. Datos en vivo de Firestore (excluyendo siempre los antiguos deportistas ficticios)
+  // 2. Datos en vivo de Firestore (excluyendo siempre ficticios y deportistas inactivos/retirados)
   firestoreAthletes.forEach((fa: any, idx) => {
-    if (isLegacyDemoAthlete(fa)) return;
+    if (isLegacyDemoAthlete(fa) || isExcludedInactiveAthlete(fa)) return;
     const normalized = normalizeAthlete(fa, fa.id || `fs-${idx}`);
     const matchIdx = findMatchIndex(normalized);
     if (matchIdx >= 0) {
-      list[matchIdx] = { ...list[matchIdx], ...normalized };
+      const base = list[matchIdx];
+      // Si el documento de Firestore aún es de una versión anterior a la depuración de activos (v3),
+      // preservar la categoría, plan y estado vigente del archivo de activos mientras sincroniza Firestore
+      if (fa.rosterSyncVersion !== OFFICIAL_ROSTER_VERSION) {
+        list[matchIdx] = {
+          ...normalized,
+          ...base,
+          id: base.id || normalized.id,
+          lastPaymentDate: normalized.lastPaymentDate || base.lastPaymentDate,
+          lastPaymentReference: normalized.lastPaymentReference || base.lastPaymentReference
+        };
+      } else {
+        list[matchIdx] = { ...base, ...normalized };
+      }
     } else {
       list.push(normalized);
     }
   });
 
-  // 3. Modificaciones y creaciones locales (`soul_local_athletes`) tienen máxima prioridad (excluyendo ficticios)
+  // 3. Modificaciones y creaciones locales (`soul_local_athletes`) tienen máxima prioridad (excluyendo ficticios e inactivos)
   localAthletes.forEach((la: any, idx) => {
-    if (isLegacyDemoAthlete(la)) return;
+    if (isLegacyDemoAthlete(la) || isExcludedInactiveAthlete(la)) return;
     const normalized = normalizeAthlete(la, la.id || `local-ath-${idx}`);
     const matchIdx = findMatchIndex(la);
     if (matchIdx >= 0) {
@@ -1553,11 +1630,18 @@ export async function saveAthleteToDatabase(
 
   // Copia limpia para LocalStorage (sin objetos centinela de Firebase)
   // Regla global: si un estudiante está en mora, automáticamente queda en estado "Inactivo".
-  const cleanPayload: Record<string, any> = { ...payload };
+  const cleanPayload: Record<string, any> = {
+    ...payload,
+    rosterSyncVersion: OFFICIAL_ROSTER_VERSION
+  };
   delete cleanPayload.updatedAt;
   delete cleanPayload.createdAt;
   if (isAthleteInMora(cleanPayload)) {
     cleanPayload.status = "Inactivo";
+  }
+  // Si el administrador crea o reactiva manualmente a un deportista que antes estaba inactivo, permitirlo explícitamente
+  if (isExcludedInactiveAthlete({ ...cleanPayload, id: targetId })) {
+    cleanPayload.reactivatedAt = Date.now();
   }
 
   try {

@@ -2,7 +2,8 @@ import {
   db,
   ensureOfficialRosterMigration,
   isDemoAthletesSuppressed,
-  isLegacyDemoAthlete
+  isLegacyDemoAthlete,
+  isExcludedInactiveAthlete
 } from "@/lib/firebase";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { PAYMENT_PLANS, getPlanDetails, type PaymentPlanInfo } from "@/lib/plans";
@@ -238,7 +239,7 @@ export async function lookupPublicAthleteByDocument(
       if (!snap.empty) {
         const docSnap = snap.docs[0];
         const rawData = { id: docSnap.id, ...docSnap.data() };
-        if (!isLegacyDemoAthlete(rawData)) {
+        if (!isLegacyDemoAthlete(rawData) && !isExcludedInactiveAthlete(rawData)) {
           return toPublicAthleteRecord(docSnap.id, rawData);
         }
       }
@@ -252,7 +253,11 @@ export async function lookupPublicAthleteByDocument(
   let localAthletes: any[] = [];
   try {
     const parsed = JSON.parse(localStorage.getItem("soul_local_athletes") || "[]");
-    if (Array.isArray(parsed)) localAthletes = parsed.filter((item) => !isLegacyDemoAthlete(item));
+    if (Array.isArray(parsed)) {
+      localAthletes = parsed.filter(
+        (item) => !isLegacyDemoAthlete(item) && !isExcludedInactiveAthlete(item)
+      );
+    }
   } catch {}
 
   const fallbackPool = [

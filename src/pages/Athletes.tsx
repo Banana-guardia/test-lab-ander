@@ -244,9 +244,9 @@ export default function Athletes() {
         .then((res) => {
           if (res.purged > 0 || res.synced > 0) {
             showToast(
-              "Base Oficial Sincronizada",
+              "Base de Activos Sincronizada",
               "al_dia",
-              `Se eliminaron ${res.purged} registro(s) ficticio(s) y se sincronizaron ${res.synced} deportista(s) reales del Excel.`
+              `Se depuraron ${res.purged} registro(s) no activos/anteriores y se sincronizaron ${res.synced} deportista(s) activos.`
             );
           }
         })
