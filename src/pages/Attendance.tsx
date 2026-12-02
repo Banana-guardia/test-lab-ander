@@ -33,10 +33,7 @@ import {
   exportAttendanceHistoryCsv,
   parseAttendanceCsv
 } from "@/lib/attendanceCsv";
-import {
-  buildCourtesyEnrollmentMessagePreview,
-  sendCourtesyEnrollmentBotMessage
-} from "@/lib/whatsappMoraService";
+import { sendCourtesyEnrollmentBotMessage } from "@/lib/whatsappMoraService";
 import { OFFICIAL_CLUB_GROUP_NAMES, DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -71,7 +68,6 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
-  Send,
   Sparkles
 } from "lucide-react";
 
@@ -1025,30 +1021,8 @@ export default function Attendance() {
     }
   };
 
-  const handleSendCourtesyLinkFromAttendance = async (
-    entry: CompletedCourtesyFollowUp,
-    mode: "bot" | "whatsapp"
-  ) => {
+  const handleSendCourtesyLinkFromAttendance = async (entry: CompletedCourtesyFollowUp) => {
     const linkUrl = getPublicEnrollmentLink();
-
-    if (mode === "whatsapp") {
-      const digits = (entry.phone || "").replace(/\D/g, "");
-      const phone = digits.startsWith("57") ? digits : `57${digits}`;
-      const msg = buildCourtesyEnrollmentMessagePreview({
-        nombre: entry.name,
-        nivel: entry.nivel,
-        grupoTomado: entry.group,
-        linkInscripcion: linkUrl
-      });
-      markCourtesyEnrollmentLinkSentLocal(entry.courtesyId, linkUrl);
-      setCompletedCourtesyFollowUps((prev) =>
-        prev.map((it) =>
-          it.courtesyId === entry.courtesyId ? { ...it, sent: true, error: undefined } : it
-        )
-      );
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
-      return;
-    }
 
     setCompletedCourtesyFollowUps((prev) =>
       prev.map((it) =>
@@ -1084,7 +1058,7 @@ export default function Attendance() {
             ? {
                 ...it,
                 sendingBot: false,
-                error: err?.message || "Bot no disponible. Usa WhatsApp Directo."
+                error: err?.message || "El Bot de WhatsApp no respondió. Verifica la conexión y vuelve a intentar."
               }
             : it
         )
@@ -2198,7 +2172,7 @@ export default function Attendance() {
                             type="button"
                             size="sm"
                             disabled={entry.sendingBot}
-                            onClick={() => handleSendCourtesyLinkFromAttendance(entry, "bot")}
+                            onClick={() => handleSendCourtesyLinkFromAttendance(entry)}
                             className="h-8 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                           >
                             {entry.sendingBot ? (
@@ -2207,17 +2181,6 @@ export default function Attendance() {
                               <Bot className="w-3.5 h-3.5" />
                             )}
                             <span>{entry.sent ? "Reenviar Link (Bot)" : "Enviar Link (Bot)"}</span>
-                          </Button>
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleSendCourtesyLinkFromAttendance(entry, "whatsapp")}
-                            className="h-8 px-3 text-xs font-bold border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-500/40 dark:text-emerald-300 gap-1.5"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>WhatsApp Directo</span>
                           </Button>
                         </div>
                       </div>

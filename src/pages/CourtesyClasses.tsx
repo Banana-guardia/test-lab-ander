@@ -38,16 +38,13 @@ import {
   ClipboardList,
   Clock,
   Copy,
-  ExternalLink,
   Eye,
   Flag,
   Link2,
   MapPin,
-  MessageCircle,
   Phone,
   RefreshCw,
   Search,
-  Send,
   Sparkles,
   Trash2,
   UserCheck,
@@ -94,12 +91,6 @@ export interface CourtesyClassRecord {
 const LOCAL_STORAGE_KEY = "soul_local_clases_cortesia";
 const PUBLIC_ENROLLMENT_URL_KEY = "soul_public_enrollment_url";
 const DEFAULT_SEDE = "Parque del Country Sur";
-
-function normalizePhoneForWaMe(rawPhone: string): string {
-  const digits = String(rawPhone || "").replace(/\D/g, "");
-  if (!digits) return "";
-  return digits.startsWith("57") ? digits : `57${digits}`;
-}
 
 export default function CourtesyClasses() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -515,10 +506,10 @@ export default function CourtesyClasses() {
       } catch (botErr: any) {
         const errMsg =
           botErr?.message ||
-          "No se pudo conectar con el Bot de WhatsApp. Puedes enviar el aviso al instante con WhatsApp Directo.";
+          "No se pudo conectar con el Bot de WhatsApp. Verifica la conexión con 'Probar Bot WhatsApp' y vuelve a intentar.";
         setBotAssignErrorById((prev) => ({ ...prev, [item.id]: errMsg }));
         showBanner(
-          `Clase "${chosenGroup}" (${chosenSchedule}) guardada para ${savedItem.nombre}, pero el Bot no respondió. Usa el botón "WhatsApp Directo" para notificarle ahora.`,
+          `Clase "${chosenGroup}" (${chosenSchedule}) guardada para ${savedItem.nombre}, pero el Bot de WhatsApp no respondió. Revisa la conexión del Bot y pulsa Reintentar.`,
           "warning"
         );
       }
@@ -539,11 +530,9 @@ export default function CourtesyClasses() {
 
   /**
    * Finaliza la clase de cortesía con la decisión del estudiante:
-   * - Si quiere seguir: puede enviar el link inmediatamente por Bot, por WhatsApp Directo, o guardar para después.
+   * - Si quiere seguir: envía el link automáticamente vía Bot de WhatsApp o guarda para enviar después.
    */
-  const handleConfirmFinalizeClass = async (
-    mode: "bot" | "whatsapp_directo" | "save_only"
-  ) => {
+  const handleConfirmFinalizeClass = async (mode: "bot" | "save_only") => {
     const item = finalizeTargetRecord;
     if (!item) return;
 
@@ -574,12 +563,12 @@ export default function CourtesyClasses() {
         setFinalizeTargetId(null);
         if (finalizeDecision === "si") {
           showBanner(
-            `Clase finalizada para "${item.nombre}". Quedó marcado como "Quiere seguir" en Clases Tomadas para enviarle el formulario.`
+            `Clase finalizada para "${item.nombre}". Quedó marcado como "Quiere seguir" en Clases Finalizadas para enviarle el link por el Bot.`
           );
           switchSection("bot");
         } else if (finalizeDecision === "pendiente") {
           showBanner(
-            `Clase finalizada para "${item.nombre}". Quedó en seguimiento dentro de Clases Tomadas.`
+            `Clase finalizada para "${item.nombre}". Quedó en seguimiento dentro de Clases Finalizadas.`
           );
           switchSection("bot");
         } else {
@@ -590,26 +579,7 @@ export default function CourtesyClasses() {
         return;
       }
 
-      if (mode === "whatsapp_directo") {
-        const waUrl = buildManualWhatsAppEnrollUrl(savedItem, cleanUrl);
-        const nowIso = new Date().toISOString();
-        await persistCourtesyPatch(savedItem, {
-          quiereSeguir: "si",
-          linkInscripcionEnviado: true,
-          linkInscripcionEnviadoAt: nowIso,
-          linkInscripcionUrl: cleanUrl,
-          pendienteEnvioInscripcion: false
-        });
-        window.open(waUrl, "_blank", "noopener,noreferrer");
-        setFinalizeTargetId(null);
-        switchSection("bot");
-        showBanner(
-          `Clase finalizada para "${item.nombre}" y WhatsApp abierto con el link del formulario de inscripción.`
-        );
-        return;
-      }
-
-      // mode === "bot"
+      // mode === "bot" (envío 100% automático por Bot de WhatsApp)
       setSendingEnrollBotId(item.id);
       try {
         const res = await sendCourtesyEnrollmentBotMessage({
@@ -639,12 +609,12 @@ export default function CourtesyClasses() {
         setFinalizeTargetId(null);
         switchSection("bot");
         showBanner(
-          `¡Clase finalizada y link del formulario enviado por Bot WhatsApp a ${savedItem.nombre} (${res.telefono || savedItem.telefono})!`
+          `¡Clase finalizada y link del formulario enviado automáticamente por el Bot de WhatsApp a ${savedItem.nombre} (${res.telefono || savedItem.telefono})!`
         );
       } catch (botErr: any) {
         const errMsg =
           botErr?.message ||
-          "No se pudo comunicar con el Bot de WhatsApp. La clase ya quedó finalizada; puedes enviar el link ahora mismo con WhatsApp Directo.";
+          "No se pudo comunicar con el Bot de WhatsApp. La clase ya quedó finalizada; verifica el Bot y vuelve a pulsar Enviar Link (Bot).";
         setFinalizeBotError(errMsg);
         setBotEnrollErrorById((prev) => ({ ...prev, [item.id]: errMsg }));
       } finally {
@@ -805,24 +775,12 @@ export default function CourtesyClasses() {
     } catch (err: any) {
       const errMsg =
         err?.message ||
-        "No se pudo comunicar con el Bot de WhatsApp. Puedes usar WhatsApp Directo para compartir el link al instante.";
+        "No se pudo comunicar con el Bot de WhatsApp. Verifica que el servidor del Bot esté activo y vuelve a intentar.";
       setBotEnrollErrorById((prev) => ({ ...prev, [item.id]: errMsg }));
       showBanner(`Error con Bot WhatsApp para ${item.nombre}: ${errMsg}`, "error");
     } finally {
       setSendingEnrollBotId(null);
     }
-  };
-
-  const handleTrackDirectEnrollWhatsApp = async (item: CourtesyClassRecord) => {
-    const cleanUrl = enrollmentFormUrl.trim() || `${window.location.origin}/inscripcion`;
-    await persistCourtesyPatch(item, {
-      quiereSeguir: "si",
-      linkInscripcionEnviado: true,
-      linkInscripcionEnviadoAt: new Date().toISOString(),
-      linkInscripcionUrl: cleanUrl,
-      pendienteEnvioInscripcion: false
-    });
-    showBanner(`Se abrió WhatsApp con el link de inscripción para "${item.nombre}".`);
   };
 
   const handleCopyEnrollmentLink = async (id: string) => {
@@ -858,44 +816,6 @@ export default function CourtesyClasses() {
       }
     }
     return "Reciente";
-  };
-
-  const buildWhatsAppConfirmUrl = (
-    item: CourtesyClassRecord,
-    overrides?: { grupo?: string; horario?: string; fechaClase?: string }
-  ) => {
-    const phone = normalizePhoneForWaMe(item.telefono);
-    const grupo = (overrides?.grupo ?? getEffectiveGroup(item) ?? "").trim() || "Clase de cortesía";
-    const horario =
-      (overrides?.horario ?? getEffectiveSchedule(item) ?? "").trim() ||
-      item.diaPreferido ||
-      "Por confirmar";
-    const fechaClase = (overrides?.fechaClase ?? getEffectiveDate(item) ?? "").trim();
-    const meta = getGroupMeta(grupo);
-
-    const msg = buildCourtesyAssignmentMessagePreview({
-      nombre: item.nombre,
-      grupo,
-      horario,
-      fechaClase,
-      sede: meta?.location || item.sede || DEFAULT_SEDE,
-      nivel: item.nivel,
-      entrenador: meta?.coach || item.assignedCoach
-    });
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-  };
-
-  const buildManualWhatsAppEnrollUrl = (item: CourtesyClassRecord, customUrl?: string) => {
-    const phone = normalizePhoneForWaMe(item.telefono);
-    const msg = buildCourtesyEnrollmentMessagePreview({
-      nombre: item.nombre,
-      nivel: item.nivel,
-      tiempoEntrenando: item.tiempoEntrenando,
-      grupoTomado: item.claseTomadaGrupo || item.assignedGroup,
-      linkInscripcion:
-        (customUrl || enrollmentFormUrl).trim() || `${window.location.origin}/inscripcion`
-    });
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   };
 
   const counts = useMemo(() => {
@@ -1422,21 +1342,6 @@ export default function CourtesyClasses() {
                               : "Asignar y Notificar (Bot)"}
                           </span>
                         </Button>
-
-                        <a
-                          href={buildWhatsAppConfirmUrl(item, {
-                            grupo: selectedDraftGroup,
-                            horario: selectedDraftSchedule,
-                            fechaClase: selectedDraftDate
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0"
-                          title="Enviar manualmente esta clase y horario por WhatsApp"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>WhatsApp</span>
-                        </a>
                       </div>
                     </div>
 
@@ -1446,19 +1351,17 @@ export default function CourtesyClasses() {
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                           <span className="break-words">{assignErr}</span>
                         </span>
-                        <a
-                          href={buildWhatsAppConfirmUrl(item, {
-                            grupo: selectedDraftGroup,
-                            horario: selectedDraftSchedule,
-                            fechaClase: selectedDraftDate
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 underline shrink-0"
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isSendingAssign}
+                          onClick={() => handleAssignClassAndNotify(item, { notifyBot: true })}
+                          className="h-7 px-2.5 text-xs font-bold border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-200 shrink-0 gap-1"
                         >
-                          <span>Abrir WhatsApp Directo</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Reintentar Bot</span>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1521,7 +1424,7 @@ export default function CourtesyClasses() {
                     <span>Clases Finalizadas — Compartir Link de Inscripción por WhatsApp</span>
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                    Si el aspirante desea continuar en el club, envíale el formulario oficial por Bot de WhatsApp o WhatsApp Directo.
+                    Si el aspirante desea continuar en el club, el Bot de WhatsApp le enviará automáticamente el formulario oficial de inscripción.
                   </p>
                 </div>
 
@@ -1624,7 +1527,7 @@ export default function CourtesyClasses() {
                           </div>
                         </div>
 
-                        {/* Controles: ¿Quiere seguir? + Bot WhatsApp + WhatsApp Directo */}
+                        {/* Controles: ¿Quiere seguir? + Envío automático por Bot WhatsApp */}
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <select
                             aria-label={`¿Quiere seguir ${item.nombre}?`}
@@ -1664,18 +1567,6 @@ export default function CourtesyClasses() {
                             </span>
                           </Button>
 
-                          <a
-                            href={buildManualWhatsAppEnrollUrl(item)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => handleTrackDirectEnrollWhatsApp(item)}
-                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors"
-                            title="Abrir WhatsApp directamente con el link del formulario de inscripción"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>WhatsApp Directo</span>
-                          </a>
-
                           <Button
                             type="button"
                             size="sm"
@@ -1695,16 +1586,17 @@ export default function CourtesyClasses() {
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                             <span className="break-words">{errText}</span>
                           </span>
-                          <a
-                            href={buildManualWhatsAppEnrollUrl(item)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => handleTrackDirectEnrollWhatsApp(item)}
-                            className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 underline shrink-0"
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isSending}
+                            onClick={() => handleSendViaWhatsAppBot(item)}
+                            className="h-7 px-2.5 text-xs font-bold border-rose-300 text-rose-800 hover:bg-rose-100 dark:border-rose-500/40 dark:text-rose-200 shrink-0 gap-1"
                           >
-                            <span>Enviar por WhatsApp Directo</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Reintentar Bot</span>
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -1861,17 +1753,6 @@ export default function CourtesyClasses() {
                           : "Finalizar y Enviar Link (Bot)"}
                       </span>
                     </Button>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={isSending || updatingId === item.id}
-                      onClick={() => handleConfirmFinalizeClass("whatsapp_directo")}
-                      className="h-10 px-4 text-xs sm:text-sm font-bold border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:text-emerald-300 gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Abrir WhatsApp</span>
-                    </Button>
                   </div>
 
                   <button
@@ -1880,7 +1761,7 @@ export default function CourtesyClasses() {
                     onClick={() => handleConfirmFinalizeClass("save_only")}
                     className="w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 py-1"
                   >
-                    Solo finalizar clase y enviar link más tarde
+                    Solo finalizar clase y enviar link luego por Bot
                   </button>
                 </div>
               )}
@@ -1971,18 +1852,12 @@ export default function CourtesyClasses() {
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200/80 dark:border-zinc-800">
                   <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 dark:text-zinc-400 block">
-                    WhatsApp / Teléfono
+                    WhatsApp / Teléfono (Bot)
                   </span>
-                  <a
-                    href={buildWhatsAppConfirmUrl(item)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
-                  >
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
                     <Phone className="w-3.5 h-3.5" />
-                    <span>{item.telefono}</span>
-                    <MessageCircle className="w-3.5 h-3.5" />
-                  </a>
+                    <span>{item.telefono || "Sin teléfono"}</span>
+                  </span>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200/80 dark:border-zinc-800">
@@ -2129,20 +2004,6 @@ export default function CourtesyClasses() {
                   >
                     Solo guardar
                   </Button>
-
-                  <a
-                    href={buildWhatsAppConfirmUrl(item, {
-                      grupo: selectedDraftGroup,
-                      horario: selectedDraftSchedule,
-                      fechaClase: selectedDraftDate
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </a>
                 </div>
               </div>
 
@@ -2210,18 +2071,6 @@ export default function CourtesyClasses() {
                           : "Enviar Link por Bot WhatsApp"}
                       </span>
                     </Button>
-
-                    <a
-                      href={buildManualWhatsAppEnrollUrl(item)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => handleTrackDirectEnrollWhatsApp(item)}
-                      className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
-                    >
-                      <Send className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>WhatsApp Directo</span>
-                      <ExternalLink className="w-3 h-3 opacity-70" />
-                    </a>
                   </div>
                 </div>
               )}

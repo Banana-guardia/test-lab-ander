@@ -199,10 +199,42 @@ export function buildOverdueMessagePreview(params: {
 }
 
 /**
- * Resuelve la URL base del backend (`serve-public.js`).
+ * Resuelve las URLs candidatas del backend de Bot WhatsApp:
+ * - En HTTPS (Netlify / Vercel): usa el mismo origen (`/api/whatsapp/*` vía función serverless).
+ * - En HTTP local / LAN: intenta primero el proxy de Vite (`/api/whatsapp/*`), luego el puerto 3000 (`serve-public.js`).
+ */
+function resolveBackendUrls(endpoint: string): string[] {
+  const candidates: string[] = [];
+
+  try {
+    const customBase = localStorage.getItem("soul_whatsapp_bot_api_url")?.trim();
+    if (customBase) {
+      candidates.push(`${customBase.replace(/\/+$/, "")}${endpoint}`);
+    }
+  } catch {}
+
+  candidates.push(endpoint);
+
+  if (typeof window !== "undefined" && window.location.protocol === "http:") {
+    const host = window.location.hostname || "localhost";
+    const hostUrl = `http://${host}:3000${endpoint}`;
+    if (!candidates.includes(hostUrl)) {
+      candidates.push(hostUrl);
+    }
+    const localUrl = `http://localhost:3000${endpoint}`;
+    if (!candidates.includes(localUrl)) {
+      candidates.push(localUrl);
+    }
+  }
+
+  return candidates;
+}
+
+/**
+ * Ejecuta una petición contra el backend del Bot de WhatsApp (`serve-public.js`, Netlify Function o Vercel Function).
  */
 async function requestBackendApi<T>(endpoint: string, init?: RequestInit): Promise<T> {
-  const urlsToTry = [endpoint, `http://localhost:3000${endpoint}`];
+  const urlsToTry = resolveBackendUrls(endpoint);
   let lastError: Error | null = null;
 
   for (const url of urlsToTry) {
@@ -220,7 +252,9 @@ async function requestBackendApi<T>(endpoint: string, init?: RequestInit): Promi
       try {
         data = JSON.parse(text);
       } catch {
-        throw new Error(`Respuesta no JSON desde ${url}: ${text.slice(0, 120)}`);
+        throw new Error(
+          `El servidor no devolvió JSON en ${url}. Verifica que el servidor del Bot WhatsApp esté activo.`
+        );
       }
 
       if (!response.ok && !("reachable" in data)) {
@@ -233,14 +267,14 @@ async function requestBackendApi<T>(endpoint: string, init?: RequestInit): Promi
         err?.message &&
         !err.message.includes("Failed to fetch") &&
         !err.message.includes("NetworkError") &&
-        !err.message.includes("Respuesta no JSON")
+        !err.message.includes("no devolvió JSON")
       ) {
         throw err;
       }
     }
   }
 
-  throw lastError || new Error("No se pudo conectar con el servidor backend de cobros.");
+  throw lastError || new Error("No se pudo conectar con el servidor del Bot de WhatsApp.");
 }
 
 /**
