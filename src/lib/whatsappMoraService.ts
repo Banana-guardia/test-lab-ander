@@ -286,6 +286,20 @@ export async function sendCobroMoraMasivo(
   });
 }
 
+export interface CourtesyAssignmentBotResponse {
+  success: boolean;
+  cortesiaId?: string;
+  nombre?: string;
+  telefono?: string;
+  grupo?: string;
+  horario?: string;
+  fechaClase?: string;
+  sede?: string;
+  sentAt?: string;
+  mensajeEnviado?: string;
+  error?: string;
+}
+
 export interface CourtesyEnrollmentBotResponse {
   success: boolean;
   cortesiaId?: string;
@@ -295,6 +309,95 @@ export interface CourtesyEnrollmentBotResponse {
   sentAt?: string;
   mensajeEnviado?: string;
   error?: string;
+}
+
+/**
+ * Formatea una fecha ISO (YYYY-MM-DD) en español sin desfase de zona horaria.
+ */
+export function formatSpanishCourtesyDate(rawDate?: string): string {
+  const value = String(rawDate || "").trim();
+  if (!value) return "";
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return value;
+  const [, y, m, d] = match;
+  const parsed = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("es-CO", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  }).format(parsed);
+}
+
+/**
+ * Vista previa del mensaje de asignación de clase y horario de cortesía (Bot WhatsApp y WhatsApp Directo).
+ */
+export function buildCourtesyAssignmentMessagePreview(params: {
+  nombre: string;
+  grupo: string;
+  horario: string;
+  fechaClase?: string;
+  sede?: string;
+  nivel?: string;
+  entrenador?: string;
+}): string {
+  const safeName = (params.nombre || "Deportista").trim();
+  const safeGroup = (params.grupo || "Clase de Cortesía").trim();
+  const safeSchedule = (params.horario || "Por confirmar").trim();
+  const safeSede = (params.sede || "Parque del Country Sur").trim();
+  const formattedDate = formatSpanishCourtesyDate(params.fechaClase);
+
+  const lines = [
+    `🏐 *CLUB DE VOLEIBOL SOUL — #estilosoul*`,
+    ``,
+    `¡Hola *${safeName}*! Tu clase de cortesía gratuita ya quedó agendada. 🙌`,
+    ``,
+    `📋 *Detalles de tu clase asignada:*`,
+    `• *Clase / Grupo:* ${safeGroup}`,
+    `• *Horario:* ${safeSchedule}`
+  ];
+
+  if (formattedDate) {
+    lines.push(`• *Fecha:* ${formattedDate}`);
+  }
+  lines.push(`• *Sede:* ${safeSede}`);
+  if (params.nivel) {
+    lines.push(`• *Nivel / Categoría:* ${params.nivel.trim()}`);
+  }
+  if (params.entrenador) {
+    lines.push(`• *Entrenador:* ${params.entrenador.trim()}`);
+  }
+
+  lines.push(
+    ``,
+    `Te recomendamos llegar 10 minutos antes con ropa deportiva cómoda, tenis adecuados e hidratación.`,
+    `Si tienes alguna novedad o necesitas reprogramar, escríbenos por este mismo medio. ¡Te esperamos en cancha! 🏐✨`
+  );
+
+  return lines.join("\n");
+}
+
+/**
+ * 4A. POST /api/whatsapp/enviar-asignacion-cortesia
+ * Notifica automáticamente vía Bot Baileys la clase y horario asignado a un aspirante de cortesía.
+ */
+export async function sendCourtesyAssignmentBotMessage(payload: {
+  cortesiaId: string;
+  nombre: string;
+  telefono: string;
+  grupo: string;
+  horario: string;
+  fechaClase?: string;
+  sede?: string;
+  nivel?: string;
+  entrenador?: string;
+  customMessage?: string;
+}): Promise<CourtesyAssignmentBotResponse> {
+  return requestBackendApi<CourtesyAssignmentBotResponse>("/api/whatsapp/enviar-asignacion-cortesia", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
 }
 
 /**
@@ -324,7 +427,7 @@ export function buildCourtesyEnrollmentMessagePreview(params: {
 }
 
 /**
- * 4. POST /api/whatsapp/enviar-inscripcion-cortesia
+ * 4B. POST /api/whatsapp/enviar-inscripcion-cortesia
  * Envía el enlace del formulario de inscripción vía Bot Baileys tras tomar la clase de cortesía.
  */
 export async function sendCourtesyEnrollmentBotMessage(payload: {
@@ -335,6 +438,8 @@ export async function sendCourtesyEnrollmentBotMessage(payload: {
   tiempoEntrenando?: string;
   grupoTomado?: string;
   linkInscripcion: string;
+  quiereSeguir?: string;
+  customMessage?: string;
 }): Promise<CourtesyEnrollmentBotResponse> {
   return requestBackendApi<CourtesyEnrollmentBotResponse>("/api/whatsapp/enviar-inscripcion-cortesia", {
     method: "POST",

@@ -859,6 +859,167 @@ export async function sendMassiveOverdueReminders(options = {}) {
 }
 
 /**
+ * Formatea una fecha ISO (YYYY-MM-DD) a formato legible en español sin desfase de zona horaria.
+ */
+function formatCourtesyDateEs(rawDate) {
+  const value = String(rawDate || '').trim();
+  if (!value) return '';
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return value;
+  const [, y, m, d] = match;
+  const parsed = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('es-CO', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  }).format(parsed);
+}
+
+/**
+ * Construye el mensaje de confirmación de clase de cortesía y horario asignado para el aspirante.
+ */
+export function buildCourtesyAssignmentMessage({
+  nombre,
+  grupo,
+  horario,
+  fechaClase,
+  sede,
+  nivel,
+  entrenador
+}) {
+  const safeName = String(nombre || 'Deportista').trim();
+  const safeGroup = String(grupo || 'Clase de Cortesía').trim();
+  const safeSchedule = String(horario || 'Por confirmar').trim();
+  const safeSede = String(sede || 'Parque del Country Sur').trim();
+  const formattedDate = formatCourtesyDateEs(fechaClase);
+
+  const lines = [
+    `🏐 *CLUB DE VOLEIBOL SOUL — #estilosoul*`,
+    ``,
+    `¡Hola *${safeName}*! Tu clase de cortesía gratuita ya quedó agendada. 🙌`,
+    ``,
+    `📋 *Detalles de tu clase asignada:*`,
+    `• *Clase / Grupo:* ${safeGroup}`,
+    `• *Horario:* ${safeSchedule}`
+  ];
+
+  if (formattedDate) {
+    lines.push(`• *Fecha:* ${formattedDate}`);
+  }
+  lines.push(`• *Sede:* ${safeSede}`);
+  if (nivel) {
+    lines.push(`• *Nivel / Categoría:* ${String(nivel).trim()}`);
+  }
+  if (entrenador) {
+    lines.push(`• *Entrenador:* ${String(entrenador).trim()}`);
+  }
+
+  lines.push(
+    ``,
+    `Te recomendamos llegar 10 minutos antes con ropa deportiva cómoda, tenis adecuados e hidratación.`,
+    `Si tienes alguna novedad o necesitas reprogramar, escríbenos por este mismo medio. ¡Te esperamos en cancha! 🏐✨`
+  );
+
+  return lines.join('\n');
+}
+
+/**
+ * Envía automáticamente vía Bot de WhatsApp (Baileys) la notificación de clase y horario asignado
+ * a un aspirante de clase de cortesía.
+ */
+export async function sendCourtesyAssignmentWhatsApp(payload = {}) {
+  const cortesiaId = payload.cortesiaId || payload.id || '';
+  const nombre = String(payload.nombre || 'Deportista').trim();
+  const rawPhone = payload.telefono || payload.phone || payload.whatsapp || '';
+  const telefono = sanitizePhone(rawPhone);
+
+  if (!telefono || telefono.length < 10) {
+    throw new Error(
+      `El registro de cortesía "${nombre}" no tiene un número de WhatsApp válido (valor actual: "${rawPhone || 'vacío'}" -> sanitizado: "${telefono || 'vacío'}").`
+    );
+  }
+
+  const grupo = String(payload.grupo || payload.assignedGroup || '').trim();
+  const horario = String(payload.horario || payload.assignedSchedule || '').trim();
+  const fechaClase = String(payload.fechaClase || payload.assignedDate || '').trim();
+  const sede = String(payload.sede || 'Parque del Country Sur').trim();
+  const nivel = String(payload.nivel || '').trim();
+  const entrenador = String(payload.entrenador || payload.assignedCoach || '').trim();
+
+  if (!grupo) {
+    throw new Error('Debes indicar la clase o grupo asignado antes de notificar al aspirante.');
+  }
+  if (!horario) {
+    throw new Error('Debes indicar el horario de la clase asignada antes de notificar al aspirante.');
+  }
+
+  const message =
+    payload.customMessage && String(payload.customMessage).trim()
+      ? String(payload.customMessage).trim()
+      : buildCourtesyAssignmentMessage({
+          nombre,
+          grupo,
+          horario,
+          fechaClase,
+          sede,
+          nivel,
+          entrenador
+        });
+
+  const botResult = await dispatchToBaileysBot(telefono, message);
+  const sentAtISO = new Date().toISOString();
+
+  if (cortesiaId && !String(cortesiaId).startsWith('cortesia-') && !String(cortesiaId).startsWith('local-')) {
+    try {
+      await updateDoc(doc(db, 'clases_cortesia', cortesiaId), {
+        assignedGroup: grupo,
+        assignedSchedule: horario,
+        ...(fechaClase ? { assignedDate: fechaClase } : {}),
+        ...(sede ? { sede } : {}),
+        ...(entrenador ? { assignedCoach: entrenador } : {}),
+        estado: 'Confirmada',
+        asignacionNotificadaBot: true,
+        asignacionNotificadaAt: sentAtISO
+      });
+    } catch (_) {}
+  }
+
+  try {
+    fs.appendFileSync(
+      path.join(LOGS_DIR, 'whatsapp-cortesia.jsonl'),
+      JSON.stringify({
+        timestamp: sentAtISO,
+        type: 'ASIGNACION_CORTESIA',
+        cortesiaId,
+        nombre,
+        telefono,
+        grupo,
+        horario,
+        fechaClase,
+        sede,
+        botStatus: botResult.status
+      }) + '\n'
+    );
+  } catch (_) {}
+
+  return {
+    success: true,
+    cortesiaId,
+    nombre,
+    telefono,
+    grupo,
+    horario,
+    fechaClase,
+    sede,
+    sentAt: sentAtISO,
+    mensajeEnviado: message,
+    botResult
+  };
+}
+
+/**
  * Construye el mensaje de invitación oficial al formulario de inscripción tras tomar la clase de cortesía.
  */
 export function buildCourtesyEnrollmentMessage({
@@ -919,12 +1080,14 @@ export async function sendCourtesyEnrollmentWhatsApp(payload = {}) {
   const botResult = await dispatchToBaileysBot(telefono, message);
   const sentAtISO = new Date().toISOString();
 
-  if (cortesiaId && !String(cortesiaId).startsWith('cortesia-')) {
+  if (cortesiaId && !String(cortesiaId).startsWith('cortesia-') && !String(cortesiaId).startsWith('local-')) {
     try {
       await updateDoc(doc(db, 'clases_cortesia', cortesiaId), {
         linkInscripcionEnviado: true,
         linkInscripcionEnviadoAt: sentAtISO,
-        linkInscripcionUrl: linkInscripcion
+        linkInscripcionUrl: linkInscripcion,
+        pendienteEnvioInscripcion: false,
+        quiereSeguir: payload.quiereSeguir || 'si'
       });
     } catch (_) {}
   }
@@ -934,6 +1097,7 @@ export async function sendCourtesyEnrollmentWhatsApp(payload = {}) {
       path.join(LOGS_DIR, 'whatsapp-cortesia.jsonl'),
       JSON.stringify({
         timestamp: sentAtISO,
+        type: 'INSCRIPCION_CORTESIA',
         cortesiaId,
         nombre,
         telefono,
@@ -1085,7 +1249,28 @@ export async function handleMoraAndWhatsAppRoutes(req, res) {
     return;
   }
 
-  // 4. POST /api/whatsapp/enviar-inscripcion-cortesia (Envío del link de inscripción tras clase de cortesía)
+  // 4. POST /api/whatsapp/enviar-asignacion-cortesia (Notificación de clase y horario asignado)
+  if (req.method === 'POST' && cleanUrl === '/api/whatsapp/enviar-asignacion-cortesia') {
+    try {
+      const payload = await readJsonBody();
+      const result = await sendCourtesyAssignmentWhatsApp(payload);
+
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      console.error('❌ [POST /api/whatsapp/enviar-asignacion-cortesia] Error:', err.message);
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          success: false,
+          error: err.message || 'Error al notificar clase y horario de cortesía por el bot de WhatsApp'
+        })
+      );
+    }
+    return;
+  }
+
+  // 5. POST /api/whatsapp/enviar-inscripcion-cortesia (Envío del link de inscripción tras clase de cortesía)
   if (req.method === 'POST' && cleanUrl === '/api/whatsapp/enviar-inscripcion-cortesia') {
     try {
       const payload = await readJsonBody();

@@ -33,11 +33,16 @@ import {
   exportAttendanceHistoryCsv,
   parseAttendanceCsv
 } from "@/lib/attendanceCsv";
+import {
+  buildCourtesyEnrollmentMessagePreview,
+  sendCourtesyEnrollmentBotMessage
+} from "@/lib/whatsappMoraService";
 import { OFFICIAL_CLUB_GROUP_NAMES, DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { 
+  Bot,
   Check, 
   X, 
   Clock, 
@@ -65,7 +70,9 @@ import {
   Package,
   Download,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Send,
+  Sparkles
 } from "lucide-react";
 
 interface StudentAttendance {
@@ -80,6 +87,19 @@ interface StudentAttendance {
   courtesyId?: string;
   courtesyNivel?: string;
   courtesyPhone?: string;
+  courtesySchedule?: string;
+  courtesyLinkSent?: boolean;
+}
+
+interface CompletedCourtesyFollowUp {
+  courtesyId: string;
+  name: string;
+  phone: string;
+  nivel?: string;
+  group: string;
+  sendingBot?: boolean;
+  sent?: boolean;
+  error?: string;
 }
 
 interface AttendanceSession {
@@ -147,6 +167,7 @@ export default function Attendance() {
   const [athletesSyncTick, setAthletesSyncTick] = useState<number>(0);
   const [courtesyRecords, setCourtesyRecords] = useState<any[]>([]);
   const [courtesyCompletedCount, setCourtesyCompletedCount] = useState<number>(0);
+  const [completedCourtesyFollowUps, setCompletedCourtesyFollowUps] = useState<CompletedCourtesyFollowUp[]>([]);
   const [csvNotice, setCsvNotice] = useState<string | null>(null);
   const attendanceCsvInputRef = useRef<HTMLInputElement | null>(null);
   const [hasInitializedCoachGroup, setHasInitializedCoachGroup] = useState<boolean>(!!initialQueryGroup);
@@ -521,7 +542,9 @@ export default function Attendance() {
           isCourtesy: true,
           courtesyId: c.id,
           courtesyNivel: c.nivel || "",
-          courtesyPhone: c.telefono || ""
+          courtesyPhone: c.telefono || "",
+          courtesySchedule: c.assignedSchedule || "",
+          courtesyLinkSent: !!c.linkInscripcionEnviado
         }));
 
       const combinedRoster: StudentAttendance[] = [...assignedCourtesyStudents, ...groupAthletes];
@@ -874,6 +897,7 @@ export default function Attendance() {
       // 3. Sincronizar estado de Clases de Cortesía que asistieron o faltaron en esta clase
       const courtesyStudentsInList = students.filter((s) => s.isCourtesy && s.courtesyId);
       let completedCourtesyThisSave = 0;
+      const completedFollowUps: CompletedCourtesyFollowUp[] = [];
 
       if (courtesyStudentsInList.length > 0) {
         const coachDisplay = user?.displayName || user?.email?.split("@")[0] || "Profesor SOUL";
@@ -886,7 +910,17 @@ export default function Attendance() {
           const attended = cs.status === "present" || cs.status === "late";
           if (!attended && cs.status !== "absent") continue;
           const nextEstado = attended ? "Asistió" : "No asistió";
-          if (attended) completedCourtesyThisSave++;
+          if (attended) {
+            completedCourtesyThisSave++;
+            completedFollowUps.push({
+              courtesyId: cs.courtesyId!,
+              name: cs.name,
+              phone: cs.courtesyPhone || "",
+              nivel: cs.courtesyNivel || "",
+              group: selectedGroup,
+              sent: !!cs.courtesyLinkSent
+            });
+          }
 
           const courtesyUpdate = {
             estado: nextEstado,
@@ -897,12 +931,15 @@ export default function Attendance() {
             ...(attended ? { pendienteEnvioInscripcion: true } : {})
           };
 
-          if (cs.courtesyId && !cs.courtesyId.startsWith("cortesia-")) {
+          if (cs.courtesyId && !cs.courtesyId.startsWith("cortesia-") && !cs.courtesyId.startsWith("local-")) {
             try {
-              await updateDoc(doc(db, "clases_cortesia", cs.courtesyId), {
-                ...courtesyUpdate,
-                fecha_actualizacion: serverTimestamp()
-              });
+              await Promise.race([
+                updateDoc(doc(db, "clases_cortesia", cs.courtesyId), {
+                  ...courtesyUpdate,
+                  fecha_actualizacion: serverTimestamp()
+                }),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 3500))
+              ]);
             } catch {}
           }
 
@@ -932,6 +969,9 @@ export default function Attendance() {
       }
 
       setCourtesyCompletedCount(completedCourtesyThisSave);
+      if (completedFollowUps.length > 0) {
+        setCompletedCourtesyFollowUps(completedFollowUps);
+      }
       setSaveSuccess(true);
       setTimeout(() => {
         setSaveSuccess(false);
@@ -939,6 +979,116 @@ export default function Attendance() {
       }, 8000);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const getPublicEnrollmentLink = () => {
+    try {
+      const saved = localStorage.getItem("soul_public_enrollment_url");
+      if (saved && saved.trim()) return saved.trim();
+    } catch {}
+    return `${window.location.origin}/inscripcion`;
+  };
+
+  const markCourtesyEnrollmentLinkSentLocal = (courtesyId: string, linkUrl: string) => {
+    const nowIso = new Date().toISOString();
+    try {
+      const localList = JSON.parse(localStorage.getItem("soul_local_clases_cortesia") || "[]");
+      const updated = localList.map((item: any) =>
+        item?.id === courtesyId
+          ? {
+              ...item,
+              quiereSeguir: "si",
+              linkInscripcionEnviado: true,
+              linkInscripcionEnviadoAt: nowIso,
+              linkInscripcionUrl: linkUrl,
+              pendienteEnvioInscripcion: false
+            }
+          : item
+      );
+      localStorage.setItem("soul_local_clases_cortesia", JSON.stringify(updated));
+      window.dispatchEvent(new Event("soul-cortesias-updated"));
+      const bc = new BroadcastChannel("soul-clases-cortesia");
+      bc.postMessage({ type: "updated-cortesia" });
+      bc.close();
+    } catch {}
+
+    if (courtesyId && !courtesyId.startsWith("cortesia-") && !courtesyId.startsWith("local-")) {
+      updateDoc(doc(db, "clases_cortesia", courtesyId), {
+        quiereSeguir: "si",
+        linkInscripcionEnviado: true,
+        linkInscripcionEnviadoAt: nowIso,
+        linkInscripcionUrl: linkUrl,
+        pendienteEnvioInscripcion: false,
+        fecha_actualizacion: serverTimestamp()
+      }).catch(() => {});
+    }
+  };
+
+  const handleSendCourtesyLinkFromAttendance = async (
+    entry: CompletedCourtesyFollowUp,
+    mode: "bot" | "whatsapp"
+  ) => {
+    const linkUrl = getPublicEnrollmentLink();
+
+    if (mode === "whatsapp") {
+      const digits = (entry.phone || "").replace(/\D/g, "");
+      const phone = digits.startsWith("57") ? digits : `57${digits}`;
+      const msg = buildCourtesyEnrollmentMessagePreview({
+        nombre: entry.name,
+        nivel: entry.nivel,
+        grupoTomado: entry.group,
+        linkInscripcion: linkUrl
+      });
+      markCourtesyEnrollmentLinkSentLocal(entry.courtesyId, linkUrl);
+      setCompletedCourtesyFollowUps((prev) =>
+        prev.map((it) =>
+          it.courtesyId === entry.courtesyId ? { ...it, sent: true, error: undefined } : it
+        )
+      );
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    setCompletedCourtesyFollowUps((prev) =>
+      prev.map((it) =>
+        it.courtesyId === entry.courtesyId ? { ...it, sendingBot: true, error: undefined } : it
+      )
+    );
+
+    try {
+      const res = await sendCourtesyEnrollmentBotMessage({
+        cortesiaId: entry.courtesyId,
+        nombre: entry.name,
+        telefono: entry.phone,
+        nivel: entry.nivel,
+        grupoTomado: entry.group,
+        linkInscripcion: linkUrl,
+        quiereSeguir: "si"
+      });
+      if (!res?.success) {
+        throw new Error(res?.error || "El Bot no confirmó el envío.");
+      }
+      markCourtesyEnrollmentLinkSentLocal(entry.courtesyId, linkUrl);
+      setCompletedCourtesyFollowUps((prev) =>
+        prev.map((it) =>
+          it.courtesyId === entry.courtesyId
+            ? { ...it, sendingBot: false, sent: true, error: undefined }
+            : it
+        )
+      );
+    } catch (err: any) {
+      setCompletedCourtesyFollowUps((prev) =>
+        prev.map((it) =>
+          it.courtesyId === entry.courtesyId
+            ? {
+                ...it,
+                sendingBot: false,
+                error: err?.message || "Bot no disponible. Usa WhatsApp Directo."
+              }
+            : it
+        )
+      );
     }
   };
 
@@ -1837,7 +1987,9 @@ export default function Attendance() {
                               )}
                               {student.isCourtesy && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 shrink-0">
-                                  Clase de Cortesía{student.courtesyNivel ? ` • ${student.courtesyNivel}` : ""}
+                                  Clase de Cortesía
+                                  {student.courtesyNivel ? ` • ${student.courtesyNivel}` : ""}
+                                  {student.courtesySchedule ? ` • ${student.courtesySchedule}` : ""}
                                 </span>
                               )}
                             </div>
@@ -1981,6 +2133,98 @@ export default function Attendance() {
                   )}
                 </Button>
               </div>
+
+              {/* TARJETA POST-CLASE PARA ESTUDIANTES DE CORTESÍA QUE FINALIZARON SU PRUEBA */}
+              {completedCourtesyFollowUps.length > 0 && (
+                <div className="agy-card p-4 sm:p-5 border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/60 dark:bg-emerald-950/20 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>¡Clase de cortesía finalizada! ¿El aspirante quiere seguir en el club?</span>
+                      </h4>
+                      <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80">
+                        Si desea continuar, compártele de inmediato el link del formulario oficial de inscripción por WhatsApp.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to="/courtesy-classes?tab=bot"
+                        className="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                      >
+                        Ir a Clases de Cortesía →
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setCompletedCourtesyFollowUps([])}
+                        className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"
+                        aria-label="Cerrar tarjeta de seguimiento"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {completedCourtesyFollowUps.map((entry) => (
+                      <div
+                        key={entry.courtesyId}
+                        className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-emerald-200/80 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-slate-900 dark:text-zinc-100">
+                              {entry.name}
+                            </span>
+                            <span className="text-xs text-slate-500 dark:text-zinc-400">
+                              {entry.phone || "Sin teléfono"}
+                            </span>
+                            {entry.sent && (
+                              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Link enviado
+                              </span>
+                            )}
+                          </div>
+                          {entry.error && (
+                            <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                              {entry.error}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={entry.sendingBot}
+                            onClick={() => handleSendCourtesyLinkFromAttendance(entry, "bot")}
+                            className="h-8 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                          >
+                            {entry.sendingBot ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Bot className="w-3.5 h-3.5" />
+                            )}
+                            <span>{entry.sent ? "Reenviar Link (Bot)" : "Enviar Link (Bot)"}</span>
+                          </Button>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSendCourtesyLinkFromAttendance(entry, "whatsapp")}
+                            className="h-8 px-3 text-xs font-bold border-emerald-300 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-500/40 dark:text-emerald-300 gap-1.5"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>WhatsApp Directo</span>
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
