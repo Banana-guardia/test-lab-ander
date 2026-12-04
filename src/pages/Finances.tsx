@@ -23,7 +23,6 @@ import {
   Trash2, 
   RefreshCw, 
   X, 
-  Database,
   CheckCircle2,
   Clock,
   AlertTriangle,
@@ -40,7 +39,6 @@ import {
   ChevronRight
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
-import { seedInitialDataIfEmpty } from "@/lib/seedData";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
 import { DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import {
@@ -1185,12 +1183,6 @@ export default function Finances() {
     }
   };
 
-  const handleSeed = async () => {
-    setLoading(true);
-    await seedInitialDataIfEmpty(true);
-    setLoading(false);
-  };
-
   const formatReminderTimestamp = (iso?: string | null) => {
     if (!iso) return null;
     try {
@@ -1218,17 +1210,6 @@ export default function Finances() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-          {transactions.length === 0 && !loading && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSeed}
-            >
-              <Database className="w-4 h-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
-              Cargar Demo
-            </Button>
-          )}
-
           <Link to="/coaches?tab=hours" className="flex-1 sm:flex-none">
             <Button
               type="button"

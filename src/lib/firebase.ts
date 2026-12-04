@@ -2563,17 +2563,17 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
     };
   };
 
-  // 1. Datos semilla (1.200 pagos reales de suscripción 2026 + gastos operativos + pendientes)
+  // 1. Datos semilla (1.200 pagos reales de suscripción 2026 importados del Excel oficial)
   initialFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `seed-fin-${idx}`);
     map.set(tx.txCode || tx.id, tx);
   });
 
-  // 2. Datos Firestore (excluye registros ficticios heredados y demos sintéticos reemplazados)
+  // 2. Datos Firestore (excluye registros ficticios heredados y cualquier registro demo anterior)
   firestoreFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `fs-fin-${idx}`);
     if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
-    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)) return;
+    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData, tx.wompiReference)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
@@ -2582,7 +2582,7 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
   localFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `local-fin-${idx}`);
     if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
-    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)) return;
+    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData, tx.wompiReference)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
@@ -2593,7 +2593,7 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
         !deletedIds.includes(tx.id) &&
         !deletedIds.includes(tx.txCode) &&
         !isLegacyFakeFinanceRecord(tx.txCode, tx.athlete) &&
-        !isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)
+        !isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData, tx.wompiReference)
     )
     .sort((a, b) => inferSortIsoFromTx(b).localeCompare(inferSortIsoFromTx(a)));
 }

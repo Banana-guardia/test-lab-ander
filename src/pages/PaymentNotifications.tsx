@@ -15,6 +15,7 @@ import {
   serverTimestamp
 } from "firebase/firestore";
 import { formatCurrency } from "@/lib/utils";
+import { isLegacyFakeFinanceRecord, isSupersededDemoFinanceRecord } from "@/lib/demoFinances";
 import { getPlanDetails } from "@/lib/plans";
 import {
   sanitizeColombianPhone,
@@ -186,6 +187,8 @@ export default function PaymentNotifications() {
 
       // 2. Fusionar alertas desde payment_notifications (Servidor + LocalStorage + Firestore)
       [...serverNotifs, ...localNotifs, ...rawFirestoreNotifs].forEach((n) => {
+        if (isLegacyFakeFinanceRecord(n.txCode, n.athlete)) return;
+        if (isSupersededDemoFinanceRecord(n.id, n.txCode, n.isDemoData, n.wompiReference)) return;
         const refKey = (n.wompiReference || n.txCode || n.id).toString();
         const existing = byRefOrId.get(refKey);
         if (existing) {
