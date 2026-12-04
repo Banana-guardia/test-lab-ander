@@ -35,7 +35,9 @@ import {
   Eye,
   Activity,
   Pencil,
-  ExternalLink
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { seedInitialDataIfEmpty } from "@/lib/seedData";
@@ -113,12 +115,19 @@ export default function Finances() {
   const [statusFilter, setStatusFilter] = useState<"all" | FinancialStatus>("all");
   const [txTypeFilter, setTxTypeFilter] = useState<"all" | "suscripcion" | "income" | "expense">("all");
   const [txMonthFilter, setTxMonthFilter] = useState<string>("all");
-  const [visibleTxCount, setVisibleTxCount] = useState<number>(50);
+  const [carteraPage, setCarteraPage] = useState<number>(1);
+  const [carteraPageSize, setCarteraPageSize] = useState<number>(20);
+  const [txPage, setTxPage] = useState<number>(1);
+  const [txPageSize, setTxPageSize] = useState<number>(20);
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
 
   useEffect(() => {
-    setVisibleTxCount(50);
-  }, [txTypeFilter, txMonthFilter, searchQuery, activeTab]);
+    setCarteraPage(1);
+  }, [statusFilter, searchQuery, carteraPageSize, activeTab]);
+
+  useEffect(() => {
+    setTxPage(1);
+  }, [txTypeFilter, txMonthFilter, searchQuery, txPageSize, activeTab]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
@@ -451,9 +460,19 @@ export default function Finances() {
     });
   }, [transactions, txTypeFilter, txMonthFilter, searchQuery]);
 
+  const carteraTotalPages = Math.max(1, Math.ceil(filteredAthletes.length / carteraPageSize));
+  const safeCarteraPage = Math.min(carteraPage, carteraTotalPages);
+  const paginatedAthletes = useMemo(() => {
+    const start = (safeCarteraPage - 1) * carteraPageSize;
+    return filteredAthletes.slice(start, start + carteraPageSize);
+  }, [filteredAthletes, safeCarteraPage, carteraPageSize]);
+
+  const txTotalPages = Math.max(1, Math.ceil(filteredTransactions.length / txPageSize));
+  const safeTxPage = Math.min(txPage, txTotalPages);
   const visibleTransactions = useMemo(() => {
-    return filteredTransactions.slice(0, visibleTxCount);
-  }, [filteredTransactions, visibleTxCount]);
+    const start = (safeTxPage - 1) * txPageSize;
+    return filteredTransactions.slice(start, start + txPageSize);
+  }, [filteredTransactions, safeTxPage, txPageSize]);
 
   // Balance en vivo de entradas y salidas sobre la vista actual del Libro Diario
   const filteredLedgerSummary = useMemo(() => {
@@ -1187,24 +1206,25 @@ export default function Finances() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300 pb-12">
+    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-300 pb-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
             Finanzas y Cartera Deportiva
           </h1>
-          <p className="text-slate-500 dark:text-zinc-400 mt-1 text-xs sm:text-sm">
+          <p className="text-slate-500 dark:text-zinc-400 mt-0.5 text-xs sm:text-sm">
             Control en vivo de pagos, detección de mora y cobro automatizado por Bot de WhatsApp.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
           {transactions.length === 0 && !loading && (
             <Button
               variant="outline"
+              size="sm"
               onClick={handleSeed}
             >
-              <Database className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-400" />
+              <Database className="w-4 h-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
               Cargar Demo
             </Button>
           )}
@@ -1213,53 +1233,56 @@ export default function Finances() {
             <Button
               type="button"
               variant="outline"
-              className="w-full text-xs gap-1.5"
+              size="sm"
+              className="w-full h-9 text-xs gap-1.5 whitespace-nowrap"
             >
-              <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>Horas Profes</span>
             </Button>
           </Link>
 
           <Button 
             variant="outline" 
+            size="sm"
             onClick={handleExportCSV}
-            className="flex-1 sm:flex-none text-xs"
+            className="flex-1 sm:flex-none h-9 text-xs whitespace-nowrap"
           >
             Exportar CSV
-            <Download className="w-4 h-4 ml-2" />
+            <Download className="w-3.5 h-3.5 ml-1.5 shrink-0" />
           </Button>
 
           <Button 
+            size="sm"
             onClick={() => setIsModalOpen(true)}
-            className="flex-1 sm:flex-none text-xs font-semibold"
+            className="flex-1 sm:flex-none h-9 text-xs font-semibold whitespace-nowrap"
           >
-            <Plus className="w-4 h-4 mr-1.5" />
+            <Plus className="w-3.5 h-3.5 mr-1 shrink-0" />
             Nuevo Movimiento
           </Button>
         </div>
       </div>
 
       {/* Tarjetas KPI de Estado de Cartera (2x2 en celular, 4 en escritorio) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div 
           onClick={() => {
             setActiveTab("cartera");
             setStatusFilter("Al día");
           }}
-          className={`agy-card agy-card-interactive p-5 cursor-pointer ${
+          className={`agy-card agy-card-interactive p-3.5 sm:p-4 cursor-pointer ${
             activeTab === "cartera" && statusFilter === "Al día"
               ? "ring-2 ring-emerald-500/60"
               : ""
           }`}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Al Día</span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{paidAthletes.length}</p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 truncate tabular-nums">
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{paidAthletes.length}</p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 truncate tabular-nums">
             {athletes.length > 0 ? `${Math.round((paidAthletes.length / athletes.length) * 100)}% al día` : "Sin registros"}
           </p>
         </div>
@@ -1269,20 +1292,20 @@ export default function Finances() {
             setActiveTab("cartera");
             setStatusFilter("Pago parcial");
           }}
-          className={`agy-card agy-card-interactive p-5 cursor-pointer ${
+          className={`agy-card agy-card-interactive p-3.5 sm:p-4 cursor-pointer ${
             activeTab === "cartera" && statusFilter === "Pago parcial"
               ? "ring-2 ring-amber-500/60"
               : ""
           }`}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Pago Parcial</span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400">
-              <Clock className="w-4 h-4" />
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400">
+              <Clock className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{partialAthletes.length}</p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 truncate">Abonos con saldo</p>
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{partialAthletes.length}</p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 truncate">Abonos con saldo</p>
         </div>
 
         <div 
@@ -1290,40 +1313,40 @@ export default function Finances() {
             setActiveTab("cartera");
             setStatusFilter("En mora");
           }}
-          className={`agy-card agy-card-interactive p-5 cursor-pointer ${
+          className={`agy-card agy-card-interactive p-3.5 sm:p-4 cursor-pointer ${
             activeTab === "cartera" && statusFilter === "En mora"
               ? "ring-2 ring-rose-500/60"
               : ""
           }`}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">En Mora</span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-rose-600 dark:text-rose-400">
-              <AlertTriangle className="w-4 h-4" />
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-rose-600 dark:text-rose-400">
+              <AlertTriangle className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
+          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
             {athletes.filter((a) => a.financialStatus === "En mora").length}
           </p>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 truncate">Pendientes de cobro</p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 truncate">Pendientes de cobro</p>
         </div>
 
         <div 
           onClick={() => setActiveTab("transacciones")}
-          className={`agy-card agy-card-interactive p-5 cursor-pointer ${
+          className={`agy-card agy-card-interactive p-3.5 sm:p-4 cursor-pointer ${
             activeTab === "transacciones"
               ? "ring-2 ring-indigo-500/60"
               : ""
           }`}
         >
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Recaudado</span>
-            <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400">
-              <DollarSign className="w-4 h-4" />
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400">
+              <DollarSign className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{formatCurrency(totalIncome)}</p>
-          <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium mt-1.5 truncate tabular-nums">{totalSubscriptionCount} suscripciones • {transactions.length} mov.</p>
+          <p className="text-base sm:text-lg xl:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 whitespace-nowrap">{formatCurrency(totalIncome)}</p>
+          <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium mt-1 truncate tabular-nums">{totalSubscriptionCount} suscripciones • {transactions.length} mov.</p>
         </div>
       </div>
 
@@ -1363,7 +1386,7 @@ export default function Finances() {
       )}
 
       {/* PANEL DE COBRANZA AUTOMATIZADA POR BOT DE WHATSAPP (BAILEYS) */}
-      <div className="agy-card p-5 space-y-3">
+      <div className="agy-card px-4 py-3 space-y-2.5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
@@ -1579,35 +1602,45 @@ export default function Finances() {
             </button>
           </div>
 
-          {/* Tabla de Cartera de Deportistas (Responsiva sin cortes) */}
+          {/* Tabla de Cartera de Deportistas (Compacta, 0 scroll horizontal, encabezado fijo y paginación) */}
           <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-            <div className="hidden xl:block">
-              <Table>
-                <TableHeader>
+            <div className="hidden lg:block">
+              <Table
+                wrapperClassName="relative w-full max-w-full max-h-[520px] overflow-y-auto overflow-x-hidden"
+                className="w-full table-fixed"
+              >
+                <colgroup>
+                  <col className="w-[28%]" />
+                  <col className="w-[17%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[20%]" />
+                </colgroup>
+                <TableHeader className="sticky top-0 z-10 bg-slate-50 dark:bg-zinc-900 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Deportista / Teléfono</TableHead>
-                    <TableHead>Plan & Valor</TableHead>
-                    <TableHead>Vencimiento / Aviso</TableHead>
-                    <TableHead>Estado Cartera</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
+                    <TableHead className="h-9 px-2.5 xl:px-3">Deportista / Teléfono</TableHead>
+                    <TableHead className="h-9 px-2 xl:px-3">Plan & Valor</TableHead>
+                    <TableHead className="h-9 px-2 xl:px-3">Vencimiento / Aviso</TableHead>
+                    <TableHead className="h-9 px-2 xl:px-3">Estado Cartera</TableHead>
+                    <TableHead className="h-9 px-2.5 xl:px-3 text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {loadingAthletes ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
-                        <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
+                      <TableCell colSpan={5} className="text-center py-10 text-slate-500 dark:text-zinc-400">
+                        <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
                         Cargando cartera de deportistas...
                       </TableCell>
                     </TableRow>
                   ) : filteredAthletes.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                      <TableCell colSpan={5} className="text-center py-10 text-slate-500 dark:text-zinc-400">
                         No se encontraron deportistas con el filtro seleccionado.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredAthletes.map((athlete) => {
+                    paginatedAthletes.map((athlete) => {
                       const planInfo = getPlanDetails(athlete.plan || "Plan Alfa");
                       const planTotal = planInfo?.normalPrice || 150000;
                       const isPartial = athlete.financialStatus === "Pago parcial";
@@ -1632,69 +1665,73 @@ export default function Finances() {
                       return (
                         <TableRow key={athlete.id}>
                           {/* Deportista y Teléfono Sanitizado */}
-                          <TableCell className="min-w-[165px] max-w-[230px]">
-                            <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm leading-snug break-words">{athlete.name}</p>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] tabular-nums">
+                          <TableCell className="py-2 px-2.5 xl:px-3">
+                            <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs xl:text-sm leading-tight truncate" title={athlete.name}>
+                              {athlete.name}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] tabular-nums min-w-0">
                               {cleanPhone ? (
-                                <span className="text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">+{cleanPhone}</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">+{cleanPhone}</span>
                               ) : (
-                                <span className="text-rose-500 italic">Sin teléfono</span>
+                                <span className="text-rose-500 italic shrink-0">Sin teléfono</span>
                               )}
                               {athlete.group && (
-                                <span className="text-slate-400 dark:text-zinc-500 truncate max-w-[120px]">• {athlete.group}</span>
+                                <span className="text-slate-400 dark:text-zinc-500 truncate" title={athlete.group}>• {athlete.group}</span>
                               )}
                             </div>
                           </TableCell>
 
                           {/* Plan & Tarifa / Saldo de Pago Parcial */}
-                          <TableCell className="tabular-nums whitespace-nowrap">
-                            <Badge variant="default" className="text-[11px] whitespace-nowrap">
+                          <TableCell className="py-2 px-2 xl:px-3 tabular-nums">
+                            <Badge variant="default" className="text-[10px] px-1.5 py-0 whitespace-nowrap">
                               {planInfo?.name || athlete.plan || "Plan Alfa"}
                             </Badge>
                             {isPartial ? (
-                              <div className="mt-1 space-y-0.5">
-                                <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">
+                              <div className="mt-0.5 leading-tight">
+                                <span className="block text-[10px] text-emerald-600 dark:text-emerald-400 font-medium truncate">
                                   Abonó: {formatCurrency(abonado)}
                                 </span>
-                                <span className="block font-bold text-xs text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                                <span className="block font-bold text-[11px] text-amber-600 dark:text-amber-400 truncate">
                                   Falta: {formatCurrency(fee)}
                                 </span>
                               </div>
                             ) : (
-                              <span className="block font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-1 whitespace-nowrap">
+                              <span className="block font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-0.5 truncate">
                                 {formatCurrency(fee)}
                               </span>
                             )}
                           </TableCell>
 
                           {/* Vencimiento, Mora y Último Recordatorio */}
-                          <TableCell className="text-xs tabular-nums whitespace-nowrap">
-                            <span className="text-slate-700 dark:text-zinc-300 block">
+                          <TableCell className="py-2 px-2 xl:px-3 text-[11px] tabular-nums leading-tight">
+                            <span className="text-slate-700 dark:text-zinc-300 block truncate">
                               Vence: {dueDate}
                             </span>
-                            {isPartial ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 mt-0.5">
-                                Saldo parcial pendiente
+                            <div className="flex items-center gap-1 mt-0.5 truncate">
+                              {isPartial ? (
+                                <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 truncate">
+                                  Saldo pendiente
+                                </span>
+                              ) : isOverdue ? (
+                                <span className="text-[10px] font-medium text-rose-600 dark:text-rose-400 truncate">
+                                  {diasMora} {diasMora === 1 ? "día" : "días"} mora
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0">Sin mora</span>
+                              )}
+                              <span className="text-[10px] text-slate-400 dark:text-zinc-500 truncate">
+                                • {lastSentFormatted ? `✓ ${lastSentFormatted}` : "Sin aviso"}
                               </span>
-                            ) : isOverdue ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-0.5">
-                                {diasMora} {diasMora === 1 ? "día" : "días"} en mora
-                              </span>
-                            ) : (
-                              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block mt-0.5">Sin mora</span>
-                            )}
-                            <span className="block text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
-                              {lastSentFormatted ? `Aviso: ✓ ${lastSentFormatted}` : "Sin aviso enviado"}
-                            </span>
+                            </div>
                           </TableCell>
 
                           {/* Selector Interactivo de Estado Financiero */}
-                          <TableCell className="whitespace-nowrap">
-                            <div className="flex flex-col items-start gap-1">
+                          <TableCell className="py-2 px-2 xl:px-3">
+                            <div className="flex flex-col items-start gap-0.5">
                               <select
                                 value={athlete.financialStatus}
                                 onChange={(e) => handleUpdateAthleteStatus(athlete, e.target.value as FinancialStatus)}
-                                className={`text-xs font-medium rounded-lg px-2 py-1 border outline-none cursor-pointer transition-colors ${
+                                className={`w-full max-w-[122px] text-[11px] font-medium rounded-lg px-1.5 py-1 border outline-none cursor-pointer transition-colors ${
                                   athlete.financialStatus === "Al día"
                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
                                     : athlete.financialStatus === "Pago parcial"
@@ -1703,7 +1740,7 @@ export default function Finances() {
                                 }`}
                               >
                                 <option value="Al día" className="bg-white dark:bg-zinc-900 text-emerald-600 dark:text-emerald-400">● Al día</option>
-                                <option value="Pago parcial" className="bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400">● Pago parcial</option>
+                                <option value="Pago parcial" className="bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400">● Parcial</option>
                                 <option value="En mora" className="bg-white dark:bg-zinc-900 text-rose-600 dark:text-rose-400">● En mora</option>
                               </select>
                               {isPartial && (
@@ -1719,7 +1756,7 @@ export default function Finances() {
                           </TableCell>
 
                           {/* Acciones: Bot Cobrar Mora + Registrar Pago */}
-                          <TableCell className="text-right whitespace-nowrap">
+                          <TableCell className="py-2 px-2.5 xl:px-3 text-right">
                             <div className="flex items-center justify-end gap-1">
                               {isOverdue && (
                                 <>
@@ -1728,7 +1765,7 @@ export default function Finances() {
                                     variant="outline"
                                     disabled={sendingIndividualId === athlete.id || !cleanPhone}
                                     onClick={() => handleSendIndividualCobro(athlete)}
-                                    className="border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:text-emerald-400 text-xs h-7 px-2 rounded-lg gap-1"
+                                    className="border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:text-emerald-400 text-[11px] h-7 px-1.5 xl:px-2 rounded-lg gap-1"
                                     title="Enviar recordatorio de mora por Bot de WhatsApp"
                                   >
                                     {sendingIndividualId === athlete.id ? (
@@ -1764,7 +1801,7 @@ export default function Finances() {
                               <Button
                                 size="sm"
                                 onClick={() => handleOpenAthletePayment(athlete)}
-                                className="text-xs h-7 px-2.5 rounded-lg gap-0.5"
+                                className="text-[11px] h-7 px-2 xl:px-2.5 rounded-lg gap-0.5"
                                 title="Registrar pago o abono"
                               >
                                 <DollarSign className="w-3.5 h-3.5 shrink-0" />
@@ -1781,7 +1818,7 @@ export default function Finances() {
             </div>
 
             {/* Vista Móvil / Tablet Cartera */}
-            <div className="xl:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+            <div className="lg:hidden divide-y divide-slate-200 dark:divide-zinc-800 max-h-[560px] overflow-y-auto">
               {loadingAthletes ? (
                 <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">
                   <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
@@ -1792,7 +1829,7 @@ export default function Finances() {
                   No se encontraron deportistas con el filtro seleccionado.
                 </div>
               ) : (
-                filteredAthletes.map((athlete) => {
+                paginatedAthletes.map((athlete) => {
                   const planInfo = getPlanDetails(athlete.plan || "Plan Alfa");
                   const planTotal = planInfo?.normalPrice || 150000;
                   const isPartial = athlete.financialStatus === "Pago parcial";
@@ -1807,22 +1844,22 @@ export default function Finances() {
                   const cleanPhone = sanitizeColombianPhone(athlete.phone);
 
                   return (
-                    <div key={athlete.id} className="p-4 space-y-3">
+                    <div key={athlete.id} className="p-3 space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{athlete.name}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          <p className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-zinc-100 truncate">{athlete.name}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
                             {cleanPhone ? `+${cleanPhone}` : "Sin teléfono"}{athlete.group ? ` • ${athlete.group}` : ""}
                           </p>
                         </div>
-                        <span className="font-bold text-sm font-mono tabular-nums text-slate-900 dark:text-zinc-100 whitespace-nowrap">
+                        <span className="font-bold text-xs sm:text-sm font-mono tabular-nums text-slate-900 dark:text-zinc-100 whitespace-nowrap">
                           {formatCurrency(fee)}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="default" className="text-[11px]">
+                          <Badge variant="default" className="text-[10px] px-1.5 py-0">
                             {planInfo?.name || athlete.plan || "Plan Alfa"}
                           </Badge>
                           <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">Vence: {dueDate}</span>
@@ -1830,7 +1867,7 @@ export default function Finances() {
                         <select
                           value={athlete.financialStatus}
                           onChange={(e) => handleUpdateAthleteStatus(athlete, e.target.value as FinancialStatus)}
-                          className={`text-xs font-medium rounded-lg px-2 py-1 border outline-none cursor-pointer ${
+                          className={`text-[11px] font-medium rounded-lg px-2 py-1 border outline-none cursor-pointer ${
                             athlete.financialStatus === "Al día"
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
                               : athlete.financialStatus === "Pago parcial"
@@ -1844,14 +1881,14 @@ export default function Finances() {
                         </select>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-zinc-800/80">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-100 dark:border-zinc-800/80">
                         {isOverdue && (
                           <Button
                             size="sm"
                             variant="outline"
                             disabled={sendingIndividualId === athlete.id || !cleanPhone}
                             onClick={() => handleSendIndividualCobro(athlete)}
-                            className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400 text-xs h-8 px-2.5 rounded-lg gap-1"
+                            className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400 text-xs h-7 px-2 rounded-lg gap-1"
                           >
                             <Send className="w-3.5 h-3.5" />
                             <span>Cobrar</span>
@@ -1861,7 +1898,7 @@ export default function Finances() {
                           size="sm"
                           variant="ghost"
                           onClick={() => handleOpenEditAthleteFromCartera(athlete)}
-                          className="h-8 px-2.5 text-xs text-slate-600 dark:text-zinc-300"
+                          className="h-7 px-2 text-xs text-slate-600 dark:text-zinc-300"
                         >
                           <Pencil className="w-3.5 h-3.5 mr-1" />
                           Editar
@@ -1869,7 +1906,7 @@ export default function Finances() {
                         <Button
                           size="sm"
                           onClick={() => handleOpenAthletePayment(athlete)}
-                          className="text-xs h-8 px-3 rounded-lg"
+                          className="text-xs h-7 px-2.5 rounded-lg"
                         >
                           <DollarSign className="w-3.5 h-3.5 mr-0.5" />
                           Pago
@@ -1880,6 +1917,61 @@ export default function Finances() {
                 })
               )}
             </div>
+
+            {/* Barra de paginación de Cartera */}
+            {!loadingAthletes && filteredAthletes.length > 0 && (
+              <div className="px-3.5 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
+                  Mostrando{" "}
+                  <strong className="text-slate-900 dark:text-zinc-100">
+                    {(safeCarteraPage - 1) * carteraPageSize + 1}–{Math.min(safeCarteraPage * carteraPageSize, filteredAthletes.length)}
+                  </strong>{" "}
+                  de <strong className="text-slate-900 dark:text-zinc-100">{filteredAthletes.length}</strong> deportistas
+                </span>
+                <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span>Por pág.:</span>
+                    <select
+                      value={carteraPageSize}
+                      onChange={(e) => setCarteraPageSize(Number(e.target.value))}
+                      className="h-7 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 outline-none"
+                    >
+                      <option value={15}>15</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safeCarteraPage <= 1}
+                      onClick={() => setCarteraPage((p) => Math.max(1, p - 1))}
+                      className="h-7 px-2 text-xs gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Anterior</span>
+                    </Button>
+                    <span className="px-2 text-[11px] font-medium text-slate-600 dark:text-zinc-300">
+                      {safeCarteraPage} / {carteraTotalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safeCarteraPage >= carteraTotalPages}
+                      onClick={() => setCarteraPage((p) => Math.min(carteraTotalPages, p + 1))}
+                      className="h-7 px-2 text-xs gap-1"
+                    >
+                      <span className="hidden sm:inline">Siguiente</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1889,15 +1981,15 @@ export default function Finances() {
           ========================================================================= */}
       {activeTab === "transacciones" && (
         <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
-          <div className="p-4 border-b border-slate-200 dark:border-zinc-800 space-y-3">
-            <div className="flex flex-wrap justify-between items-center gap-3">
+          <div className="p-3.5 border-b border-slate-200 dark:border-zinc-800 space-y-2.5">
+            <div className="flex flex-wrap justify-between items-center gap-2">
               <div>
-                <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-base">Libro Diario de Transacciones</h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-sm sm:text-base">Libro Diario de Transacciones</h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                   Historial de pagos de suscripción 2026 (Ene–Dic), entradas en múltiples fechas y salidas de dinero del club.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20 font-medium">
                   {filteredTransactions.filter((t) => t.type === "income" && t.status === "completed").length} completos
                 </span>
@@ -1915,12 +2007,12 @@ export default function Finances() {
             </div>
 
             {/* Filtros de Tipo (Entradas / Salidas) y Mes */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-              <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1 tabular-nums">
                 <button
                   type="button"
                   onClick={() => setTxTypeFilter("all")}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                     txTypeFilter === "all"
                       ? "bg-indigo-600 text-white"
                       : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
@@ -1931,7 +2023,7 @@ export default function Finances() {
                 <button
                   type="button"
                   onClick={() => setTxTypeFilter("suscripcion")}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                     txTypeFilter === "suscripcion"
                       ? "bg-violet-600 text-white"
                       : "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20"
@@ -1942,7 +2034,7 @@ export default function Finances() {
                 <button
                   type="button"
                   onClick={() => setTxTypeFilter("income")}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                     txTypeFilter === "income"
                       ? "bg-emerald-600 text-white"
                       : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20"
@@ -1953,7 +2045,7 @@ export default function Finances() {
                 <button
                   type="button"
                   onClick={() => setTxTypeFilter("expense")}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                     txTypeFilter === "expense"
                       ? "bg-rose-600 text-white"
                       : "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20"
@@ -1963,11 +2055,11 @@ export default function Finances() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+              <div className="flex flex-wrap items-center gap-1 tabular-nums">
                 <button
                   type="button"
                   onClick={() => setTxMonthFilter("all")}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                     txMonthFilter === "all"
                       ? "bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
                       : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
@@ -1980,7 +2072,7 @@ export default function Finances() {
                     key={month}
                     type="button"
                     onClick={() => setTxMonthFilter(month)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                       txMonthFilter === month
                         ? "bg-indigo-600 text-white"
                         : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
@@ -1993,47 +2085,58 @@ export default function Finances() {
             </div>
 
             {/* Mini Balance de Entradas, Salidas y Neto según filtros activos */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 tabular-nums">
-              <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-500/5 px-3 py-2 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">Entradas confirmadas</span>
-                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">+{formatCurrency(filteredLedgerSummary.entradas)}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 tabular-nums">
+              <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-500/5 px-3 py-1.5 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide truncate">Entradas confirmadas</span>
+                <span className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">+{formatCurrency(filteredLedgerSummary.entradas)}</span>
               </div>
-              <div className="rounded-lg border border-rose-200/70 dark:border-rose-500/20 bg-rose-50/50 dark:bg-rose-500/5 px-3 py-2 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wide">Salidas / Gastos</span>
-                <span className="text-sm font-bold text-rose-700 dark:text-rose-400">-{formatCurrency(filteredLedgerSummary.salidas)}</span>
+              <div className="rounded-lg border border-rose-200/70 dark:border-rose-500/20 bg-rose-50/50 dark:bg-rose-500/5 px-3 py-1.5 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wide truncate">Salidas / Gastos</span>
+                <span className="text-xs sm:text-sm font-bold text-rose-700 dark:text-rose-400 whitespace-nowrap">-{formatCurrency(filteredLedgerSummary.salidas)}</span>
               </div>
-              <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/20 bg-indigo-50/50 dark:bg-indigo-500/5 px-3 py-2 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 uppercase tracking-wide">Balance Neto</span>
-                <span className={`text-sm font-bold ${filteredLedgerSummary.balance >= 0 ? "text-indigo-700 dark:text-indigo-300" : "text-rose-600 dark:text-rose-400"}`}>
+              <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/20 bg-indigo-50/50 dark:bg-indigo-500/5 px-3 py-1.5 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-400 uppercase tracking-wide truncate">Balance Neto</span>
+                <span className={`text-xs sm:text-sm font-bold whitespace-nowrap ${filteredLedgerSummary.balance >= 0 ? "text-indigo-700 dark:text-indigo-300" : "text-rose-600 dark:text-rose-400"}`}>
                   {formatCurrency(filteredLedgerSummary.balance)}
                 </span>
               </div>
             </div>
           </div>
           
-          <div className="hidden md:block">
-            <Table>
-              <TableHeader>
+          <div className="hidden lg:block">
+            <Table
+              wrapperClassName="relative w-full max-w-full max-h-[520px] overflow-y-auto overflow-x-hidden"
+              className="w-full table-fixed"
+            >
+              <colgroup>
+                <col className="w-[15%]" />
+                <col className="w-[23%]" />
+                <col className="w-[28%]" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
+                <col className="w-[8%]" />
+              </colgroup>
+              <TableHeader className="sticky top-0 z-10 bg-slate-50 dark:bg-zinc-900 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead>ID / Fecha</TableHead>
-                  <TableHead>Deportista / Entidad</TableHead>
-                  <TableHead>Concepto / Método</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Monto</TableHead>
-                  <TableHead className="text-right">Acción</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3">ID / Fecha</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3">Deportista / Entidad</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3">Concepto / Soporte</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3">Estado</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3 text-right">Monto</TableHead>
+                  <TableHead className="h-9 px-2 xl:px-3 text-right">Acción</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
-                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
+                    <TableCell colSpan={6} className="text-center py-10 text-slate-500 dark:text-zinc-400">
+                      <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600 dark:text-indigo-400" />
                       Cargando finanzas...
                     </TableCell>
                   </TableRow>
                 ) : filteredTransactions.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-12 text-slate-500 dark:text-zinc-400">
+                    <TableCell colSpan={6} className="text-center py-10 text-slate-500 dark:text-zinc-400">
                       No hay transacciones que coincidan con el filtro seleccionado.
                     </TableCell>
                   </TableRow>
@@ -2052,57 +2155,59 @@ export default function Finances() {
                     const isSub = isSubscriptionTx(tx);
                     return (
                       <TableRow key={tx.id}>
-                        <TableCell className="tabular-nums whitespace-nowrap">
-                          <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs">{tx.txCode || "TX"}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400">{tx.date}</p>
+                        <TableCell className="py-2 px-2 xl:px-3 tabular-nums leading-tight">
+                          <p className="font-semibold text-slate-900 dark:text-zinc-100 text-[11px] truncate" title={tx.txCode}>{tx.txCode || "TX"}</p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">{tx.date}</p>
                         </TableCell>
-                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[230px] break-words">
-                          <div className="flex flex-col items-start gap-1">
+                        <TableCell className="py-2 px-2 xl:px-3 text-slate-900 dark:text-zinc-100 leading-tight">
+                          <div className="min-w-0">
                             {tx.type === "income" ? (
                               <button
                                 type="button"
                                 onClick={() => setSearchQuery(tx.athlete)}
-                                title="Clic para filtrar todas las fechas de este deportista"
-                                className="text-left hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline transition-colors font-semibold"
+                                title={`${tx.athlete} — clic para filtrar todas sus fechas`}
+                                className="block w-full text-left hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline transition-colors font-semibold text-xs truncate"
                               >
                                 {tx.athlete}
                               </button>
                             ) : (
-                              <span className="font-semibold">{tx.athlete}</span>
+                              <span className="block font-semibold text-xs truncate" title={tx.athlete}>{tx.athlete}</span>
                             )}
-                            {tx.athleteDocument && (
-                              <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                                Doc: {tx.athleteDocument}
-                              </span>
-                            )}
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
                               {isSub && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
+                                <span className="text-[9px] font-semibold px-1 py-0 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
                                   Suscripción
                                 </span>
                               )}
                               {tx.type === "expense" && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20">
-                                  Salida / Gasto
+                                <span className="text-[9px] font-semibold px-1 py-0 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20">
+                                  Salida
                                 </span>
                               )}
                               {athCount > 1 && (
                                 <button
                                   type="button"
                                   onClick={() => setSearchQuery(tx.athlete)}
-                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 tabular-nums"
+                                  className="text-[9px] font-semibold px-1 py-0 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 tabular-nums"
                                 >
                                   {athCount} fechas
                                 </button>
                               )}
+                              {tx.athleteDocument && (
+                                <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums truncate">
+                                  {tx.athleteDocument}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[290px] leading-snug">
-                          <p className="text-slate-700 dark:text-zinc-300 break-words">{tx.concept}</p>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
+                        <TableCell className="py-2 px-2 xl:px-3 text-slate-500 dark:text-zinc-400 leading-tight">
+                          <p className="text-slate-700 dark:text-zinc-300 text-xs truncate" title={tx.concept}>
+                            {isSub ? tx.concept.replace(/^Suscripción\s*•\s*/i, "") : tx.concept}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px]">
                             {tx.paymentMethod && (
-                              <span className="text-[11px] text-slate-400 dark:text-zinc-500">{tx.paymentMethod}</span>
+                              <span className="text-slate-400 dark:text-zinc-500 shrink-0">{tx.paymentMethod}</span>
                             )}
                             {receipts.map((url, rIdx) => (
                               <a
@@ -2110,27 +2215,27 @@ export default function Finances() {
                                 href={url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                className="inline-flex items-center gap-0.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
                               >
-                                <ExternalLink className="w-3 h-3" />
+                                <ExternalLink className="w-2.5 h-2.5" />
                                 <span>{receipts.length > 1 ? `Soporte ${rIdx + 1}` : "Ver soporte"}</span>
                               </a>
                             ))}
+                            {tx.payerName && (
+                              <span className="text-slate-400 dark:text-zinc-500 truncate max-w-[140px]" title={`${tx.payerName}${tx.payerPhone ? ` (${tx.payerPhone})` : ""}`}>
+                                • {tx.payerName}
+                              </span>
+                            )}
                           </div>
-                          {tx.payerName && (
-                            <p className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate" title={tx.payerName}>
-                              Pagador: {tx.payerName}{tx.payerPhone ? ` (${tx.payerPhone})` : ""}
-                            </p>
-                          )}
                           {tx.approvalNotes && (
-                            <p className="text-[10px] text-amber-700 dark:text-amber-400/90 mt-0.5 break-words">
+                            <p className="text-[10px] text-amber-700 dark:text-amber-400/90 mt-0.5 truncate" title={tx.approvalNotes}>
                               Obs: {tx.approvalNotes}
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <div className="flex flex-col items-start gap-1">
-                            <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
+                        <TableCell className="py-2 px-2 xl:px-3">
+                          <div className="flex flex-col items-start gap-0.5">
+                            <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer max-w-full">
                               <Badge 
                                 variant={
                                   tx.status === "completed"
@@ -2139,7 +2244,7 @@ export default function Finances() {
                                     ? "destructive"
                                     : "warning"
                                 }
-                                className={`whitespace-nowrap ${
+                                className={`text-[10px] px-1.5 py-0.5 whitespace-nowrap ${
                                   tx.status === "partial"
                                     ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
                                     : ""
@@ -2159,34 +2264,36 @@ export default function Finances() {
                               </Badge>
                             </button>
                             {tx.status === "partial" && Number(tx.remainingBalance || 0) > 0 && (
-                              <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 tabular-nums">
+                              <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 tabular-nums truncate">
                                 Saldo: {formatCurrency(Number(tx.remainingBalance))}
                               </span>
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className={`text-right font-bold tabular-nums text-xs sm:text-sm whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <TableCell className={`py-2 px-2 xl:px-3 text-right font-bold tabular-nums text-[11px] xl:text-xs whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                         </TableCell>
-                        <TableCell className="text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1">
+                        <TableCell className="py-2 px-2 xl:px-3 text-right">
+                          <div className="flex items-center justify-end gap-0.5">
                             {tx.type === "income" && tx.status === "pending" && (
                               <>
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => openPendingTxApproval(tx, "full")}
-                                  className="text-[11px] h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
+                                  title="Aprobar pago completo"
+                                  className="text-[10px] h-6 px-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-semibold"
                                 >
-                                  Completo
+                                  OK
                                 </Button>
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => openPendingTxApproval(tx, "partial")}
-                                  className="text-[11px] h-7 px-2 text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 font-semibold"
+                                  title="Aprobar abono parcial"
+                                  className="text-[10px] h-6 px-1.5 text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 font-semibold"
                                 >
-                                  Parcial
+                                  Parc.
                                 </Button>
                               </>
                             )}
@@ -2194,9 +2301,9 @@ export default function Finances() {
                               variant="ghost" 
                               size="icon" 
                               onClick={() => setDeleteTarget({ id: tx.id, txCode: tx.txCode, concept: tx.concept, amount: tx.amount })}
-                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 h-8 w-8"
+                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 h-7 w-7 shrink-0"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
                         </TableCell>
@@ -2208,8 +2315,8 @@ export default function Finances() {
             </Table>
           </div>
 
-          {/* Vista Móvil Libro Diario */}
-          <div className="md:hidden divide-y divide-slate-200 dark:divide-zinc-800">
+          {/* Vista Móvil / Tablet Libro Diario */}
+          <div className="lg:hidden divide-y divide-slate-200 dark:divide-zinc-800 max-h-[560px] overflow-y-auto">
             {loading ? (
               <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">Cargando finanzas...</div>
             ) : filteredTransactions.length === 0 ? (
@@ -2228,13 +2335,13 @@ export default function Finances() {
                     : [];
                 const isSub = isSubscriptionTx(tx);
                 return (
-                  <div key={tx.id} className="p-4 space-y-2">
+                  <div key={tx.id} className="p-3 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <p className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
                           {isSub && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
+                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
                               Suscripción
                             </span>
                           )}
@@ -2242,31 +2349,31 @@ export default function Finances() {
                             <button
                               type="button"
                               onClick={() => setSearchQuery(tx.athlete)}
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70"
+                              className="text-[9px] font-semibold px-1 py-0 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70"
                             >
                               {athCount} fechas
                             </button>
                           )}
                           {tx.type === "expense" && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400">
+                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400">
                               Salida
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {tx.txCode || "TX"} • {tx.date}{tx.athleteDocument ? ` • Doc: ${tx.athleteDocument}` : ""}
+                          {tx.txCode || "TX"} • {tx.date}{tx.athleteDocument ? ` • ${tx.athleteDocument}` : ""}
                         </p>
                       </div>
-                      <span className={`font-bold text-sm font-mono tabular-nums whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                      <span className={`font-bold text-xs sm:text-sm font-mono tabular-nums whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                         {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300 break-words">
+                    <p className="text-xs text-slate-600 dark:text-zinc-300 truncate" title={tx.concept}>
                       {tx.concept}
                       {tx.paymentMethod ? ` • ${tx.paymentMethod}` : ""}
                     </p>
                     {(receipts.length > 0 || tx.payerName || tx.approvalNotes) && (
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
                         {receipts.map((url, rIdx) => (
                           <a
                             key={`${tx.id}-mrec-${rIdx}`}
@@ -2280,7 +2387,7 @@ export default function Finances() {
                           </a>
                         ))}
                         {tx.payerName && (
-                          <span className="text-slate-400 dark:text-zinc-500">
+                          <span className="text-slate-400 dark:text-zinc-500 truncate max-w-[200px]">
                             Pagador: {tx.payerName}
                           </span>
                         )}
@@ -2302,11 +2409,11 @@ export default function Finances() {
                                 ? "destructive"
                                 : "warning"
                             }
-                            className={
+                            className={`text-[10px] px-1.5 py-0.5 ${
                               tx.status === "partial"
                                 ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20"
                                 : ""
-                            }
+                            }`}
                           >
                             {tx.type === "expense"
                               ? tx.status === "completed"
@@ -2352,9 +2459,9 @@ export default function Finances() {
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteTarget({ id: tx.id, txCode: tx.txCode, concept: tx.concept, amount: tx.amount })}
-                          className="text-slate-400 hover:text-rose-600 h-8 w-8"
+                          className="text-slate-400 hover:text-rose-600 h-7 w-7"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -2364,35 +2471,58 @@ export default function Finances() {
             )}
           </div>
 
-          {/* Paginación progresiva del Libro Diario para carga instantánea con 1.200+ registros */}
+          {/* Barra de paginación del Libro Diario */}
           {!loading && filteredTransactions.length > 0 && (
-            <div className="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="px-3.5 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
-                Mostrando <strong className="text-slate-900 dark:text-zinc-100">{visibleTransactions.length}</strong> de{" "}
-                <strong className="text-slate-900 dark:text-zinc-100">{filteredTransactions.length}</strong> movimientos
+                Mostrando{" "}
+                <strong className="text-slate-900 dark:text-zinc-100">
+                  {(safeTxPage - 1) * txPageSize + 1}–{Math.min(safeTxPage * txPageSize, filteredTransactions.length)}
+                </strong>{" "}
+                de <strong className="text-slate-900 dark:text-zinc-100">{filteredTransactions.length}</strong> movimientos
               </span>
-              {visibleTransactions.length < filteredTransactions.length && (
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>Por pág.:</span>
+                  <select
+                    value={txPageSize}
+                    onChange={(e) => setTxPageSize(Number(e.target.value))}
+                    className="h-7 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 outline-none"
+                  >
+                    <option value={15}>15</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </label>
+                <div className="flex items-center gap-1">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => setVisibleTxCount((prev) => prev + 50)}
-                    className="h-8 text-xs font-semibold"
+                    disabled={safeTxPage <= 1}
+                    onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                    className="h-7 px-2 text-xs gap-1"
                   >
-                    Mostrar 50 más
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Anterior</span>
                   </Button>
+                  <span className="px-2 text-[11px] font-medium text-slate-600 dark:text-zinc-300">
+                    {safeTxPage} / {txTotalPages}
+                  </span>
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    onClick={() => setVisibleTxCount(filteredTransactions.length)}
-                    className="h-8 text-xs font-semibold text-indigo-600 dark:text-indigo-400"
+                    variant="outline"
+                    disabled={safeTxPage >= txTotalPages}
+                    onClick={() => setTxPage((p) => Math.min(txTotalPages, p + 1))}
+                    className="h-7 px-2 text-xs gap-1"
                   >
-                    Ver todos ({filteredTransactions.length})
+                    <span className="hidden sm:inline">Siguiente</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
-              )}
+              </div>
             </div>
           )}
         </div>
