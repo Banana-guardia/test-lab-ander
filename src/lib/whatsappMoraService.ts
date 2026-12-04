@@ -310,10 +310,63 @@ export async function sendCobroMoraIndividual(
 
 /**
  * 3. POST /api/whatsapp/cobro-mora-masivo
+ * En entornos serverless (HTTPS / Cloudflare Pages) despacha uno a uno vía `cobro-mora-individual`
+ * con pausa anti-baneo de 7 a 12s para nunca exceder el tiempo límite por petición del servidor edge.
  */
 export async function sendCobroMoraMasivo(
   morosos?: Array<Record<string, any>>
 ): Promise<MassiveCobroSummary> {
+  const list = Array.isArray(morosos) ? morosos : [];
+  const isHttpsEdge = typeof window !== "undefined" && window.location.protocol === "https:";
+
+  if (isHttpsEdge && list.length > 0) {
+    let exitosos = 0;
+    let fallidos = 0;
+    const detalles: NonNullable<MassiveCobroSummary["detalles"]> = [];
+    const erroresResumen: string[] = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const alumno = list[i];
+      if (i > 0) {
+        const delayMs = 7000 + Math.floor(Math.random() * 5000);
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      try {
+        const res = await sendCobroMoraIndividual(alumno.id || "", alumno);
+        exitosos++;
+        detalles.push({
+          deportistaId: alumno.id || "",
+          nombres: res.nombres || alumno.name || alumno.nombres || "Deportista",
+          telefono: res.telefono || sanitizeColombianPhone(alumno.phone || alumno.telefono),
+          estado: "ENVIADO",
+          ultimoRecordatorioEnviado: res.ultimoRecordatorioEnviado
+        });
+      } catch (err: any) {
+        fallidos++;
+        const errMsg = err?.message || "Error desconocido al enviar";
+        const nombre = alumno.name || alumno.nombres || "Deportista";
+        const tel = sanitizeColombianPhone(alumno.phone || alumno.telefono);
+        erroresResumen.push(`${nombre} (${tel || "sin tel"}): ${errMsg}`);
+        detalles.push({
+          deportistaId: alumno.id || "",
+          nombres: nombre,
+          telefono: tel,
+          estado: "FALLIDO",
+          error: errMsg
+        });
+      }
+    }
+
+    return {
+      total: list.length,
+      exitosos,
+      fallidos,
+      ultimoError: erroresResumen[0] || null,
+      erroresResumen,
+      detalles
+    };
+  }
+
   return requestBackendApi<MassiveCobroSummary>("/api/whatsapp/cobro-mora-masivo", {
     method: "POST",
     body: JSON.stringify({ morosos })
