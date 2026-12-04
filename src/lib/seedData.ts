@@ -120,10 +120,12 @@ export async function seedInitialDataIfEmpty(force = false) {
       }
     }
 
-    // 4. Check Finances (escritura idempotente por ID determinístico, sin duplicados)
+    // 4. Check Finances (siembra solo registros operativos base; los 1.200 pagos históricos de suscripción
+    //    se cargan de forma determinística e instantánea en `mergeFinancesData` y solo se escriben en Firestore al editarse)
     const financesSnap = await getDocs(collection(db, "finances"));
     if (financesSnap.empty || force) {
-      for (const item of initialFinances) {
+      const operationalSeed = initialFinances.filter((item) => !String(item.id || "").startsWith("sub-pay-"));
+      for (const item of operationalSeed) {
         const targetId = item.id || item.txCode;
         await setDoc(
           doc(db, "finances", targetId),

@@ -20,7 +20,7 @@ import {
 } from 'firebase/firestore';
 import { initialCoaches, initialAthletes, initialGroups, initialFinances, initialInventory } from '@/lib/seedData';
 import { EXCLUDED_INACTIVE_ATHLETE_IDS, EXCLUDED_INACTIVE_ATHLETE_DOCS } from '@/lib/clubAthletesData';
-import { isLegacyFakeFinanceRecord } from '@/lib/demoFinances';
+import { isLegacyFakeFinanceRecord, isSupersededDemoFinanceRecord } from '@/lib/demoFinances';
 import {
   OFFICIAL_CLUB_GROUPS,
   DEFAULT_OFFICIAL_GROUP,
@@ -2409,11 +2409,13 @@ export type FinanceTxStatus = "completed" | "partial" | "pending" | "declined";
 export interface UnifiedFinanceTx {
   id: string;
   txCode: string;
+  sortIso?: string;
   date: string;
   athlete: string;
   athleteId?: string;
   athleteDocument?: string;
   type: "income" | "expense";
+  paymentCategory?: "suscripcion" | "torneo" | "otro";
   amount: number;
   status: FinanceTxStatus;
   approvalType?: "full" | "partial";
@@ -2422,6 +2424,12 @@ export interface UnifiedFinanceTx {
   approvalNotes?: string;
   concept: string;
   paymentMethod?: string;
+  planName?: string;
+  period?: string;
+  payerName?: string;
+  payerPhone?: string;
+  receiptUrl?: string;
+  receiptUrls?: string[];
   wompiReference?: string;
   wompiTxId?: string;
   tournamentId?: string;
@@ -2429,6 +2437,45 @@ export interface UnifiedFinanceTx {
   revisado?: boolean;
   isDemoData?: boolean;
   createdAt?: any;
+}
+
+const SPANISH_MONTH_TO_NUM: Record<string, string> = {
+  ene: "01",
+  feb: "02",
+  mar: "03",
+  abr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  ago: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dic: "12"
+};
+
+function inferSortIsoFromTx(tx: Partial<UnifiedFinanceTx>): string {
+  if (tx.sortIso && /^\d{4}-\d{2}-\d{2}/.test(tx.sortIso)) {
+    return tx.sortIso;
+  }
+  const rawDate = String(tx.date || "").trim();
+  const dmy = rawDate.match(/^(\d{1,2})\s+([A-Za-zÁÉÍÓÚáéíóúñÑ]{3})[a-zñáéíóú]*\.?\s+(\d{4})/i);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, "0");
+    const monKey = dmy[2]
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    const mm = SPANISH_MONTH_TO_NUM[monKey];
+    if (mm) {
+      return `${dmy[3]}-${mm}-${dd} 12:00:00`;
+    }
+  }
+  const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]} 12:00:00`;
+  }
+  return "9999-12-31 23:59:59";
 }
 
 function normalizeFinanceStatus(rawStatus: unknown): FinanceTxStatus {
@@ -2455,52 +2502,78 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
 
   const map = new Map<string, UnifiedFinanceTx>();
 
-  const normalizeTx = (raw: any, fallbackId: string): UnifiedFinanceTx => ({
-    ...raw,
-    id: raw.id || fallbackId,
-    txCode: raw.txCode || raw.wompiReference || `TX-${String(raw.id || fallbackId).slice(-6)}`,
-    date: raw.date || "Oct 2026",
-    athlete: raw.athlete || "Deportista SOUL",
-    athleteId: raw.athleteId,
-    athleteDocument: raw.athleteDocument,
-    type: raw.type === "expense" ? "expense" : "income",
-    amount: Number(raw.amount) || 0,
-    status: normalizeFinanceStatus(raw.status),
-    approvalType:
-      raw.approvalType === "partial" || raw.status === "partial"
-        ? "partial"
-        : raw.approvalType === "full"
-        ? "full"
-        : undefined,
-    totalExpectedAmount:
-      raw.totalExpectedAmount !== undefined && raw.totalExpectedAmount !== null
-        ? Number(raw.totalExpectedAmount)
-        : undefined,
-    remainingBalance:
-      raw.remainingBalance !== undefined && raw.remainingBalance !== null
-        ? Number(raw.remainingBalance)
-        : undefined,
-    approvalNotes: raw.approvalNotes ? String(raw.approvalNotes) : undefined,
-    concept: raw.concept || "Mensualidad",
-    paymentMethod: raw.paymentMethod || "Nequi / Wompi",
-    wompiReference: raw.wompiReference,
-    wompiTxId: raw.wompiTxId,
-    tournamentId: raw.tournamentId ? String(raw.tournamentId) : undefined,
-    tournamentName: raw.tournamentName ? String(raw.tournamentName) : undefined,
-    revisado: Boolean(raw.revisado),
-    isDemoData: Boolean(raw.isDemoData)
-  });
+  const normalizeTx = (raw: any, fallbackId: string): UnifiedFinanceTx => {
+    const resolvedType: "income" | "expense" = raw.type === "expense" ? "expense" : "income";
+    const inferredCategory: "suscripcion" | "torneo" | "otro" | undefined =
+      raw.paymentCategory === "suscripcion" || raw.paymentCategory === "torneo" || raw.paymentCategory === "otro"
+        ? raw.paymentCategory
+        : raw.tournamentId
+        ? "torneo"
+        : resolvedType === "income" && /suscripci[oó]n|mensualidad|matr[ií]cula/i.test(String(raw.concept || ""))
+        ? "suscripcion"
+        : undefined;
+    const rawReceipts = Array.isArray(raw.receiptUrls)
+      ? raw.receiptUrls.map((u: any) => String(u || "").trim()).filter(Boolean)
+      : raw.receiptUrl
+      ? [String(raw.receiptUrl).trim()]
+      : undefined;
 
-  // 1. Datos semilla (entradas demo vinculadas a deportistas reales activos)
+    return {
+      ...raw,
+      id: raw.id || fallbackId,
+      txCode: raw.txCode || raw.wompiReference || `TX-${String(raw.id || fallbackId).slice(-6)}`,
+      sortIso: raw.sortIso || undefined,
+      date: raw.date || "Oct 2026",
+      athlete: raw.athlete || "Deportista SOUL",
+      athleteId: raw.athleteId,
+      athleteDocument: raw.athleteDocument,
+      type: resolvedType,
+      paymentCategory: inferredCategory,
+      amount: Number(raw.amount) || 0,
+      status: normalizeFinanceStatus(raw.status),
+      approvalType:
+        raw.approvalType === "partial" || raw.status === "partial"
+          ? "partial"
+          : raw.approvalType === "full"
+          ? "full"
+          : undefined,
+      totalExpectedAmount:
+        raw.totalExpectedAmount !== undefined && raw.totalExpectedAmount !== null
+          ? Number(raw.totalExpectedAmount)
+          : undefined,
+      remainingBalance:
+        raw.remainingBalance !== undefined && raw.remainingBalance !== null
+          ? Number(raw.remainingBalance)
+          : undefined,
+      approvalNotes: raw.approvalNotes ? String(raw.approvalNotes) : undefined,
+      concept: raw.concept || "Mensualidad",
+      paymentMethod: raw.paymentMethod || "Nequi / Wompi",
+      planName: raw.planName ? String(raw.planName) : undefined,
+      period: raw.period ? String(raw.period) : undefined,
+      payerName: raw.payerName ? String(raw.payerName) : undefined,
+      payerPhone: raw.payerPhone ? String(raw.payerPhone) : undefined,
+      receiptUrl: raw.receiptUrl ? String(raw.receiptUrl) : rawReceipts?.[0],
+      receiptUrls: rawReceipts && rawReceipts.length > 0 ? rawReceipts : undefined,
+      wompiReference: raw.wompiReference,
+      wompiTxId: raw.wompiTxId,
+      tournamentId: raw.tournamentId ? String(raw.tournamentId) : undefined,
+      tournamentName: raw.tournamentName ? String(raw.tournamentName) : undefined,
+      revisado: Boolean(raw.revisado),
+      isDemoData: Boolean(raw.isDemoData)
+    };
+  };
+
+  // 1. Datos semilla (1.200 pagos reales de suscripción 2026 + gastos operativos + pendientes)
   initialFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `seed-fin-${idx}`);
     map.set(tx.txCode || tx.id, tx);
   });
 
-  // 2. Datos Firestore (excluye registros ficticios heredados de versiones anteriores)
+  // 2. Datos Firestore (excluye registros ficticios heredados y demos sintéticos reemplazados)
   firestoreFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `fs-fin-${idx}`);
     if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
+    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
@@ -2509,6 +2582,7 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
   localFinances.forEach((item: any, idx) => {
     const tx = normalizeTx(item, item.id || `local-fin-${idx}`);
     if (isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)) return;
+    if (isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)) return;
     const key = tx.txCode || tx.id;
     map.set(key, { ...(map.get(key) || ({} as any)), ...tx });
   });
@@ -2518,9 +2592,10 @@ export function mergeFinancesData(firestoreFinances: any[] = []): UnifiedFinance
       (tx) =>
         !deletedIds.includes(tx.id) &&
         !deletedIds.includes(tx.txCode) &&
-        !isLegacyFakeFinanceRecord(tx.txCode, tx.athlete)
+        !isLegacyFakeFinanceRecord(tx.txCode, tx.athlete) &&
+        !isSupersededDemoFinanceRecord(tx.id, tx.txCode, tx.isDemoData)
     )
-    .reverse();
+    .sort((a, b) => inferSortIsoFromTx(b).localeCompare(inferSortIsoFromTx(a)));
 }
 
 export async function saveFinanceTransaction(
@@ -2533,12 +2608,16 @@ export async function saveFinanceTransaction(
   const isLocalId =
     !targetId ||
     targetId.startsWith("fin-") ||
+    targetId.startsWith("sub-pay-") ||
     targetId.startsWith("seed-fin-") ||
     targetId.startsWith("local-fin-");
 
   const cleanPayload: Record<string, any> = { ...payload };
   delete cleanPayload.createdAt;
   delete cleanPayload.updatedAt;
+  if (!cleanPayload.sortIso) {
+    cleanPayload.sortIso = new Date().toISOString().replace("T", " ").slice(0, 19);
+  }
 
   const resolvedId = targetId || `local-fin-${Date.now()}`;
   const savedTx: UnifiedFinanceTx = {

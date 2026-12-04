@@ -34,7 +34,8 @@ import {
   MessageSquare,
   Eye,
   Activity,
-  Pencil
+  Pencil,
+  ExternalLink
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { seedInitialDataIfEmpty } from "@/lib/seedData";
@@ -76,11 +77,13 @@ export interface AthleteFinancialItem {
 export interface Transaction {
   id: string;
   txCode: string;
+  sortIso?: string;
   date: string;
   athlete: string;
   athleteId?: string;
   athleteDocument?: string;
   type: "income" | "expense";
+  paymentCategory?: "suscripcion" | "torneo" | "otro";
   amount: number;
   status: "completed" | "partial" | "pending" | "declined";
   approvalType?: "full" | "partial";
@@ -90,6 +93,12 @@ export interface Transaction {
   wompiReference?: string;
   concept: string;
   paymentMethod?: string;
+  planName?: string;
+  period?: string;
+  payerName?: string;
+  payerPhone?: string;
+  receiptUrl?: string;
+  receiptUrls?: string[];
 }
 
 export default function Finances() {
@@ -102,9 +111,14 @@ export default function Finances() {
     searchParams.get("tab") === "transacciones" ? "transacciones" : "cartera"
   );
   const [statusFilter, setStatusFilter] = useState<"all" | FinancialStatus>("all");
-  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "income" | "expense">("all");
+  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "suscripcion" | "income" | "expense">("all");
   const [txMonthFilter, setTxMonthFilter] = useState<string>("all");
+  const [visibleTxCount, setVisibleTxCount] = useState<number>(50);
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") || "");
+
+  useEffect(() => {
+    setVisibleTxCount(50);
+  }, [txTypeFilter, txMonthFilter, searchQuery, activeTab]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
@@ -354,6 +368,33 @@ export default function Finances() {
     return match ? match[1] : "";
   };
 
+  const isSubscriptionTx = (tx: Transaction): boolean => {
+    if (tx.type !== "income") return false;
+    if (tx.paymentCategory === "suscripcion") return true;
+    return /suscripci[oó]n|mensualidad|matr[ií]cula/i.test(tx.concept || "");
+  };
+
+  const monthLabelToSortScore = (label: string): number => {
+    const monthRank: Record<string, number> = {
+      ene: 1,
+      feb: 2,
+      mar: 3,
+      abr: 4,
+      may: 5,
+      jun: 6,
+      jul: 7,
+      ago: 8,
+      sep: 9,
+      oct: 10,
+      nov: 11,
+      dic: 12
+    };
+    const m = label.match(/^([A-Za-zÁÉÍÓÚáéíóúñÑ]{3})[a-zñáéíóú]*\.?\s+(\d{4})$/i);
+    if (!m) return 0;
+    const key = m[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return Number(m[2]) * 100 + (monthRank[key] || 0);
+  };
+
   const availableTxMonths = useMemo(() => {
     const seen = new Set<string>();
     const ordered: string[] = [];
@@ -364,7 +405,11 @@ export default function Finances() {
         ordered.push(m);
       }
     });
-    return ordered;
+    return ordered.sort((a, b) => monthLabelToSortScore(b) - monthLabelToSortScore(a));
+  }, [transactions]);
+
+  const totalSubscriptionCount = useMemo(() => {
+    return transactions.filter((tx) => isSubscriptionTx(tx)).length;
   }, [transactions]);
 
   // Cuenta cuántas fechas / pagos tiene cada deportista para resaltar historial multi-fecha
@@ -378,10 +423,11 @@ export default function Finances() {
     return map;
   }, [transactions]);
 
-  // Transacciones filtradas por tipo (entrada/salida), mes y búsqueda libre
+  // Transacciones filtradas por tipo (suscripciones/entradas/salidas), mes y búsqueda libre
   const filteredTransactions = useMemo(() => {
     return transactions.filter((tx) => {
-      if (txTypeFilter !== "all" && tx.type !== txTypeFilter) return false;
+      if (txTypeFilter === "suscripcion" && !isSubscriptionTx(tx)) return false;
+      if ((txTypeFilter === "income" || txTypeFilter === "expense") && tx.type !== txTypeFilter) return false;
       if (txMonthFilter !== "all") {
         if (extractTxMonthLabel(tx.date) !== txMonthFilter) return false;
       }
@@ -393,12 +439,21 @@ export default function Finances() {
           tx.concept?.toLowerCase().includes(q) ||
           tx.paymentMethod?.toLowerCase().includes(q) ||
           tx.date?.toLowerCase().includes(q) ||
-          tx.txCode?.toLowerCase().includes(q)
+          tx.txCode?.toLowerCase().includes(q) ||
+          tx.planName?.toLowerCase().includes(q) ||
+          tx.period?.toLowerCase().includes(q) ||
+          tx.payerName?.toLowerCase().includes(q) ||
+          tx.payerPhone?.toLowerCase().includes(q) ||
+          tx.approvalNotes?.toLowerCase().includes(q)
         );
       }
       return true;
     });
   }, [transactions, txTypeFilter, txMonthFilter, searchQuery]);
+
+  const visibleTransactions = useMemo(() => {
+    return filteredTransactions.slice(0, visibleTxCount);
+  }, [filteredTransactions, visibleTxCount]);
 
   // Balance en vivo de entradas y salidas sobre la vista actual del Libro Diario
   const filteredLedgerSummary = useMemo(() => {
@@ -788,18 +843,22 @@ export default function Finances() {
 
       await saveFinanceTransaction({
         txCode: nextCode,
+        sortIso: new Date().toISOString().replace("T", " ").slice(0, 19),
         date: todayFormatted,
         athlete: selectedAthleteForPayment.name,
         athleteId: selectedAthleteForPayment.id,
+        athleteDocument: selectedAthleteForPayment.documento,
         type: "income",
+        paymentCategory: "suscripcion",
+        planName: selectedAthleteForPayment.plan || undefined,
         amount: parsedAmount,
         status: isPartialOutcome ? "partial" : "completed",
         approvalType: isPartialOutcome ? "partial" : "full",
         totalExpectedAmount: planTotal,
         remainingBalance: remainingPending,
         concept: isPartialOutcome
-          ? `${athletePaymentData.concept.trim()} (Pago Parcial — Saldo: ${formatCurrency(remainingPending)})`
-          : athletePaymentData.concept.trim(),
+          ? `Suscripción • ${athletePaymentData.concept.trim()} (Pago Parcial — Saldo: ${formatCurrency(remainingPending)})`
+          : `Suscripción • ${athletePaymentData.concept.trim()}`,
         paymentMethod: athletePaymentData.paymentMethod
       });
 
@@ -854,9 +913,14 @@ export default function Finances() {
 
       await saveFinanceTransaction({
         txCode: nextCode,
+        sortIso: new Date().toISOString().replace("T", " ").slice(0, 19),
         date: todayFormatted,
         athlete: formData.athlete.trim(),
         type: formData.type,
+        paymentCategory:
+          formData.type === "income" && /suscripci[oó]n|mensualidad|matr[ií]cula/i.test(formData.concept)
+            ? "suscripcion"
+            : "otro",
         amount: parsedAmount,
         status: formData.status,
         concept: formData.concept.trim()
@@ -1056,13 +1120,42 @@ export default function Finances() {
       link.click();
       document.body.removeChild(link);
     } else {
-      if (transactions.length === 0) return;
-      const headers = "Código,Fecha,Deportista/Entidad,Concepto,Tipo,Monto,Estado\n";
-      const rows = transactions.map((t) => 
-        `"${t.txCode}","${t.date}","${t.athlete}","${t.concept}","${t.type === "income" ? "Ingreso" : "Gasto"}",${t.amount},"${t.status === "completed" ? "Completado" : "Pendiente"}"`
-      ).join("\n");
+      const listToExport = filteredTransactions.length > 0 ? filteredTransactions : transactions;
+      if (listToExport.length === 0) return;
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const headers =
+        "Código,Fecha,Deportista/Entidad,Documento,Categoría,Plan,Periodo,Concepto,Método de Pago,Tipo,Monto,Estado,Responsable,Soporte,Observaciones\n";
+      const rows = listToExport
+        .map((t) =>
+          [
+            t.txCode,
+            t.date,
+            t.athlete,
+            t.athleteDocument || "",
+            isSubscriptionTx(t) ? "Suscripción" : t.type === "expense" ? "Gasto" : "Otro ingreso",
+            t.planName || "",
+            t.period || "",
+            t.concept,
+            t.paymentMethod || "",
+            t.type === "income" ? "Ingreso" : "Gasto",
+            t.amount,
+            t.status === "completed"
+              ? "Completado"
+              : t.status === "partial"
+              ? "Parcial"
+              : t.status === "declined"
+              ? "Rechazado"
+              : "Pendiente",
+            t.payerName || "",
+            (t.receiptUrls && t.receiptUrls.length > 0 ? t.receiptUrls.join(" | ") : t.receiptUrl) || "",
+            t.approvalNotes || ""
+          ]
+            .map((cell, i) => (i === 10 ? String(cell) : esc(cell)))
+            .join(",")
+        )
+        .join("\n");
 
-      const blob = new Blob([headers + rows], { type: "text/csv;charset=utf-8;" });
+      const blob = new Blob(["\uFEFF" + headers + rows], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1229,8 +1322,8 @@ export default function Finances() {
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 truncate">{formatCurrency(totalIncome)}</p>
-          <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium mt-1.5 truncate tabular-nums">{transactions.length} movimientos</p>
+          <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">{formatCurrency(totalIncome)}</p>
+          <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium mt-1.5 truncate tabular-nums">{totalSubscriptionCount} suscripciones • {transactions.length} mov.</p>
         </div>
       </div>
 
@@ -1801,7 +1894,7 @@ export default function Finances() {
               <div>
                 <h3 className="font-semibold text-slate-900 dark:text-zinc-100 text-base">Libro Diario de Transacciones</h3>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Historial de entradas (pagos de deportistas en múltiples fechas) y salidas de dinero del club.
+                  Historial de pagos de suscripción 2026 (Ene–Dic), entradas en múltiples fechas y salidas de dinero del club.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
@@ -1834,6 +1927,17 @@ export default function Finances() {
                   }`}
                 >
                   Todos ({transactions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTxTypeFilter("suscripcion")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    txTypeFilter === "suscripcion"
+                      ? "bg-violet-600 text-white"
+                      : "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20"
+                  }`}
+                >
+                  Suscripciones ({totalSubscriptionCount})
                 </button>
                 <button
                   type="button"
@@ -1934,18 +2038,25 @@ export default function Finances() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredTransactions.map((tx) => {
+                  visibleTransactions.map((tx) => {
                     const athCount =
                       tx.type === "income" && tx.athlete
                         ? athleteTxCounts.get(tx.athlete.trim().toLowerCase()) || 1
                         : 0;
+                    const receipts =
+                      tx.receiptUrls && tx.receiptUrls.length > 0
+                        ? tx.receiptUrls
+                        : tx.receiptUrl
+                        ? [tx.receiptUrl]
+                        : [];
+                    const isSub = isSubscriptionTx(tx);
                     return (
                       <TableRow key={tx.id}>
                         <TableCell className="tabular-nums whitespace-nowrap">
                           <p className="font-semibold text-slate-900 dark:text-zinc-100 text-xs">{tx.txCode || "TX"}</p>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400">{tx.date}</p>
                         </TableCell>
-                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[210px] break-words">
+                        <TableCell className="text-slate-900 dark:text-zinc-100 font-medium text-xs sm:text-sm max-w-[230px] break-words">
                           <div className="flex flex-col items-start gap-1">
                             {tx.type === "income" ? (
                               <button
@@ -1959,7 +2070,17 @@ export default function Finances() {
                             ) : (
                               <span className="font-semibold">{tx.athlete}</span>
                             )}
+                            {tx.athleteDocument && (
+                              <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                                Doc: {tx.athleteDocument}
+                              </span>
+                            )}
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {isSub && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
+                                  Suscripción
+                                </span>
+                              )}
                               {tx.type === "expense" && (
                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20">
                                   Salida / Gasto
@@ -1977,10 +2098,34 @@ export default function Finances() {
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[270px] leading-snug">
-                          <p className="text-slate-700 dark:text-zinc-300">{tx.concept}</p>
-                          {tx.paymentMethod && (
-                            <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">{tx.paymentMethod}</p>
+                        <TableCell className="text-slate-500 dark:text-zinc-400 text-xs sm:text-sm max-w-[290px] leading-snug">
+                          <p className="text-slate-700 dark:text-zinc-300 break-words">{tx.concept}</p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
+                            {tx.paymentMethod && (
+                              <span className="text-[11px] text-slate-400 dark:text-zinc-500">{tx.paymentMethod}</span>
+                            )}
+                            {receipts.map((url, rIdx) => (
+                              <a
+                                key={`${tx.id}-rec-${rIdx}`}
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>{receipts.length > 1 ? `Soporte ${rIdx + 1}` : "Ver soporte"}</span>
+                              </a>
+                            ))}
+                          </div>
+                          {tx.payerName && (
+                            <p className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate" title={tx.payerName}>
+                              Pagador: {tx.payerName}{tx.payerPhone ? ` (${tx.payerPhone})` : ""}
+                            </p>
+                          )}
+                          {tx.approvalNotes && (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-400/90 mt-0.5 break-words">
+                              Obs: {tx.approvalNotes}
+                            </p>
                           )}
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
@@ -2070,17 +2215,29 @@ export default function Finances() {
             ) : filteredTransactions.length === 0 ? (
               <div className="p-8 text-center text-slate-500 dark:text-zinc-400 text-sm">No hay transacciones que coincidan con el filtro.</div>
             ) : (
-              filteredTransactions.map((tx) => {
+              visibleTransactions.map((tx) => {
                 const athCount =
                   tx.type === "income" && tx.athlete
                     ? athleteTxCounts.get(tx.athlete.trim().toLowerCase()) || 1
                     : 0;
+                const receipts =
+                  tx.receiptUrls && tx.receiptUrls.length > 0
+                    ? tx.receiptUrls
+                    : tx.receiptUrl
+                    ? [tx.receiptUrl]
+                    : [];
+                const isSub = isSubscriptionTx(tx);
                 return (
                   <div key={tx.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">{tx.athlete}</p>
+                          {isSub && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20">
+                              Suscripción
+                            </span>
+                          )}
                           {athCount > 1 && (
                             <button
                               type="button"
@@ -2096,16 +2253,44 @@ export default function Finances() {
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">{tx.txCode || "TX"} • {tx.date}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          {tx.txCode || "TX"} • {tx.date}{tx.athleteDocument ? ` • Doc: ${tx.athleteDocument}` : ""}
+                        </p>
                       </div>
                       <span className={`font-bold text-sm font-mono tabular-nums whitespace-nowrap ${tx.type === "income" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                         {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount || 0)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300">
+                    <p className="text-xs text-slate-600 dark:text-zinc-300 break-words">
                       {tx.concept}
                       {tx.paymentMethod ? ` • ${tx.paymentMethod}` : ""}
                     </p>
+                    {(receipts.length > 0 || tx.payerName || tx.approvalNotes) && (
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                        {receipts.map((url, rIdx) => (
+                          <a
+                            key={`${tx.id}-mrec-${rIdx}`}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>{receipts.length > 1 ? `Soporte ${rIdx + 1}` : "Ver soporte"}</span>
+                          </a>
+                        ))}
+                        {tx.payerName && (
+                          <span className="text-slate-400 dark:text-zinc-500">
+                            Pagador: {tx.payerName}
+                          </span>
+                        )}
+                        {tx.approvalNotes && (
+                          <span className="text-amber-700 dark:text-amber-400 break-words">
+                            Obs: {tx.approvalNotes}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-2">
                         <button onClick={() => handleToggleStatus(tx)} className="cursor-pointer">
@@ -2178,6 +2363,38 @@ export default function Finances() {
               })
             )}
           </div>
+
+          {/* Paginación progresiva del Libro Diario para carga instantánea con 1.200+ registros */}
+          {!loading && filteredTransactions.length > 0 && (
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
+                Mostrando <strong className="text-slate-900 dark:text-zinc-100">{visibleTransactions.length}</strong> de{" "}
+                <strong className="text-slate-900 dark:text-zinc-100">{filteredTransactions.length}</strong> movimientos
+              </span>
+              {visibleTransactions.length < filteredTransactions.length && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setVisibleTxCount((prev) => prev + 50)}
+                    className="h-8 text-xs font-semibold"
+                  >
+                    Mostrar 50 más
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setVisibleTxCount(filteredTransactions.length)}
+                    className="h-8 text-xs font-semibold text-indigo-600 dark:text-indigo-400"
+                  >
+                    Ver todos ({filteredTransactions.length})
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

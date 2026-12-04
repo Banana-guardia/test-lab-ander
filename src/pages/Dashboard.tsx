@@ -285,14 +285,14 @@ export default function Dashboard() {
           <Link to="/finances" className="agy-card agy-card-interactive p-5 sm:p-6 flex flex-col justify-between group">
             <div className="flex items-center justify-between gap-2 mb-3">
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 truncate">
-                Recaudo del Mes
+                Recaudo Total 2026
               </span>
               <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <CreditCard className="w-4 h-4" />
               </div>
             </div>
             <div>
-              <p className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100 truncate">
+              <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
                 {formatCurrency(totalIncome)}
               </p>
               <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1">
