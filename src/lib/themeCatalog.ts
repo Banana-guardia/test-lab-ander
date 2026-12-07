@@ -1,10 +1,13 @@
 import { db } from "@/lib/firebase";
 import { doc, onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
 import {
+  DEFAULT_SITE_CONTENT,
   DEFAULT_THEME_ASSETS,
   CURATED_HEADING_FONTS,
   CURATED_BODY_FONTS,
+  type PartialSiteContent,
   type SeasonalDecorationEffect,
+  type SiteContent,
   type ThemeConfig,
   type ThemeSchedule
 } from "@/types/theme";
@@ -336,6 +339,38 @@ function inferDecorationEffect(raw: Partial<ThemeConfig>): SeasonalDecorationEff
   return "none";
 }
 
+function sanitizePartialSiteContent(raw?: PartialSiteContent | null): PartialSiteContent | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const cleaned: PartialSiteContent = {};
+  let hasAnyOverride = false;
+
+  (Object.keys(DEFAULT_SITE_CONTENT) as Array<keyof SiteContent>).forEach((sectionKey) => {
+    const rawSection = raw[sectionKey] as Record<string, unknown> | undefined;
+    if (!rawSection || typeof rawSection !== "object") return;
+    const baseSection = DEFAULT_SITE_CONTENT[sectionKey] as unknown as Record<string, string>;
+    const cleanSection: Record<string, string> = {};
+    let sectionHasValue = false;
+
+    Object.keys(baseSection).forEach((fieldKey) => {
+      const val = rawSection[fieldKey];
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (trimmed && trimmed !== baseSection[fieldKey]) {
+          cleanSection[fieldKey] = trimmed;
+          sectionHasValue = true;
+        }
+      }
+    });
+
+    if (sectionHasValue) {
+      cleaned[sectionKey] = cleanSection as any;
+      hasAnyOverride = true;
+    }
+  });
+
+  return hasAnyOverride ? cleaned : undefined;
+}
+
 export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = SEED_THEMES[0]): ThemeConfig {
   const scale = raw.typography?.fontSizeScale;
   const validScale = scale === "small" || scale === "large" ? scale : "normal";
@@ -420,6 +455,7 @@ export function normalizeThemeConfig(raw: Partial<ThemeConfig>, fallbackBase = S
             badgeOrDecorationUrl:
               typeof raw.assets?.badgeOrDecorationUrl === "string" ? raw.assets.badgeOrDecorationUrl : ""
           },
+    ...(sanitizePartialSiteContent(raw.content) ? { content: sanitizePartialSiteContent(raw.content) } : {}),
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy
   };

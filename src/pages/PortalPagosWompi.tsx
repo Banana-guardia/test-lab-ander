@@ -46,7 +46,7 @@ import {
   Sparkles,
   ShieldCheck
 } from "lucide-react";
-import { useSiteTheme, useThemeAssets } from "@/context/ThemeContext";
+import { useSiteContent, useSiteTheme, useThemeAssets } from "@/context/ThemeContext";
 import {
   SeasonalBackdrop,
   SeasonalLogoCrown,
@@ -362,14 +362,18 @@ function PillEventCard({
 /** Marca oficial "estilosoul" escrita siempre en letra cursiva elegante y legible */
 function EstiloSoul({
   withHash = false,
+  text,
   className = ""
 }: {
   withHash?: boolean;
+  text?: string;
   className?: string;
 }) {
+  const raw = (text || "").trim();
+  const display = raw || (withHash ? "#estilosoul" : "estilosoul");
   return (
     <span className={`font-estilosoul inline-block normal-case ${className}`}>
-      {withHash ? "#estilosoul" : "estilosoul"}
+      {display}
     </span>
   );
 }
@@ -445,6 +449,67 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   const location = useLocation();
   const { activeTheme, isPreviewMode, clearPreview, activateTheme } = useSiteTheme();
   const themeAssets = useThemeAssets();
+  const siteContent = useSiteContent();
+
+  const resolvedWhatsappDigits = useMemo(() => {
+    const rawDigits = (siteContent.contact.whatsappHandle || "").replace(/\D/g, "");
+    if (!rawDigits) return WHATSAPP_CLUB_NUMBER;
+    if (rawDigits.length === 10 && rawDigits.startsWith("3")) return `57${rawDigits}`;
+    return rawDigits;
+  }, [siteContent.contact.whatsappHandle]);
+
+  const socialLinks = useMemo(() => {
+    const igHandle = siteContent.contact.instagramHandle.trim() || "@soulvolleyball_";
+    const igUser = igHandle.replace(/^@+/, "");
+    const ttHandle = siteContent.contact.tiktokHandle.trim() || "@clubsoulvolleyball";
+    const ttUser = ttHandle.replace(/^@+/, "");
+
+    return [
+      {
+        name: "WhatsApp",
+        handle: siteContent.contact.whatsappHandle,
+        href: `https://wa.me/${resolvedWhatsappDigits}?text=${encodeURIComponent(
+          "Hola estilosoul, quiero recibir información sobre inscripciones y clases de voleibol."
+        )}`,
+        icon: WhatsAppIcon
+      },
+      {
+        name: "Instagram",
+        handle: igHandle,
+        href:
+          igUser.toLowerCase() === "soulvolleyball_"
+            ? SOCIAL_LINKS[1].href
+            : `https://www.instagram.com/${encodeURIComponent(igUser)}`,
+        icon: InstagramIcon
+      },
+      {
+        name: "TikTok",
+        handle: ttHandle,
+        href:
+          ttUser.toLowerCase() === "clubsoulvolleyball"
+            ? SOCIAL_LINKS[2].href
+            : `https://www.tiktok.com/@${encodeURIComponent(ttUser)}`,
+        icon: TikTokIcon
+      }
+    ];
+  }, [
+    resolvedWhatsappDigits,
+    siteContent.contact.instagramHandle,
+    siteContent.contact.tiktokHandle,
+    siteContent.contact.whatsappHandle
+  ]);
+
+  const dynamicHeroTopBanner = useMemo(() => {
+    if (activeTheme.content?.hero?.topBanner?.trim()) {
+      return siteContent.hero.topBanner;
+    }
+    return getSeasonalHeroTagline(activeTheme.decorationEffect, activeTheme.name);
+  }, [
+    activeTheme.content?.hero?.topBanner,
+    activeTheme.decorationEffect,
+    activeTheme.name,
+    siteContent.hero.topBanner
+  ]);
   const [activeSpace, setActiveSpace] = useState<SpaceKey>(() => resolveInitialSpace(initialSpace));
   const [paymentSubTab, setPaymentSubTab] = useState<"mensualidades" | "torneos">(() => {
     if (typeof window === "undefined") return "mensualidades";
@@ -877,7 +942,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
   /** Bloque reutilizable de Redes Sociales oficiales (WhatsApp, Instagram y TikTok) */
   const renderSocialLinksGrid = () => (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 w-full">
-      {SOCIAL_LINKS.map((social, idx) => {
+      {socialLinks.map((social, idx) => {
         const Icon = social.icon;
         const variantClass =
           idx % 3 === 0
@@ -930,15 +995,15 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         <div className="space-y-5">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest">
             <MapPin className="w-3.5 h-3.5" />
-            <span>Sede Oficial • Cancha</span>
+            <span>{siteContent.location.cardBadge}</span>
           </span>
 
           <h3 className="font-sport font-black uppercase text-4xl sm:text-5xl text-white tracking-tight leading-[0.95]">
-            Entrena con <SoulWord className="text-[var(--color-accent)]" /> en Bogotá
+            {siteContent.location.cardTitle}
           </h3>
 
           <p className="text-base sm:text-lg text-zinc-300 leading-relaxed">
-            Contamos con canchas reglamentarias de voleibol de piso con acceso rápido y zonas de parqueo para deportistas y familias.
+            {siteContent.location.cardDesc}
           </p>
 
           <div className="space-y-3.5 pt-2">
@@ -946,10 +1011,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               <MapPin className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold text-base text-white">
-                  Sede Principal • Parque del Country Sur
+                  {siteContent.location.venueTitle}
                 </p>
                 <p className="text-sm text-zinc-300 mt-0.5">
-                  Carrera 10C con Calle 31 Sur (cerca a estación TransMilenio Country Sur), Bogotá D.C., Colombia
+                  {siteContent.location.venueAddress}
                 </p>
               </div>
             </div>
@@ -957,9 +1022,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
             <div className="flex items-start gap-4 p-4 rounded-2xl bg-[#1A1426]/80 border border-purple-400/25">
               <Clock className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-base text-white">Horarios de Atención y Cancha</p>
+                <p className="font-bold text-base text-white">{siteContent.location.hoursTitle}</p>
                 <p className="text-sm text-zinc-300 mt-0.5">
-                  Lun a Vie: 4:00 PM – 10:00 PM • Sáb y Dom: 7:00 AM – 12:00 PM
+                  {siteContent.location.hoursText}
                 </p>
               </div>
             </div>
@@ -967,8 +1032,8 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
             <div className="flex items-start gap-4 p-4 rounded-2xl bg-[#1A1426]/80 border border-purple-400/25">
               <Phone className="w-5 h-5 text-[var(--color-accent)] shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-base text-white">Línea Directa y WhatsApp</p>
-                <p className="text-sm text-zinc-300 mt-0.5">+57 {WHATSAPP_DISPLAY}</p>
+                <p className="font-bold text-base text-white">{siteContent.location.phoneTitle}</p>
+                <p className="text-sm text-zinc-300 mt-0.5">{siteContent.location.phoneDisplay}</p>
               </div>
             </div>
           </div>
@@ -986,7 +1051,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
           </a>
 
           <a
-            href={`https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(
+            href={`https://wa.me/${resolvedWhatsappDigits}?text=${encodeURIComponent(
               "Hola estilosoul, ¿me compartes la ubicación exacta de la cancha para hoy?"
             )}`}
             target="_blank"
@@ -1010,9 +1075,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         />
         <div className="px-6 py-4 bg-[#0D0A14] border-t border-[color:rgb(var(--color-accent-rgb)/0.3)] flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-300">
           <span className="font-semibold text-white">
-            Parque del Country Sur — Bogotá D.C., Colombia
+            {siteContent.location.mapFooter}
           </span>
-          <EstiloSoul withHash className="text-xl text-[var(--color-accent)]" />
+          <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-xl text-[var(--color-accent)]" />
         </div>
       </div>
     </div>
@@ -1037,7 +1102,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
     const renderBeigeSocialLinksGrid = () => (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 w-full">
-        {SOCIAL_LINKS.map((social) => {
+        {socialLinks.map((social) => {
           const Icon = social.icon;
           return (
             <a
@@ -1072,15 +1137,15 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         <div className="lg:col-span-5 p-7 sm:p-10 flex flex-col justify-between gap-6 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[#140B0D] text-left">
           <div className="space-y-5">
             <span className="inline-block -skew-x-12 px-4 py-1.5 bg-[#140B0D] border-l-4 border-[#D91E3E] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest">
-              <span className="inline-block skew-x-12">Sede Oficial • Cancha</span>
+              <span className="inline-block skew-x-12">{siteContent.location.cardBadge}</span>
             </span>
 
             <h3 className="font-sport font-black italic uppercase text-4xl sm:text-5xl text-[#FFFFFF] tracking-tight leading-[0.95]">
-              Entrena con nosotros en Bogotá
+              {siteContent.location.cardTitle}
             </h3>
 
             <p className="text-base sm:text-lg text-[#E5E0D8] leading-relaxed">
-              Contamos con canchas reglamentarias de voleibol de piso con acceso rápido y zonas de parqueo para deportistas y familias.
+              {siteContent.location.cardDesc}
             </p>
 
             <div className="space-y-3.5 pt-2">
@@ -1088,10 +1153,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <MapPin className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
-                    Sede Principal • Parque del Country Sur
+                    {siteContent.location.venueTitle}
                   </p>
                   <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">
-                    Carrera 10C con Calle 31 Sur (cerca a estación TransMilenio Country Sur), Bogotá D.C., Colombia
+                    {siteContent.location.venueAddress}
                   </p>
                 </div>
               </div>
@@ -1100,10 +1165,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <Clock className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
-                    Horarios de Atención y Cancha
+                    {siteContent.location.hoursTitle}
                   </p>
                   <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">
-                    Lun a Vie: 4:00 PM – 10:00 PM • Sáb y Dom: 7:00 AM – 12:00 PM
+                    {siteContent.location.hoursText}
                   </p>
                 </div>
               </div>
@@ -1112,9 +1177,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <Phone className="w-6 h-6 text-[#FFFFFF] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-sport font-extrabold uppercase tracking-wide text-lg text-[#FFFFFF]">
-                    Línea Directa y WhatsApp
+                    {siteContent.location.phoneTitle}
                   </p>
-                  <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">+57 {WHATSAPP_DISPLAY}</p>
+                  <p className="text-sm sm:text-base text-[#DDD4C4] mt-0.5">{siteContent.location.phoneDisplay}</p>
                 </div>
               </div>
             </div>
@@ -1132,7 +1197,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
             </a>
 
             <a
-              href={`https://wa.me/${WHATSAPP_CLUB_NUMBER}?text=${encodeURIComponent(
+              href={`https://wa.me/${resolvedWhatsappDigits}?text=${encodeURIComponent(
                 "Hola estilosoul, ¿me compartes la ubicación exacta de la cancha para hoy?"
               )}`}
               target="_blank"
@@ -1155,9 +1220,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
           />
           <div className="px-6 py-4 bg-[#4D0C1A] border-t border-[#963146]/65 flex flex-wrap items-center justify-between gap-2 text-sm text-[#DDD4C4]">
             <span className="font-semibold text-[#F5F2EB]">
-              Parque del Country Sur — Bogotá D.C., Colombia
+              {siteContent.location.mapFooter}
             </span>
-            <EstiloSoul withHash className="text-xl text-[#DDD4C4]" />
+            <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-xl text-[#DDD4C4]" />
           </div>
         </div>
       </div>
@@ -1270,10 +1335,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               </div>
               <div>
                 <span className="font-sport font-black italic text-xl sm:text-2xl tracking-wider uppercase text-[#FFFFFF] block leading-none">
-                  SOUL <span className="text-[#E11D48]">VOLEY</span>
+                  {siteContent.hero.brandTitle}{" "}
+                  <span className="text-[#E11D48]">{siteContent.hero.brandAccent}</span>
                 </span>
                 <span className="block text-[#DDD4C4]">
-                  <EstiloSoul withHash className="text-sm sm:text-base leading-none" />
+                  <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-sm sm:text-base leading-none" />
                 </span>
               </div>
             </button>
@@ -1320,7 +1386,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 to="/inscripcion"
                 className="px-4 py-1 -skew-x-12 bg-[#8A0F24] border-2 border-[#8A0F24] text-[#FFFFFF] hover:bg-[#A8132D] font-sport font-black uppercase tracking-wider text-sm whitespace-nowrap transition-colors"
               >
-                <span className="inline-block skew-x-12">Inscríbete</span>
+                <span className="inline-block skew-x-12">{siteContent.hero.primaryCta}</span>
               </Link>
             </div>
           </div>
@@ -1339,7 +1405,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="inline-flex items-center -skew-x-12 px-5 py-2 bg-[#140B0D] border-l-[5px] border-[#8A0F24] text-[#FFFFFF] mb-7">
                   <span className="inline-flex items-center gap-2 skew-x-12 font-sport font-extrabold text-sm sm:text-base tracking-widest uppercase">
                     <Flame className="w-4 h-4 text-[#E11D48] shrink-0" />
-                    <span>Voleibol de Piso • Parque del Country Sur • Bogotá</span>
+                    <span>{siteContent.hero.topBanner}</span>
                   </span>
                 </div>
 
@@ -1359,18 +1425,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
                 {/* Título Principal Agresivo de Alto Impacto */}
                 <h1 className="font-sport font-black italic uppercase text-5xl sm:text-7xl lg:text-8xl text-[#140B0D] tracking-tight leading-[0.9]">
-                  CLUB DE VOLEIBOL{" "}
-                  <span className="text-[#8A0F24]">SOUL</span>
+                  {siteContent.hero.mainTitle}{" "}
+                  <span className="text-[#8A0F24]">{siteContent.hero.mainTitleHighlight}</span>
                 </h1>
 
                 {/* Firma Oficial en Cursiva */}
                 <div className="mt-3">
-                  <EstiloSoul withHash className="text-4xl sm:text-5xl text-[#8A0F24] leading-none" />
+                  <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl sm:text-5xl text-[#8A0F24] leading-none" />
                 </div>
 
                 {/* Frase Deportiva Limpia */}
                 <p className="font-sport font-extrabold uppercase tracking-wider text-xl sm:text-2xl text-[#140B0D] mt-5 max-w-2xl">
-                  “Libertad para ser tu mejor versión.”
+                  {siteContent.hero.slogan}
                 </p>
 
                 {/* Franja Corta de Impacto */}
@@ -1382,7 +1448,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     to="/inscripcion"
                     className="inline-flex items-center justify-center gap-2.5 px-9 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
                   >
-                    <span>Inscríbete</span>
+                    <span>{siteContent.hero.primaryCta}</span>
                     <ArrowRight className="w-5 h-5" />
                   </Link>
 
@@ -1395,7 +1461,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     className="inline-flex items-center justify-center gap-2.5 px-9 py-3.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
                   >
                     <Calendar className="w-5 h-5 text-[#E11D48]" />
-                    <span>Agenda tu cortesía</span>
+                    <span>{siteContent.hero.secondaryCta}</span>
                   </button>
 
                   <button
@@ -1404,7 +1470,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#140B0D] hover:bg-[#8A0F24] hover:text-[#FFFFFF] font-sport font-black italic text-2xl tracking-wider uppercase sport-btn-shadow"
                   >
                     <Info className="w-5 h-5" />
-                    <span>El Club</span>
+                    <span>{siteContent.hero.tertiaryCta}</span>
                   </button>
                 </div>
 
@@ -1422,23 +1488,27 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 {/* Barra Compacta de 3 Indicadores Deportivos */}
                 <div className="grid grid-cols-3 gap-3.5 sm:gap-5 w-full max-w-2xl mt-10">
                   <div className="py-3.5 px-3 rounded-none bg-[#6E1225] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow">
-                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">06 DÍAS</p>
+                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">
+                      {siteContent.hero.stat1Value}
+                    </p>
                     <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
-                      Entreno semanal
+                      {siteContent.hero.stat1Label}
                     </p>
                   </div>
                   <div className="py-3.5 px-3 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow-red">
                     <p className="font-sport font-black italic text-3xl sm:text-4xl text-[#E11D48] leading-none">
-                      04 NIVELES
+                      {siteContent.hero.stat2Value}
                     </p>
                     <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
-                      Base a Selección
+                      {siteContent.hero.stat2Label}
                     </p>
                   </div>
                   <div className="py-3.5 px-3 rounded-none bg-[#6E1225] text-[#FFFFFF] border-2 border-[#140B0D] sport-card-shadow">
-                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">GRATIS</p>
+                    <p className="font-sport font-black italic text-3xl sm:text-4xl leading-none">
+                      {siteContent.hero.stat3Value}
+                    </p>
                     <p className="font-sport font-bold text-xs sm:text-sm text-[#DDD4C4] uppercase tracking-wider mt-1">
-                      1ª Clase cortesía
+                      {siteContent.hero.stat3Label}
                     </p>
                   </div>
                 </div>
@@ -1449,10 +1519,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b-[3px] border-[#140B0D] pb-4">
                       <div>
                         <span className="inline-block -skew-x-12 px-3.5 py-1 bg-[#140B0D] border-l-4 border-[#E11D48] text-[#FFFFFF] font-sport font-extrabold text-xs uppercase tracking-widest mb-2">
-                          <span className="inline-block skew-x-12">Competencias Abiertas</span>
+                          <span className="inline-block skew-x-12">{siteContent.hero.tournamentsEyebrow}</span>
                         </span>
                         <h2 className="font-sport font-black italic uppercase text-3xl sm:text-5xl text-[#140B0D] leading-none">
-                          Torneos <span className="text-[#8A0F24]">Activos</span> ({tournaments.length})
+                          {siteContent.hero.tournamentsTitle} ({tournaments.length})
                         </h2>
                       </div>
                       <button
@@ -1461,7 +1531,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#8A0F24] font-sport font-black italic uppercase text-lg tracking-wider sport-btn-shadow self-start sm:self-auto"
                       >
                         <Trophy className="w-4 h-4 text-[#F5B82E]" />
-                        <span>Ir a Pagar Torneos</span>
+                        <span>{siteContent.hero.tournamentsCta}</span>
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
@@ -1545,14 +1615,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b-4 border-[#140B0D] pb-6">
                   <div className="max-w-3xl">
                     <span className="inline-block -skew-x-12 px-4 py-1.5 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest mb-3">
-                      <span className="inline-block skew-x-12">ADN Competitivo del Club</span>
+                      <span className="inline-block skew-x-12">{siteContent.info.eyebrow}</span>
                     </span>
                     <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-[0.94]">
-                      Conoce la propuesta de{" "}
-                      <EstiloSoul withHash className="text-5xl sm:text-6xl text-[#8A0F24]" />
+                      {siteContent.info.title}{" "}
+                      <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-5xl sm:text-6xl text-[#8A0F24]" />
                     </h2>
                     <p className="text-lg sm:text-xl text-[#2C1A1D] mt-3 leading-relaxed font-semibold">
-                      Entrenamientos estructurados por edad y nivel, planes flexibles y primera clase de cortesía gratuita en Bogotá.
+                      {siteContent.info.subtitle}
                     </p>
                   </div>
 
@@ -1561,7 +1631,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       to="/inscripcion"
                       className="px-6 py-3 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-xl inline-flex items-center gap-2 sport-btn-shadow"
                     >
-                      <span>Inscríbete</span>
+                      <span>{siteContent.hero.primaryCta}</span>
                       <ArrowRight className="w-5 h-5" />
                     </Link>
                     <button
@@ -1572,7 +1642,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       }}
                       className="px-6 py-3 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic uppercase tracking-wider text-xl sport-btn-shadow"
                     >
-                      Agenda tu cortesía
+                      {siteContent.hero.secondaryCta}
                     </button>
                   </div>
                 </div>
@@ -1583,24 +1653,24 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     {
                       num: "01",
                       icon: Flame,
-                      title: "Disciplina en Cancha",
-                      desc: "Superación y constancia técnica en cada sesión de entrenamiento y juego.",
+                      title: siteContent.info.pillar1Title,
+                      desc: siteContent.info.pillar1Desc,
                       img: "/catalogo/spike.jpg",
                       alt: "Remate en cancha de voleibol"
                     },
                     {
                       num: "02",
                       icon: HeartHandshake,
-                      title: "Pertenencia de Equipo",
-                      desc: "Unión, comunicación y orgullo de familia deportiva dentro y fuera del campo.",
+                      title: siteContent.info.pillar2Title,
+                      desc: siteContent.info.pillar2Desc,
                       img: "/catalogo/defense.jpg",
                       alt: "Defensa de equipo en voleibol"
                     },
                     {
                       num: "03",
                       icon: Award,
-                      title: "Desarrollo Integral",
-                      desc: "Preparación técnica, física y competitiva desde edades tempranas hasta selección.",
+                      title: siteContent.info.pillar3Title,
+                      desc: siteContent.info.pillar3Desc,
                       img: "/catalogo/block.jpg",
                       alt: "Bloqueo profesional en voleibol"
                     }
@@ -1641,35 +1711,35 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   <div className="lg:col-span-6 p-7 sm:p-9 rounded-none bg-[#6E1225] text-[#F5F2EB] border-2 border-[#140B0D] sport-card-shadow flex flex-col justify-between gap-8">
                     <div className="space-y-6">
                       <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] tracking-wide border-b-2 border-[#140B0D] pb-3">
-                        Propuesta y Servicios
+                        {siteContent.info.servicesTitle}
                       </h3>
                       <p className="text-base sm:text-lg text-[#E5E0D8] leading-relaxed">
-                        En el Club de Voleibol SOUL trabajamos fundamentos técnicos, preparación física específica y sistema de juego para ligas y torneos.
+                        {siteContent.info.servicesIntro}
                       </p>
 
                       <ul className="space-y-4">
                         <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
                           <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
                           <span>
-                            <strong>Categorías disponibles:</strong> Iniciación Mixta, Fundamentación U15 / Sub-18, Tecnificación Femenina y Masculina, Juvenil U17, Sub-21 y Mayores.
+                            <strong>{siteContent.info.service1Label}</strong> {siteContent.info.service1Text}
                           </span>
                         </li>
                         <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
                           <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
                           <span>
-                            <strong>Inscripción oficial:</strong> $120.000 (incluye uniforme y afiliación anual).
+                            <strong>{siteContent.info.service2Label}</strong> {siteContent.info.service2Text}
                           </span>
                         </li>
                         <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
                           <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
                           <span>
-                            <strong>Planes mensuales:</strong> Desde $80.000 pronto pago (8, 12 y 16 clases por ciclo).
+                            <strong>{siteContent.info.service3Label}</strong> {siteContent.info.service3Text}
                           </span>
                         </li>
                         <li className="flex items-start gap-3.5 text-base sm:text-lg text-[#F5F2EB]">
                           <CheckCircle2 className="w-6 h-6 text-[#DDD4C4] shrink-0 mt-0.5" />
                           <span>
-                            <strong>Clase de cortesía gratuita:</strong> Evaluación inicial sin costo para ubicarte en el grupo ideal.
+                            <strong>{siteContent.info.service4Label}</strong> {siteContent.info.service4Text}
                           </span>
                         </li>
                       </ul>
@@ -1698,7 +1768,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     <div className="space-y-6">
                       <div className="flex items-center justify-between gap-4 border-b-2 border-[#8A0F24] pb-3">
                         <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] tracking-wide">
-                          Resumen de Horarios
+                          {siteContent.info.scheduleSummaryTitle}
                         </h3>
                         <Calendar className="w-7 h-7 text-[#E11D48] shrink-0" />
                       </div>
@@ -1759,14 +1829,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="text-center mb-10">
                   <div className="inline-flex flex-wrap items-center justify-center gap-3">
                     <span className="inline-block -skew-x-12 bg-[#8A0F24] border-2 border-[#140B0D] text-[#FFFFFF] font-sport font-black italic text-4xl sm:text-6xl px-6 py-1.5 uppercase tracking-wide sport-btn-shadow">
-                      <span className="inline-block skew-x-12">Horarios de</span>
+                      <span className="inline-block skew-x-12">{siteContent.schedules.titlePrefix}</span>
                     </span>
                     <span className="font-sport font-black italic text-4xl sm:text-6xl text-[#140B0D] uppercase tracking-wide">
-                      Entrenamiento
+                      {siteContent.schedules.titleHighlight}
                     </span>
                   </div>
                   <p className="text-[#2C1A1D] text-lg sm:text-xl mt-4 max-w-2xl mx-auto font-semibold">
-                    Jornadas semanales clasificadas por nivel y categoría oficial en voleibol de piso.
+                    {siteContent.schedules.subtitle}
                   </p>
                 </div>
 
@@ -1784,13 +1854,13 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     <div className="md:col-span-9 p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <span className="font-sport font-black uppercase tracking-widest text-sm text-[#E11D48]">
-                          Sede Activa // Parque del Country Sur
+                          {siteContent.schedules.prepTag}
                         </span>
                         <h3 className="font-sport font-black italic text-2xl sm:text-3xl text-[#FFFFFF] uppercase tracking-wide">
-                          Prepárate para entrenar al 100% en cancha
+                          {siteContent.schedules.prepTitle}
                         </h3>
                         <p className="text-sm sm:text-base text-[#DDD4C4]">
-                          Llega 10 minutos antes con ropa deportiva, tenis de agarre, hidratación y rodilleras recomendadas.
+                          {siteContent.schedules.prepDesc}
                         </p>
                       </div>
                       <button
@@ -1801,7 +1871,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         }}
                         className="px-6 py-3 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#FFFFFF]/30 hover:bg-[#A8132D] font-sport font-black italic text-xl uppercase tracking-wider shrink-0 transition-colors"
                       >
-                        Reservar prueba
+                        {siteContent.schedules.prepCta}
                       </button>
                     </div>
                   </div>
@@ -1856,8 +1926,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       </div>
 
                       <div className="px-6 py-3.5 bg-[#4D0C1A] border-t-2 border-[#140B0D] flex items-center justify-between text-sm text-[#DDD4C4]">
-                        <span className="font-sport font-extrabold uppercase tracking-wider">Club SOUL</span>
-                        <EstiloSoul withHash className="text-2xl text-[#FFFFFF]" />
+                        <span className="font-sport font-extrabold uppercase tracking-wider">
+                          Club {siteContent.hero.brandTitle}
+                        </span>
+                        <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-2xl text-[#FFFFFF]" />
                       </div>
                     </div>
                   ))}
@@ -1897,13 +1969,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="flex flex-col md:flex-row items-center justify-between gap-6 mb-12 pb-6 border-b-4 border-[#140B0D]">
                   <div>
                     <span className="inline-block -skew-x-12 px-4 py-1 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm tracking-widest uppercase mb-2">
-                      <span className="inline-block skew-x-12">Tarifas y Membresías 2026</span>
+                      <span className="inline-block skew-x-12">{siteContent.prices.eyebrow}</span>
                     </span>
                     <h2 className="font-sport font-black italic text-5xl sm:text-6xl text-[#140B0D] uppercase tracking-tight leading-none mt-1">
-                      Lista de <span className="text-[#8A0F24]">Precios</span>
+                      {siteContent.prices.titlePrefix}{" "}
+                      <span className="text-[#8A0F24]">{siteContent.prices.titleHighlight}</span>
                     </h2>
                     <p className="text-[#2C1A1D] text-lg mt-2 max-w-2xl font-semibold">
-                      Planes adaptados a tu frecuencia de entrenamiento y objetivos competitivos en voleibol de piso.
+                      {siteContent.prices.subtitle}
                     </p>
                   </div>
 
@@ -1960,7 +2033,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                           <div className="space-y-4 pt-4 border-t-2 border-[#140B0D]/50">
                             <div>
                               <p className="font-sport font-bold text-sm text-[#DDD4C4] uppercase tracking-wider">
-                                Pronto Pago
+                                {siteContent.prices.prontoPagoLabel}
                               </p>
                               <p className="font-sport font-black italic text-4xl text-[#FFFFFF] tracking-tight leading-none mt-1">
                                 {formatCurrency(plan.prontoPago)}
@@ -1969,7 +2042,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
                             <div>
                               <p className="font-sport font-bold text-xs text-[#D6CEC2] uppercase tracking-wider">
-                                Precio Normal
+                                {siteContent.prices.normalPriceLabel}
                               </p>
                               <p className="text-lg font-bold text-[#F0E6DC] font-mono mt-0.5">
                                 {formatCurrency(plan.normal)}
@@ -1991,7 +2064,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
                       <div className="px-5 py-3 bg-[#4D0C1A] border-t-2 border-[#140B0D] flex items-center justify-between text-xs text-[#DDD4C4]">
                         <span className="font-sport font-extrabold uppercase tracking-wider">Membresía</span>
-                        <EstiloSoul withHash className="text-xl text-[#FFFFFF]" />
+                        <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-xl text-[#FFFFFF]" />
                       </div>
                     </div>
                   ))}
@@ -2002,13 +2075,13 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   <div className="h-2.5 w-full sport-stripes" />
                   <div className="p-8 sm:p-10">
                     <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm px-4 py-1 uppercase tracking-widest mb-4">
-                      <span className="inline-block skew-x-12">Matrícula & Uniforme Oficial</span>
+                      <span className="inline-block skew-x-12">{siteContent.prices.enrollmentBadge}</span>
                     </span>
                     <h3 className="font-sport font-black italic text-4xl sm:text-5xl text-[#FFFFFF] tracking-tight uppercase leading-[0.96]">
-                      INSCRIPCIÓN: <span className="text-[#E11D48]">$120.000</span> (INCLUYE UNIFORME Y AFILIACIÓN ANUAL)
+                      {siteContent.prices.enrollmentTitle}
                     </h3>
                     <div className="mt-3">
-                      <EstiloSoul withHash className="text-4xl text-[#DDD4C4]" />
+                      <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl text-[#DDD4C4]" />
                     </div>
 
                     <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
@@ -2016,7 +2089,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         to="/inscripcion"
                         className="px-8 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#FFFFFF]/30 hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-2xl inline-flex items-center gap-2 transition-colors"
                       >
-                        <span>Inscríbete ahora</span>
+                        <span>{siteContent.prices.enrollmentPrimaryCta}</span>
                         <ArrowRight className="w-5 h-5" />
                       </Link>
                       <button
@@ -2027,7 +2100,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         }}
                         className="px-8 py-3.5 rounded-none bg-[#FBF7F0] text-[#140B0D] border-2 border-[#FBF7F0] hover:bg-[#DDD4C4] font-sport font-black italic uppercase tracking-wider text-2xl transition-colors"
                       >
-                        Agenda tu cortesía
+                        {siteContent.prices.enrollmentSecondaryCta}
                       </button>
                     </div>
                   </div>
@@ -2047,17 +2120,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5 mb-3">
                       <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm tracking-widest uppercase px-3.5 py-1">
-                        <span className="inline-block skew-x-12">Portal de Pagos</span>
+                        <span className="inline-block skew-x-12">{siteContent.payments.badge}</span>
                       </span>
                       <span className="border-2 border-[#140B0D] text-[#140B0D] bg-[#FBF7F0] font-sport font-extrabold uppercase tracking-wider text-sm px-3.5 py-0.5">
-                        Verificación por Documento Completo
+                        {siteContent.payments.subBadge}
                       </span>
                     </div>
                     <h2 className="font-sport font-black italic text-4xl sm:text-6xl text-[#140B0D] tracking-tight uppercase leading-none">
-                      Portal de Pagos <span className="text-[#8A0F24]">Oficial</span>
+                      {siteContent.payments.titlePrefix}{" "}
+                      <span className="text-[#8A0F24]">{siteContent.payments.titleHighlight}</span>
                     </h2>
                     <p className="text-[#2C1A1D] text-base sm:text-lg mt-2 font-semibold">
-                      Consulta tu estado de cuenta con tu número de documento completo, paga tu mensualidad o inscríbete a los torneos activos.
+                      {siteContent.payments.subtitle}
                     </p>
                   </div>
 
@@ -2072,7 +2146,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         }`}
                     >
                       <CreditCard className="w-4 h-4 shrink-0" />
-                      <span>Mensualidades</span>
+                      <span>{siteContent.payments.monthlyTabLabel}</span>
                     </button>
                     <button
                       type="button"
@@ -2083,7 +2157,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                         }`}
                     >
                       <Trophy className="w-4 h-4 shrink-0" />
-                      <span>Torneos ({tournaments.length})</span>
+                      <span>
+                        {siteContent.payments.tournamentsTabLabel} ({tournaments.length})
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -2651,10 +2727,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b-4 border-[#140B0D] pb-6">
                   <div>
                     <span className="inline-block -skew-x-12 px-4 py-1 bg-[#140B0D] border-l-4 border-[#8A0F24] text-[#FFFFFF] font-sport font-extrabold text-sm uppercase tracking-widest mb-2">
-                      <span className="inline-block skew-x-12">Dónde Entrenamos</span>
+                      <span className="inline-block skew-x-12">{siteContent.location.eyebrow}</span>
                     </span>
                     <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-none">
-                      Ubicación y <span className="text-[#8A0F24]">Mapa de Canchas</span>
+                      {siteContent.location.titlePrefix}{" "}
+                      <span className="text-[#8A0F24]">{siteContent.location.titleHighlight}</span>
                     </h2>
                   </div>
 
@@ -2701,13 +2778,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   </div>
 
                   <h2 className="font-sport font-black italic uppercase text-4xl sm:text-6xl text-[#140B0D] tracking-tight leading-none mb-2">
-                    Únete al equipo <span className="text-[#8A0F24]">SOUL</span>
+                    {siteContent.contact.titlePrefix}{" "}
+                    <span className="text-[#8A0F24]">{siteContent.contact.titleHighlight}</span>
                   </h2>
 
-                  <EstiloSoul withHash className="text-4xl sm:text-5xl text-[#8A0F24] mb-3" />
+                  <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl sm:text-5xl text-[#8A0F24] mb-3" />
 
                   <p className="text-[#2C1A1D] text-lg sm:text-xl leading-relaxed font-semibold">
-                    Conéctate directamente con nuestras redes oficiales o reserva tu cupo hoy mismo.
+                    {siteContent.contact.subtitle}
                   </p>
 
                   <div className="flex flex-wrap items-center justify-center gap-4 mt-7">
@@ -2715,7 +2793,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       to="/inscripcion"
                       className="px-8 py-3.5 rounded-none bg-[#8A0F24] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#A8132D] font-sport font-black italic uppercase tracking-wider text-2xl sport-btn-shadow"
                     >
-                      Inscríbete
+                      {siteContent.hero.primaryCta}
                     </Link>
                     <button
                       type="button"
@@ -2725,7 +2803,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       }}
                       className="px-8 py-3.5 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#2E1017] font-sport font-black italic uppercase tracking-wider text-2xl sport-btn-shadow"
                     >
-                      Agenda tu cortesía
+                      {siteContent.hero.secondaryCta}
                     </button>
                     <button
                       type="button"
@@ -2740,13 +2818,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 {/* Redes Sociales */}
                 <div className="space-y-4">
                   <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#140B0D] text-center">
-                    Nuestras <span className="text-[#8A0F24]">Redes Oficiales</span>
+                    {siteContent.contact.socialsTitlePrefix}{" "}
+                    <span className="text-[#8A0F24]">{siteContent.contact.socialsTitleHighlight}</span>
                   </h3>
                   {renderBeigeSocialLinksGrid()}
                 </div>
 
                 <footer className="pt-6 border-t-[3px] border-[#140B0D] text-center text-base font-bold text-[#2C1A1D]">
-                  <p>Club de Voleibol SOUL © 2026. Todos los derechos reservados. Voleibol de Piso.</p>
+                  <p>{siteContent.contact.footerCopyright}</p>
                 </footer>
               </div>
             </section>
@@ -2768,13 +2847,13 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   </button>
 
                   <span className="inline-block -skew-x-12 bg-[#8A0F24] text-[#FFFFFF] font-sport font-black text-sm px-3.5 py-1 uppercase tracking-widest mb-3">
-                    <span className="inline-block skew-x-12">Primera Clase Gratuita</span>
+                    <span className="inline-block skew-x-12">{siteContent.contact.courtesyModalBadge}</span>
                   </span>
                   <h3 className="font-sport font-black italic uppercase text-3xl sm:text-4xl text-[#FFFFFF] leading-none">
-                    Agenda tu cortesía en <EstiloSoul className="text-3xl sm:text-4xl text-[#E11D48]" />
+                    {siteContent.contact.courtesyModalTitle}
                   </h3>
                   <p className="text-base text-[#D6CEC2] mt-2">
-                    Déjanos tus datos para reservar tu cupo en cancha o confírmalo de inmediato por WhatsApp.
+                    {siteContent.contact.courtesyModalDesc}
                   </p>
 
                   {courtesySaved ? (
@@ -3201,11 +3280,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
             </div>
             <div>
               <span className="font-sport font-black text-xl sm:text-2xl tracking-wider uppercase block leading-none text-[var(--color-text-primary)]">
-                <SoulWord className="text-[var(--color-accent)]" />{" "}
-                <span className="opacity-95">VOLEY</span>
+                <span className="italic text-[var(--color-accent)]">{siteContent.hero.brandTitle}</span>{" "}
+                <span className="opacity-95">{siteContent.hero.brandAccent}</span>
               </span>
               <span className="block text-[var(--color-accent)]">
-                <EstiloSoul withHash className="text-sm sm:text-base leading-none" />
+                <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-sm sm:text-base leading-none" />
               </span>
             </div>
           </button>
@@ -3250,7 +3329,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               to="/inscripcion"
               className="px-3.5 py-1.5 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-[11px] uppercase tracking-wider whitespace-nowrap shadow-[0_4px_14px_rgb(var(--color-accent-rgb)/0.35)] transition-transform hover:-translate-y-0.5"
             >
-              Inscríbete
+              {siteContent.hero.primaryCta}
             </Link>
           </div>
         </div>
@@ -3283,7 +3362,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 }}
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
-                <span>{getSeasonalHeroTagline(activeTheme.decorationEffect, activeTheme.name)}</span>
+                <span>{dynamicHeroTopBanner}</span>
               </div>
 
               {/* Emblema Oficial del Club como Protagonista (+ Corona/Gorro 3D y Medallón de Temporada) */}
@@ -3331,20 +3410,22 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 )}
               </div>
 
-              {/* Título Principal con "SOUL" en cursiva */}
+              {/* Título Principal con palabra destacada */}
               <h1 className="font-sport font-black uppercase text-5xl sm:text-7xl lg:text-8xl tracking-tight leading-[0.92] text-[var(--color-text-primary)]">
-                CLUB DE VOLEIBOL{" "}
-                <SoulWord className="text-[var(--color-accent)]" />
+                {siteContent.hero.mainTitle}{" "}
+                <span className="italic text-[var(--color-accent)]">
+                  {siteContent.hero.mainTitleHighlight}
+                </span>
               </h1>
 
               {/* Firma Oficial en Cursiva */}
               <div className="mt-2.5">
-                <EstiloSoul withHash className="text-4xl sm:text-5xl text-[var(--color-accent)] leading-none" />
+                <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl sm:text-5xl text-[var(--color-accent)] leading-none" />
               </div>
 
               {/* Lema Oficial */}
               <p className="text-lg sm:text-2xl font-semibold text-[var(--color-text-secondary)] mt-4 max-w-2xl">
-                “Libertad para ser tu mejor versión.”
+                {siteContent.hero.slogan}
               </p>
 
               {/* Llamados a la Acción Principales */}
@@ -3353,7 +3434,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   to="/inscripcion"
                   className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full soul-gold-gradient text-[var(--color-on-accent)] border border-white/60 font-extrabold text-base sm:text-lg tracking-wide uppercase shadow-[0_8px_28px_rgb(var(--color-accent-rgb)/0.4)] transition-transform hover:-translate-y-0.5"
                 >
-                  <span>Inscríbete</span>
+                  <span>{siteContent.hero.primaryCta}</span>
                   <ArrowRight className="w-5 h-5" />
                 </Link>
 
@@ -3366,16 +3447,16 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   className="inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full soul-pill-purple border border-[color:rgb(var(--color-accent-rgb)/0.55)] hover:border-[var(--color-accent)] text-[var(--color-on-primary)] font-extrabold text-base sm:text-lg tracking-wide uppercase shadow-[0_8px_26px_rgb(var(--color-primary-rgb)/0.38)] transition-transform hover:-translate-y-0.5"
                 >
                   <Calendar className="w-5 h-5 text-[var(--color-accent)]" />
-                  <span>Agenda tu cortesía</span>
+                  <span>{siteContent.hero.secondaryCta}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => navigateToSpace("horarios")}
+                  onClick={() => navigateToSpace("informacion")}
                   className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[color:rgb(var(--color-surface-rgb)/0.9)] border border-[color:rgb(var(--color-accent-rgb)/0.6)] text-[var(--color-accent)] hover:border-white/80 font-extrabold text-base sm:text-lg tracking-wide uppercase transition-transform hover:-translate-y-0.5"
                 >
-                  <Clock className="w-5 h-5" />
-                  <span>Ver Horarios</span>
+                  <Info className="w-5 h-5" />
+                  <span>{siteContent.hero.tertiaryCta}</span>
                 </button>
               </div>
 
@@ -3400,7 +3481,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     <span className="font-sport font-black uppercase text-xl sm:text-2xl text-white tracking-wide">
                       Campaña Activa • <span className="text-[var(--color-accent)]">{activeTheme.name}</span>
                     </span>
-                    <EstiloSoul withHash className="text-2xl text-[var(--color-accent)]" />
+                    <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-2xl text-[var(--color-accent)]" />
                   </div>
                 </div>
               )}
@@ -3411,10 +3492,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[color:rgb(var(--color-accent-rgb)/0.35)] pb-4">
                     <div>
                       <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-[var(--color-accent)] block">
-                        Competencias Oficiales Abiertas
+                        {siteContent.hero.tournamentsEyebrow}
                       </span>
                       <h2 className="font-sport font-black uppercase text-3xl sm:text-5xl text-white tracking-wide leading-none mt-1">
-                        Torneos Activos ({tournaments.length})
+                        {siteContent.hero.tournamentsTitle} ({tournaments.length})
                       </h2>
                     </div>
                     <button
@@ -3423,7 +3504,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-xs sm:text-sm uppercase tracking-wider self-start sm:self-auto"
                     >
                       <Trophy className="w-4 h-4" />
-                      <span>Pagar Inscripción</span>
+                      <span>{siteContent.hero.tournamentsCta}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -3482,10 +3563,10 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[color:rgb(var(--color-accent-rgb)/0.3)] pb-4 text-center sm:text-left">
                   <div>
                     <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-[var(--color-accent)] block">
-                      Agenda Deportiva • <SoulWord className="text-[var(--color-accent)]" /> 2026
+                      {siteContent.hero.agendaEyebrow}
                     </span>
                     <h2 className="font-sport font-black uppercase text-3xl sm:text-5xl text-white tracking-wide leading-none mt-1">
-                      Categorías y Próximos Eventos
+                      {siteContent.hero.agendaTitle}
                     </h2>
                   </div>
                   <button
@@ -3614,14 +3695,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="max-w-3xl">
                   <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-3">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Identidad Deportiva</span>
+                    <span>{siteContent.info.eyebrow}</span>
                   </span>
                   <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-[0.95]">
-                    Conoce el club <SoulWord className="text-[var(--color-accent)]" />{" "}
-                    <EstiloSoul withHash className="text-4xl sm:text-5xl text-purple-200 ml-1" />
+                    {siteContent.info.title}{" "}
+                    <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl sm:text-5xl text-purple-200 ml-1" />
                   </h2>
                   <p className="text-lg sm:text-xl text-zinc-300 mt-3 leading-relaxed">
-                    Entrenamientos estructurados por edad y nivel, planes flexibles y primera clase de cortesía gratuita en Parque del Country Sur.
+                    {siteContent.info.subtitle}
                   </p>
                 </div>
 
@@ -3630,7 +3711,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     to="/inscripcion"
                     className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base uppercase tracking-wider inline-flex items-center gap-2 shadow-[0_6px_20px_rgba(212,175,55,0.35)]"
                   >
-                    <span>Inscríbete</span>
+                    <span>{siteContent.hero.primaryCta}</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                   <button
@@ -3641,7 +3722,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     }}
                     className="px-6 py-3 rounded-full soul-pill-purple border border-purple-300/40 hover:border-[var(--color-accent)] text-white font-extrabold text-base uppercase tracking-wider"
                   >
-                    Agenda tu cortesía
+                    {siteContent.hero.secondaryCta}
                   </button>
                 </div>
               </div>
@@ -3652,24 +3733,24 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   {
                     variant: "purple" as const,
                     icon: Flame,
-                    title: "Disciplina en Cancha",
-                    desc: "Superación y constancia técnica en cada sesión de entrenamiento y juego.",
+                    title: siteContent.info.pillar1Title,
+                    desc: siteContent.info.pillar1Desc,
                     img: "/catalogo/spike.jpg",
                     alt: "Remate en cancha de voleibol"
                   },
                   {
                     variant: "black" as const,
                     icon: HeartHandshake,
-                    title: "Pertenencia de Equipo",
-                    desc: "Unión, comunicación y orgullo de familia deportiva dentro y fuera del campo.",
+                    title: siteContent.info.pillar2Title,
+                    desc: siteContent.info.pillar2Desc,
                     img: "/catalogo/defense.jpg",
                     alt: "Defensa de equipo en voleibol"
                   },
                   {
                     variant: "gold" as const,
                     icon: Award,
-                    title: "Desarrollo Integral",
-                    desc: "Preparación técnica, física y competitiva desde edades tempranas hasta selección.",
+                    title: siteContent.info.pillar3Title,
+                    desc: siteContent.info.pillar3Desc,
                     img: "/catalogo/block.jpg",
                     alt: "Bloqueo profesional en voleibol"
                   }
@@ -3715,35 +3796,35 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="lg:col-span-6 p-7 sm:p-9 rounded-[28px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.5)] shadow-[0_16px_42px_rgba(0,0,0,0.55)] flex flex-col justify-between gap-8">
                   <div className="space-y-6">
                     <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-[var(--color-accent)] tracking-wide border-b border-[color:rgb(var(--color-accent-rgb)/0.3)] pb-3">
-                      Propuesta y Servicios
+                      {siteContent.info.servicesTitle}
                     </h3>
                     <p className="text-base sm:text-lg text-zinc-300 leading-relaxed">
-                      En el Club de Voleibol <SoulWord className="text-[var(--color-accent)]" /> trabajamos fundamentos técnicos, preparación física específica y sistema de juego para ligas y torneos.
+                      {siteContent.info.servicesIntro}
                     </p>
 
                     <ul className="space-y-4">
                       <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
                         <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
                         <span>
-                          <strong>Categorías disponibles:</strong> Iniciación Mixta, Fundamentación U15 / Sub-18, Tecnificación Femenina y Masculina, Juvenil U17, Sub-21 y Mayores.
+                          <strong>{siteContent.info.service1Label}</strong> {siteContent.info.service1Text}
                         </span>
                       </li>
                       <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
                         <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
                         <span>
-                          <strong>Inscripción oficial:</strong> $120.000 (incluye uniforme y afiliación anual).
+                          <strong>{siteContent.info.service2Label}</strong> {siteContent.info.service2Text}
                         </span>
                       </li>
                       <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
                         <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
                         <span>
-                          <strong>Planes mensuales:</strong> Desde $80.000 pronto pago (8, 12 y 16 clases por ciclo).
+                          <strong>{siteContent.info.service3Label}</strong> {siteContent.info.service3Text}
                         </span>
                       </li>
                       <li className="flex items-start gap-3.5 text-base sm:text-lg text-zinc-100">
                         <CheckCircle2 className="w-6 h-6 text-[var(--color-accent)] shrink-0 mt-0.5" />
                         <span>
-                          <strong>Clase de cortesía gratuita:</strong> Evaluación inicial sin costo para ubicarte en el grupo ideal.
+                          <strong>{siteContent.info.service4Label}</strong> {siteContent.info.service4Text}
                         </span>
                       </li>
                     </ul>
@@ -3772,7 +3853,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   <div className="space-y-6">
                     <div className="flex items-center justify-between gap-4 border-b border-purple-300/25 pb-3">
                       <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white tracking-wide">
-                        Resumen de Horarios
+                        {siteContent.info.scheduleSummaryTitle}
                       </h3>
                       <Calendar className="w-7 h-7 text-[var(--color-accent)] shrink-0" />
                     </div>
@@ -3835,14 +3916,38 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               <div className="text-center space-y-3">
                 <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest">
                   <Clock className="w-3.5 h-3.5" />
-                  <span>Parque del Country Sur • Bogotá</span>
+                  <span>{siteContent.schedules.badge}</span>
                 </span>
                 <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-wide leading-none">
-                  Horarios de Entrenamiento <SoulWord className="text-[var(--color-accent)]" />
+                  {siteContent.schedules.titlePrefix}{" "}
+                  <span className="text-[var(--color-accent)]">{siteContent.schedules.titleHighlight}</span>
                 </h2>
                 <p className="text-zinc-300 text-base sm:text-lg max-w-2xl mx-auto">
-                  Jornadas semanales clasificadas por nivel y categoría oficial en voleibol de piso.
+                  {siteContent.schedules.subtitle}
                 </p>
+              </div>
+
+              {/* Aviso de preparación editable */}
+              <div className="rounded-3xl soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.5)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left">
+                <div className="space-y-1">
+                  <span className="text-xs font-extrabold uppercase tracking-widest text-[var(--color-accent)]">
+                    {siteContent.schedules.prepTag}
+                  </span>
+                  <h3 className="font-sport font-black uppercase text-2xl sm:text-3xl text-white leading-tight">
+                    {siteContent.schedules.prepTitle}
+                  </h3>
+                  <p className="text-sm sm:text-base text-zinc-300">{siteContent.schedules.prepDesc}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourtesySaved(false);
+                    setCourtesyModalOpen(true);
+                  }}
+                  className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-sm sm:text-base uppercase tracking-wider shrink-0"
+                >
+                  {siteContent.schedules.prepCta}
+                </button>
               </div>
 
               <div className="space-y-4">
@@ -3907,13 +4012,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div className="text-center md:text-left">
                   <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-2">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Tarifas y Membresías 2026</span>
+                    <span>{siteContent.prices.eyebrow}</span>
                   </span>
                   <h2 className="font-sport font-black text-4xl sm:text-6xl text-white uppercase tracking-tight leading-none mt-1">
-                    Lista de Precios <SoulWord className="text-[var(--color-accent)]" />
+                    {siteContent.prices.titlePrefix}{" "}
+                    <span className="text-[var(--color-accent)]">{siteContent.prices.titleHighlight}</span>
                   </h2>
                   <p className="text-zinc-300 text-base sm:text-lg mt-2 max-w-2xl">
-                    Planes adaptados a tu frecuencia de entrenamiento y objetivos competitivos en voleibol de piso.
+                    {siteContent.prices.subtitle}
                   </p>
                 </div>
 
@@ -3950,8 +4056,8 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       month="CLASES"
                       title={plan.name.toUpperCase()}
                       modality={`${plan.athletesText}${plan.note ? ` • ${plan.note}` : ""}`}
-                      ageOrDetail={`Normal: ${formatCurrency(plan.normal)}${plan.isOnlinePayment ? " • Pago en línea Wompi" : ""}`}
-                      location="Pronto pago"
+                      ageOrDetail={`${siteContent.prices.normalPriceLabel}: ${formatCurrency(plan.normal)}${plan.isOnlinePayment ? " • Pago en línea Wompi" : ""}`}
+                      location={siteContent.prices.prontoPagoLabel}
                       priceLabel={formatCurrency(plan.prontoPago)}
                       onAction={() =>
                         plan.isOnlinePayment
@@ -3969,16 +4075,17 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               {/* Banner de Inscripción en Lujo Oscuro + Dorado */}
               <div className="rounded-[32px] soul-pill-black text-white text-center border-2 border-[color:rgb(var(--color-accent-rgb)/0.7)] shadow-[0_18px_50px_rgba(0,0,0,0.65)] p-8 sm:p-10">
                 <span className="inline-block rounded-full soul-gold-gradient text-[#140C02] font-extrabold text-xs px-4 py-1.5 uppercase tracking-widest mb-4">
-                  Matrícula & Uniforme Oficial
+                  {siteContent.prices.enrollmentBadge}
                 </span>
                 <h3 className="font-sport font-black text-3xl sm:text-5xl text-white tracking-tight uppercase leading-tight">
-                  INSCRIPCIÓN: <span className="text-[var(--color-accent)]">$120.000</span> (INCLUYE UNIFORME Y AFILIACIÓN ANUAL)
+                  {siteContent.prices.enrollmentTitle}
                 </h3>
                 <p className="font-sport font-extrabold text-lg sm:text-xl text-purple-200 mt-2 uppercase tracking-widest">
-                  <SoulWord className="text-[var(--color-accent)]" /> VOLLEYBALL
+                  <span className="italic text-[var(--color-accent)]">{siteContent.hero.brandTitle}</span>{" "}
+                  {siteContent.hero.brandAccent}
                 </p>
                 <div className="mt-2">
-                  <EstiloSoul withHash className="text-4xl text-[var(--color-accent)]" />
+                  <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl text-[var(--color-accent)]" />
                 </div>
 
                 <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
@@ -3986,7 +4093,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     to="/inscripcion"
                     className="px-8 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold text-base sm:text-lg uppercase tracking-wider inline-flex items-center gap-2 shadow-[0_8px_24px_rgba(212,175,55,0.4)] transition-transform hover:-translate-y-0.5"
                   >
-                    <span>Inscríbete ahora</span>
+                    <span>{siteContent.prices.enrollmentPrimaryCta}</span>
                     <ArrowRight className="w-5 h-5" />
                   </Link>
                   <button
@@ -3997,7 +4104,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     }}
                     className="px-8 py-3.5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-extrabold text-base sm:text-lg uppercase tracking-wider transition-transform hover:-translate-y-0.5"
                   >
-                    Agenda tu cortesía
+                    {siteContent.prices.enrollmentSecondaryCta}
                   </button>
                 </div>
               </div>
@@ -4018,17 +4125,18 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5 mb-3">
                     <span className="rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold tracking-widest uppercase px-4 py-1">
-                      Portal de Pagos
+                      {siteContent.payments.badge}
                     </span>
                     <span className="rounded-full border border-[color:rgb(var(--color-accent-rgb)/0.45)] text-[var(--color-accent)] bg-[#161022]/85 text-xs font-bold px-4 py-1 uppercase tracking-wider">
-                      Conectado a Base de Datos
+                      {siteContent.payments.subBadge}
                     </span>
                   </div>
                   <h2 className="font-sport font-black text-4xl sm:text-6xl text-white tracking-tight uppercase leading-none">
-                    Portal de Pagos <SoulWord className="text-[var(--color-accent)]" />
+                    {siteContent.payments.titlePrefix}{" "}
+                    <span className="text-[var(--color-accent)]">{siteContent.payments.titleHighlight}</span>
                   </h2>
                   <p className="text-zinc-300 text-base sm:text-lg mt-2">
-                    Consulta tu estado de cuenta, paga tu mensualidad o inscríbete a los torneos activos.
+                    {siteContent.payments.subtitle}
                   </p>
                 </div>
 
@@ -4043,7 +4151,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       }`}
                   >
                     <CreditCard className="w-4 h-4" />
-                    <span>Mensualidades</span>
+                    <span>{siteContent.payments.monthlyTabLabel}</span>
                   </button>
                   <button
                     type="button"
@@ -4054,7 +4162,9 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                       }`}
                   >
                     <Trophy className="w-4 h-4" />
-                    <span>Torneos ({tournaments.length})</span>
+                    <span>
+                      {siteContent.payments.tournamentsTabLabel} ({tournaments.length})
+                    </span>
                   </button>
                 </div>
               </div>
@@ -4580,10 +4690,11 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 <div>
                   <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-purple-950/80 border border-[color:rgb(var(--color-accent-rgb)/0.55)] text-[var(--color-accent)] text-xs font-extrabold uppercase tracking-widest mb-2">
                     <MapPin className="w-3.5 h-3.5" />
-                    <span>Dónde Entrenamos</span>
+                    <span>{siteContent.location.eyebrow}</span>
                   </span>
                   <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-none">
-                    Ubicación y Mapa <SoulWord className="text-[var(--color-accent)]" />
+                    {siteContent.location.titlePrefix}{" "}
+                    <span className="text-[var(--color-accent)]">{siteContent.location.titleHighlight}</span>
                   </h2>
                 </div>
 
@@ -4639,13 +4750,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 </div>
 
                 <h2 className="font-sport font-black uppercase text-4xl sm:text-6xl text-white tracking-tight leading-none mb-2">
-                  Únete al equipo <SoulWord className="text-[var(--color-accent)]" />
+                  {siteContent.contact.titlePrefix}{" "}
+                  <span className="italic text-[var(--color-accent)]">{siteContent.contact.titleHighlight}</span>
                 </h2>
 
-                <EstiloSoul withHash className="text-4xl sm:text-5xl text-[var(--color-accent)] mb-3" />
+                <EstiloSoul withHash text={siteContent.hero.brandHashtag} className="text-4xl sm:text-5xl text-[var(--color-accent)] mb-3" />
 
                 <p className="text-zinc-300 text-lg sm:text-xl leading-relaxed">
-                  Conéctate directamente con nuestras redes oficiales o reserva tu cupo hoy mismo.
+                  {siteContent.contact.subtitle}
                 </p>
 
                 <div className="flex flex-wrap items-center justify-center gap-4 mt-7">
@@ -4653,7 +4765,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     to="/inscripcion"
                     className="px-8 py-3.5 rounded-full soul-gold-gradient text-[#140C02] border border-[#FFF3C4]/85 font-extrabold uppercase tracking-wider text-base sm:text-lg shadow-[0_8px_24px_rgba(212,175,55,0.4)] transition-transform hover:-translate-y-0.5"
                   >
-                    Inscríbete
+                    {siteContent.hero.primaryCta}
                   </Link>
                   <button
                     type="button"
@@ -4663,7 +4775,7 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                     }}
                     className="px-8 py-3.5 rounded-full soul-pill-purple border border-purple-300/45 hover:border-[var(--color-accent)] text-white font-extrabold uppercase tracking-wider text-base sm:text-lg transition-transform hover:-translate-y-0.5"
                   >
-                    Agenda tu cortesía
+                    {siteContent.hero.secondaryCta}
                   </button>
                   <button
                     type="button"
@@ -4678,15 +4790,14 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
               {/* Redes Sociales */}
               <div className="space-y-4">
                 <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white text-center">
-                  Nuestras <span className="text-[var(--color-accent)]">Redes Oficiales</span>
+                  {siteContent.contact.socialsTitlePrefix}{" "}
+                  <span className="text-[var(--color-accent)]">{siteContent.contact.socialsTitleHighlight}</span>
                 </h3>
                 {renderSocialLinksGrid()}
               </div>
 
               <footer className="pt-6 border-t border-[color:rgb(var(--color-accent-rgb)/0.3)] text-center text-sm sm:text-base text-zinc-400">
-                <p>
-                  Club de Voleibol <SoulWord className="text-[var(--color-accent)]" /> © 2026. Todos los derechos reservados. Voleibol de Piso.
-                </p>
+                <p>{siteContent.contact.footerCopyright}</p>
               </footer>
             </div>
           </section>
@@ -4709,13 +4820,13 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 </button>
 
                 <span className="inline-block rounded-full soul-gold-gradient text-[#140C02] text-xs font-extrabold px-3.5 py-1 uppercase tracking-widest mb-3">
-                  Primera Clase Gratuita
+                  {siteContent.contact.courtesyModalBadge}
                 </span>
                 <h3 className="font-sport font-black uppercase text-3xl sm:text-4xl text-white leading-none">
-                  Agenda tu cortesía en <SoulWord className="text-[var(--color-accent)]" />
+                  {siteContent.contact.courtesyModalTitle}
                 </h3>
                 <p className="text-base text-zinc-300 mt-2">
-                  Déjanos tus datos para reservar tu cupo en cancha o confírmalo de inmediato por WhatsApp.
+                  {siteContent.contact.courtesyModalDesc}
                 </p>
 
                 {courtesySaved ? (

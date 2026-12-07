@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   DEFAULT_THEME_ASSETS,
   FONT_SIZE_SCALE_OPTIONS,
+  mergeSiteContent,
+  type SiteContent,
   type ThemeAssets,
   type ThemeConfig
 } from "@/types/theme";
@@ -25,12 +27,16 @@ import { useAuthStore } from "@/store/authStore";
 interface ThemeContextValue {
   themes: ThemeConfig[];
   activeTheme: ThemeConfig;
+  siteContent: SiteContent;
   effectiveSource: "preview" | "scheduled" | "active" | "default";
   isPreviewMode: boolean;
   previewThemeId: string | null;
   clearPreview: () => void;
   activateTheme: (themeId: string) => Promise<{ syncedToCloud: boolean }>;
-  saveTheme: (theme: ThemeConfig) => Promise<{ savedTheme: ThemeConfig; syncedToCloud: boolean }>;
+  saveTheme: (
+    theme: ThemeConfig,
+    options?: { applyContentToAllThemes?: boolean }
+  ) => Promise<{ savedTheme: ThemeConfig; syncedToCloud: boolean }>;
   duplicateTheme: (themeId: string) => Promise<{ duplicated: ThemeConfig; syncedToCloud: boolean } | null>;
   deleteTheme: (themeId: string) => Promise<{ syncedToCloud: boolean }>;
   resetToDefaultTheme: () => Promise<{ syncedToCloud: boolean }>;
@@ -78,6 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const activeTheme = resolved.theme;
+  const siteContent = useMemo(() => mergeSiteContent(activeTheme.content), [activeTheme.content]);
   const effectiveSource = resolved.source;
   const isPreviewMode = effectiveSource === "preview";
 
@@ -187,7 +194,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveTheme = useCallback(
-    async (incoming: ThemeConfig) => {
+    async (incoming: ThemeConfig, options?: { applyContentToAllThemes?: boolean }) => {
       const clean = normalizeThemeConfig({
         ...incoming,
         updatedAt: new Date().toISOString(),
@@ -197,6 +204,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       let next = exists
         ? themes.map((t) => (t.id === clean.id ? clean : t))
         : [...themes, clean];
+
+      if (options?.applyContentToAllThemes) {
+        next = next.map((t) =>
+          t.id === clean.id
+            ? t
+            : normalizeThemeConfig({
+                ...t,
+                content: clean.content,
+                updatedAt: new Date().toISOString(),
+                updatedBy: actorName
+              })
+        );
+      }
 
       if (clean.isActive) {
         next = next.map((t) => ({
@@ -301,6 +321,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     () => ({
       themes,
       activeTheme,
+      siteContent,
       effectiveSource,
       isPreviewMode,
       previewThemeId,
@@ -314,6 +335,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     [
       themes,
       activeTheme,
+      siteContent,
       effectiveSource,
       isPreviewMode,
       previewThemeId,
@@ -335,6 +357,15 @@ export function useSiteTheme(): ThemeContextValue {
     throw new Error("useSiteTheme debe utilizarse dentro de un <ThemeProvider>");
   }
   return ctx;
+}
+
+/**
+ * Hook utilitario que devuelve los textos editables completos del tema activo
+ * con respaldo automático a los textos oficiales del club.
+ */
+export function useSiteContent(): SiteContent {
+  const { siteContent } = useSiteTheme();
+  return siteContent;
 }
 
 /**

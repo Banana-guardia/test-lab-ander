@@ -7,12 +7,19 @@ import {
   FONT_SIZE_SCALE_OPTIONS,
   SEASONAL_DECORATION_OPTIONS,
   type FontSizeScale,
+  type PartialSiteContent,
   type SeasonalDecorationEffect,
   type ThemeAssets,
   type ThemeColors,
   type ThemeConfig
 } from "@/types/theme";
-import { SeasonalLogoCrown } from "@/components/SeasonalDecorations";
+import {
+  clonePartialSiteContent,
+  countAllCustomizedFields,
+  type SiteContentSectionKey
+} from "@/lib/siteContentEditorConfig";
+import { SiteContentEditorPanel } from "@/components/SiteContentEditorPanel";
+import { ThemeLivePreview } from "@/components/ThemeLivePreview";
 import {
   SEED_THEMES,
   buildGoogleFontsHref,
@@ -44,7 +51,7 @@ import {
   Save,
   ShieldCheck,
   AlertTriangle,
-  Ticket
+  FileText
 } from "lucide-react";
 
 interface ToastState {
@@ -101,14 +108,15 @@ function createBlankDraft(baseTheme: ThemeConfig): ThemeConfig {
     ...baseTheme,
     id: `diseno-${Date.now().toString().slice(-6)}`,
     name: "Nuevo Diseño de Campaña",
-    description: "Personaliza colores, tipografía e imágenes para una fecha o campaña especial.",
+    description: "Personaliza colores, tipografía, imágenes y textos para una fecha o campaña especial.",
     isActive: false,
     isDefault: false,
     decorationEffect: "none",
     schedule: { startDate: "", endDate: "", autoScheduleEnabled: false },
     colors: { ...baseTheme.colors },
     typography: { ...baseTheme.typography },
-    assets: { ...baseTheme.assets }
+    assets: { ...baseTheme.assets },
+    content: clonePartialSiteContent(baseTheme.content)
   };
 }
 
@@ -125,8 +133,11 @@ export default function ThemeManager() {
   } = useSiteTheme();
 
   const [editingDraft, setEditingDraft] = useState<ThemeConfig | null>(null);
+  const [editorTab, setEditorTab] = useState<"style" | "texts">("style");
+  const [activeTextSection, setActiveTextSection] = useState<SiteContentSectionKey>("hero");
   const [isNewDraft, setIsNewDraft] = useState(false);
   const [activateOnSave, setActivateOnSave] = useState(false);
+  const [applyContentToAllThemes, setApplyContentToAllThemes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [activatingId, setActivatingId] = useState<string | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<keyof ThemeAssets | null>(null);
@@ -209,22 +220,91 @@ export default function ThemeManager() {
   const handleOpenCreate = () => {
     setIsNewDraft(true);
     setActivateOnSave(false);
+    setApplyContentToAllThemes(false);
+    setEditorTab("style");
+    setActiveTextSection("hero");
     setEditingDraft(createBlankDraft(baseTheme));
     scrollToEditor();
   };
 
-  const handleOpenEdit = (theme: ThemeConfig) => {
+  const handleOpenEdit = (theme: ThemeConfig, initialTab: "style" | "texts" = "style") => {
     setIsNewDraft(false);
     setActivateOnSave(theme.isActive);
+    setApplyContentToAllThemes(false);
+    setEditorTab(initialTab);
+    setActiveTextSection("hero");
     setEditingDraft({
       ...theme,
       schedule: { ...(theme.schedule || {}) },
       colors: { ...theme.colors },
       typography: { ...theme.typography },
-      assets: { ...theme.assets }
+      assets: { ...theme.assets },
+      content: clonePartialSiteContent(theme.content)
     });
     scrollToEditor();
   };
+
+  const handleChangeContentField = (
+    section: SiteContentSectionKey,
+    fieldKey: string,
+    value: string
+  ) => {
+    setEditingDraft((prev) => {
+      if (!prev) return prev;
+      const prevSection = (prev.content?.[section] || {}) as Record<string, string>;
+      return {
+        ...prev,
+        content: {
+          ...(prev.content || {}),
+          [section]: {
+            ...prevSection,
+            [fieldKey]: value
+          }
+        } as PartialSiteContent
+      };
+    });
+  };
+
+  const handleResetContentField = (section: SiteContentSectionKey, fieldKey: string) => {
+    setEditingDraft((prev) => {
+      if (!prev?.content?.[section]) return prev;
+      const nextSection = { ...(prev.content[section] as Record<string, string>) };
+      delete nextSection[fieldKey];
+      const nextContent: PartialSiteContent = { ...prev.content };
+      if (Object.keys(nextSection).length > 0) {
+        (nextContent as Record<string, unknown>)[section] = nextSection;
+      } else {
+        delete nextContent[section];
+      }
+      return {
+        ...prev,
+        content: Object.keys(nextContent).length > 0 ? nextContent : undefined
+      };
+    });
+  };
+
+  const handleResetContentSection = (section: SiteContentSectionKey) => {
+    setEditingDraft((prev) => {
+      if (!prev?.content) return prev;
+      const nextContent: PartialSiteContent = { ...prev.content };
+      delete nextContent[section];
+      return {
+        ...prev,
+        content: Object.keys(nextContent).length > 0 ? nextContent : undefined
+      };
+    });
+    showToast("info", "Sección restaurada", "Los textos de esta sección volvieron a su versión original.");
+  };
+
+  const handleResetAllContent = () => {
+    setEditingDraft((prev) => (prev ? { ...prev, content: undefined } : prev));
+    showToast("info", "Textos restaurados", "Todos los textos del diseño volvieron al contenido oficial.");
+  };
+
+  const draftCustomizedTextCount = useMemo(
+    () => countAllCustomizedFields(editingDraft?.content),
+    [editingDraft?.content]
+  );
 
   const handleDuplicate = async (theme: ThemeConfig) => {
     const res = await duplicateTheme(theme.id);
@@ -285,11 +365,17 @@ export default function ThemeManager() {
         name: editingDraft.name.trim(),
         isActive: activateOnSave ? true : editingDraft.isActive
       };
-      const { savedTheme, syncedToCloud } = await saveTheme(toSave);
+      const { savedTheme, syncedToCloud } = await saveTheme(toSave, {
+        applyContentToAllThemes
+      });
       showToast(
         "success",
         isNewDraft ? `Diseño "${savedTheme.name}" creado` : `Diseño "${savedTheme.name}" guardado`,
-        activateOnSave
+        applyContentToAllThemes
+          ? syncedToCloud
+            ? "Diseño guardado y textos sincronizados en todos los diseños del catálogo."
+            : "Diseño guardado y textos aplicados a todos los diseños localmente."
+          : activateOnSave
           ? syncedToCloud
             ? "Guardado y activado en vivo para todos los visitantes."
             : "Guardado y activado en vivo localmente."
@@ -297,6 +383,7 @@ export default function ThemeManager() {
       );
       setEditingDraft(null);
       setIsNewDraft(false);
+      setApplyContentToAllThemes(false);
       if (openPreviewAfter) {
         const previewUrl = `/?previewTheme=${encodeURIComponent(savedTheme.id)}`;
         if (previewWin && !previewWin.closed) {
@@ -398,7 +485,11 @@ export default function ThemeManager() {
             Catálogo de Diseños y Temas
           </h1>
           <p className="text-sm text-slate-600 dark:text-zinc-400 max-w-2xl">
-            Cambia colores, tipografías, escala de texto e imágenes de campaña (Temporada de Torneo, San Valentín, Día de la Madre, Día del Padre, Independencia de Colombia, Navidad y Halloween) en un clic y pruébalos en vivo antes de publicarlos.
+            Personaliza colores, tipografías, escala de texto, imágenes de campaña y{" "}
+            <strong className="text-slate-800 dark:text-zinc-200">
+              todos los textos de cada sección de la página pública
+            </strong>{" "}
+            en un entorno limpio, cómodo a la vista y con vista previa instantánea.
           </p>
         </div>
 
@@ -463,8 +554,8 @@ export default function ThemeManager() {
           EDITOR VISUAL SIN CÓDIGO (cuando se está editando o creando un tema)
           ===================================================================== */}
       {editingDraft && (
-        <div ref={editorRef} className="agy-card border-2 border-indigo-500/40 overflow-hidden scroll-mt-4">
-          <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-zinc-800/70 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+        <div ref={editorRef} className="agy-card border-2 border-indigo-500/40 overflow-x-clip scroll-mt-4">
+          <div className="px-5 sm:px-6 py-4 rounded-t-xl bg-slate-50 dark:bg-zinc-800/70 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
                 <Pencil className="w-4 h-4" />
@@ -474,7 +565,7 @@ export default function ThemeManager() {
                   {isNewDraft ? "Crear nuevo diseño" : `Editando: ${editingDraft.name}`}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Personaliza cada ajuste y observa el resultado en tiempo real antes de guardar.
+                  Edita la apariencia visual o los textos de cada sección pública y mira los cambios al instante.
                 </p>
               </div>
             </div>
@@ -485,6 +576,7 @@ export default function ThemeManager() {
               onClick={() => {
                 setEditingDraft(null);
                 setIsNewDraft(false);
+                setApplyContentToAllThemes(false);
               }}
               className="gap-1"
             >
@@ -493,9 +585,65 @@ export default function ThemeManager() {
             </Button>
           </div>
 
+          {/* Pestañas principales del editor: Apariencia vs Textos */}
+          <div className="px-5 sm:px-6 pt-4 pb-1 bg-white dark:bg-zinc-950/40 border-b border-slate-200/80 dark:border-zinc-800">
+            <div
+              className="inline-flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800"
+              role="tablist"
+              aria-label="Modo del editor de diseño"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editorTab === "style"}
+                onClick={() => setEditorTab("style")}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  editorTab === "style"
+                    ? "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-sm ring-1 ring-slate-200/80 dark:ring-zinc-700"
+                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+                }`}
+              >
+                <Palette className="w-4 h-4" />
+                <span>Apariencia y Estilo</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editorTab === "texts"}
+                onClick={() => setEditorTab("texts")}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  editorTab === "texts"
+                    ? "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-sm ring-1 ring-slate-200/80 dark:ring-zinc-700"
+                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>Textos de la Página Pública</span>
+                {draftCustomizedTextCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
+                    {draftCustomizedTextCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
           <div className="p-5 sm:p-6 grid grid-cols-1 xl:grid-cols-12 gap-6">
-            {/* Columna Izquierda: Controles sin código */}
+            {/* Columna Izquierda: Controles sin código (Apariencia o Textos por sección) */}
             <div className="xl:col-span-7 space-y-6">
+              {editorTab === "texts" ? (
+                <SiteContentEditorPanel
+                  content={editingDraft.content}
+                  activeSection={activeTextSection}
+                  onActiveSectionChange={setActiveTextSection}
+                  onChangeField={handleChangeContentField}
+                  onResetField={handleResetContentField}
+                  onResetSection={handleResetContentSection}
+                  onResetAll={handleResetAllContent}
+                />
+              ) : (
+                <>
               {/* 1. Identidad y Programación por Fechas */}
               <div className="p-4 sm:p-5 rounded-xl bg-slate-50/80 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800 space-y-4">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-zinc-100">
@@ -922,270 +1070,44 @@ export default function ThemeManager() {
                   })}
                 </div>
               </div>
+                </>
+              )}
             </div>
 
             {/* Columna Derecha: Vista Previa en Vivo Interactiva del Borrador */}
             <div className="xl:col-span-5">
-              <div className="sticky top-6 space-y-4">
-                <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden shadow-xl">
-                  <div className="px-4 py-2.5 bg-slate-900 text-zinc-200 text-xs font-semibold flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Vista previa instantánea</span>
-                    </span>
-                    <span className="text-[11px] opacity-75">
-                      Escala:{" "}
-                      {FONT_SIZE_SCALE_OPTIONS.find((o) => o.value === editingDraft.typography.fontSizeScale)?.label}
-                    </span>
-                  </div>
-
-                  {/* Simulador fiel del sitio público */}
-                  <div
-                    className="p-5 relative overflow-hidden space-y-5"
-                    style={{
-                      backgroundColor: editingDraft.colors.background,
-                      color: editingDraft.colors.textPrimary,
-                      fontFamily: getBodyFontStack(editingDraft.typography.bodyFont)
-                    }}
-                  >
-                    {editingDraft.assets.backgroundPatternUrl && (
-                      <div
-                        className={`absolute inset-0 pointer-events-none ${
-                          editingDraft.assets.backgroundPatternUrl.toLowerCase().includes("backdrop")
-                            ? "opacity-75"
-                            : editingDraft.assets.backgroundPatternUrl.toLowerCase().includes(".svg")
-                            ? "opacity-45"
-                            : "opacity-25"
-                        }`}
-                        style={{
-                          backgroundImage: `url('${editingDraft.assets.backgroundPatternUrl}')`,
-                          backgroundSize: editingDraft.assets.backgroundPatternUrl
-                            .toLowerCase()
-                            .includes(".svg")
-                            ? "115px 115px"
-                            : "cover",
-                          backgroundPosition: "center top",
-                          backgroundRepeat: editingDraft.assets.backgroundPatternUrl
-                            .toLowerCase()
-                            .includes(".svg")
-                            ? "repeat"
-                            : "no-repeat"
-                        }}
-                      />
-                    )}
-
-                    {/* Adorno superior en simulador según efecto de temporada */}
-                    {editingDraft.decorationEffect === "christmas" && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-0 inset-x-0 h-1.5 z-20 shadow-[0_3px_14px_rgba(244,208,111,0.4)]"
-                        style={{
-                          background:
-                            "linear-gradient(90deg, #14532D 0%, #8F1426 28%, #F4D06F 50%, #8F1426 72%, #14532D 100%)"
-                        }}
-                      />
-                    )}
-                    {editingDraft.decorationEffect === "halloween" && (
-                      <>
-                        <img
-                          src="/themes/halloween-web-corner.png"
-                          alt=""
-                          aria-hidden="true"
-                          className="pointer-events-none absolute top-0 left-0 w-24 h-24 object-contain opacity-90 z-20"
-                        />
-                        <img
-                          src="/themes/halloween-web-corner.png"
-                          alt=""
-                          aria-hidden="true"
-                          className="pointer-events-none absolute top-0 right-0 w-24 h-24 object-contain opacity-90 -scale-x-100 z-20"
-                        />
-                      </>
-                    )}
-
-                    {/* Mini Barra Superior Dorada/Acento */}
-                    <div className="relative z-10 flex items-center justify-between gap-2 pb-3 border-b border-white/15">
-                      <div className="flex items-center gap-2">
-                        <img
-                          src={editingDraft.assets.logoUrl || "/logo.png"}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = "/logo.png";
-                          }}
-                          alt="Logo preview"
-                          className="w-8 h-8 rounded-full border object-contain bg-black/40 p-0.5"
-                          style={{ borderColor: editingDraft.colors.accent }}
-                        />
-                        <span
-                          className="text-lg font-black italic uppercase tracking-wide"
-                          style={{
-                            fontFamily: getHeadingFontStack(editingDraft.typography.headingFont),
-                            color: editingDraft.colors.accent
-                          }}
-                        >
-                          SOUL
-                        </span>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <span
-                          className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase"
-                          style={{
-                            backgroundColor: editingDraft.colors.accent,
-                            color: isLightHex(editingDraft.colors.accent) ? "#140C02" : "#FFFFFF"
-                          }}
-                        >
-                          Inicio
-                        </span>
-                        <span
-                          className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border"
-                          style={{
-                            borderColor: editingDraft.colors.accent,
-                            color: editingDraft.colors.accent
-                          }}
-                        >
-                          Horarios
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Mini Hero */}
-                    <div className="relative z-10 text-center space-y-2 py-2">
-                      <div
-                        className={`inline-flex relative ${
-                          editingDraft.decorationEffect === "christmas" ||
-                          editingDraft.decorationEffect === "halloween"
-                            ? "mt-6"
-                            : ""
-                        }`}
-                      >
-                        <SeasonalLogoCrown effect={editingDraft.decorationEffect} size="mini" />
-                        <img
-                          src={editingDraft.assets.logoUrl || "/logo.png"}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = "/logo.png";
-                          }}
-                          alt="Logo Hero"
-                          className="w-16 h-16 rounded-full border-2 object-contain p-1 bg-black/50"
-                          style={{ borderColor: editingDraft.colors.accent }}
-                        />
-                        {editingDraft.assets.badgeOrDecorationUrl && (
-                          <img
-                            src={editingDraft.assets.badgeOrDecorationUrl}
-                            alt="Medallón"
-                            className="w-8 h-8 rounded-full border object-cover bg-black/80 absolute -bottom-1 -right-2 z-20 shadow-md"
-                            style={{ borderColor: editingDraft.colors.accent }}
-                          />
-                        )}
-                      </div>
-                      <h3
-                        className="text-3xl font-black uppercase tracking-tight leading-none"
-                        style={{
-                          fontFamily: getHeadingFontStack(editingDraft.typography.headingFont),
-                          color: editingDraft.colors.textPrimary
-                        }}
-                      >
-                        CLUB DE VOLEIBOL{" "}
-                        <span className="italic" style={{ color: editingDraft.colors.accent }}>
-                          SOUL
-                        </span>
-                      </h3>
-                      <p
-                        className="text-xs leading-relaxed"
-                        style={{ color: editingDraft.colors.textSecondary }}
-                      >
-                        “Libertad para ser tu mejor versión.” — {editingDraft.name}
-                      </p>
-                    </div>
-
-                    {/* Mini Hero Banner si existe */}
-                    {editingDraft.assets.heroBannerUrl && (
-                      <div
-                        className="relative z-10 rounded-2xl overflow-hidden border"
-                        style={{ borderColor: editingDraft.colors.accent }}
-                      >
-                        <img
-                          src={editingDraft.assets.heroBannerUrl}
-                          alt="Hero Banner preview"
-                          className="w-full h-24 object-cover"
-                        />
-                      </div>
-                    )}
-
-                    {/* Mini 3 Variantes de Tarjetas Píldora */}
-                    <div className="relative z-10 space-y-2.5">
-                      {[
-                        {
-                          bg: editingDraft.colors.primary,
-                          text: isLightHex(editingDraft.colors.primary) ? "#140C02" : "#FFFFFF",
-                          badgeBg: editingDraft.colors.accent,
-                          badgeText: isLightHex(editingDraft.colors.accent) ? "#140C02" : "#FFFFFF",
-                          day: "15",
-                          title: "FUNDAMENTACIÓN",
-                          price: "GRATIS"
-                        },
-                        {
-                          bg: editingDraft.colors.surface,
-                          text: editingDraft.colors.textPrimary,
-                          badgeBg: editingDraft.colors.primary,
-                          badgeText: isLightHex(editingDraft.colors.primary) ? "#140C02" : "#FFFFFF",
-                          day: "19",
-                          title: "TECNIFICACIÓN",
-                          price: "$95.000"
-                        },
-                        {
-                          bg: editingDraft.colors.accent,
-                          text: isLightHex(editingDraft.colors.accent) ? "#140C02" : "#FFFFFF",
-                          badgeBg: "#120F0B",
-                          badgeText: editingDraft.colors.accent,
-                          day: "25",
-                          title: "TORNEO SOUL",
-                          price: "$45.000"
-                        }
-                      ].map((row) => (
-                        <div
-                          key={row.title}
-                          className="rounded-full px-3 py-2 flex items-center justify-between gap-2 border"
-                          style={{
-                            backgroundColor: row.bg,
-                            color: row.text,
-                            borderColor: `${editingDraft.colors.accent}88`
-                          }}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className="w-9 h-9 rounded-full flex flex-col items-center justify-center bg-black/60 text-white border text-[10px] font-black shrink-0 leading-none"
-                              style={{ borderColor: editingDraft.colors.accent }}
-                            >
-                              <span>{row.day}</span>
-                            </div>
-                            <span
-                              className="font-extrabold uppercase text-sm truncate"
-                              style={{ fontFamily: getHeadingFontStack(editingDraft.typography.headingFont) }}
-                            >
-                              {row.title}
-                            </span>
-                          </div>
-                          <span
-                            className="px-3 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
-                            style={{ backgroundColor: row.badgeBg, color: row.badgeText }}
-                          >
-                            <Ticket className="w-3 h-3" />
-                            <span>{row.price}</span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+              <div className="sticky top-4 space-y-3.5">
+                <ThemeLivePreview
+                  draft={editingDraft}
+                  previewSection={activeTextSection}
+                  onSelectPreviewSection={setActiveTextSection}
+                />
 
                 {/* Acciones de Guardado */}
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 space-y-3">
-                  <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-zinc-200 cursor-pointer">
+                  <label className="flex items-start gap-2.5 text-sm font-medium text-slate-800 dark:text-zinc-200 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={activateOnSave}
                       onChange={(e) => setActivateOnSave(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="w-4 h-4 mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0"
                     />
                     <span>Activar este diseño inmediatamente al guardar</span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-300 cursor-pointer pt-1 border-t border-slate-200/80 dark:border-zinc-800">
+                    <input
+                      type="checkbox"
+                      checked={applyContentToAllThemes}
+                      onChange={(e) => setApplyContentToAllThemes(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0"
+                    />
+                    <span>
+                      Aplicar estos textos también a todos los diseños del catálogo
+                      <span className="block text-[11px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5">
+                        Útil cuando cambias dirección, teléfono, precios o textos generales del club.
+                      </span>
+                    </span>
                   </label>
 
                   <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1230,6 +1152,7 @@ export default function ThemeManager() {
           const scaleLabel =
             FONT_SIZE_SCALE_OPTIONS.find((s) => s.value === theme.typography.fontSizeScale)?.label ||
             "Normal";
+          const customizedTextsCount = countAllCustomizedFields(theme.content);
 
           return (
             <div
@@ -1407,6 +1330,19 @@ export default function ThemeManager() {
                     </span>
                   </div>
 
+                  {/* Indicador de textos personalizados */}
+                  {customizedTextsCount > 0 && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 px-2.5 py-1.5 rounded-lg">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {customizedTextsCount}{" "}
+                        {customizedTextsCount === 1
+                          ? "texto personalizado"
+                          : "textos personalizados"}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Indicador de programación por fechas */}
                   {hasSchedule && (
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50/80 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 px-2.5 py-1.5 rounded-lg">
@@ -1457,16 +1393,27 @@ export default function ThemeManager() {
                 </div>
 
                 <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => handleOpenEdit(theme)}
+                      onClick={() => handleOpenEdit(theme, "style")}
                       className="h-8 px-2.5 text-xs gap-1 text-slate-700 dark:text-zinc-300"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Editar</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleOpenEdit(theme, "texts")}
+                      className="h-8 px-2.5 text-xs gap-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                      title="Editar directamente los textos de la página pública"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Textos</span>
                     </Button>
                     <Button
                       type="button"
