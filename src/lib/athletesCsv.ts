@@ -1,5 +1,11 @@
 import { normalizePlanName } from "@/lib/plans";
 import { resolveOfficialClubCategory, isLegacyDemoGroupName } from "@/lib/clubCategories";
+import {
+  isExplicitSpecialClubStatus,
+  normalizeAthleteClubStatus,
+  type AthleteCartaLibertadInfo,
+  type AthleteClubStatus
+} from "@/lib/athleteStatus";
 
 export interface AthleteCsvColumnDef {
   key: string;
@@ -71,6 +77,21 @@ export const ATHLETE_CSV_COLUMNS: AthleteCsvColumnDef[] = [
     key: "status",
     header: "estado",
     aliases: ["estado", "estado_deportista", "activo", "status"]
+  },
+  {
+    key: "statusReason",
+    header: "motivo_estado",
+    aliases: ["motivo_estado", "novedad", "observacion_estado", "motivo_retiro"]
+  },
+  {
+    key: "statusExpectedReturnDate",
+    header: "fecha_regreso_estimado",
+    aliases: ["fecha_regreso_estimado", "fecha_regreso", "regreso_estimado"]
+  },
+  {
+    key: "cartaLibertadRadicado",
+    header: "carta_libertad_radicado",
+    aliases: ["carta_libertad_radicado", "radicado_carta_libertad", "carta_libertad"]
   },
   {
     key: "plan",
@@ -172,7 +193,10 @@ export interface ParsedCsvAthlete {
   imc?: number | null;
   category: string;
   group: string;
-  status: "Activo" | "Inactivo";
+  status: AthleteClubStatus;
+  statusReason?: string | null;
+  statusExpectedReturnDate?: string | null;
+  cartaLibertad?: AthleteCartaLibertadInfo;
   plan: string;
   financialStatus: "Al día" | "Pago parcial" | "En mora";
   estado_pago: "al_dia" | "pago_parcial" | "en_mora";
@@ -360,12 +384,8 @@ function inferCategoryFromAge(age: number): string {
   return "Mayores";
 }
 
-function normalizeStatus(raw?: string): "Activo" | "Inactivo" {
-  const v = normalizeHeaderKey(raw || "");
-  if (v === "inactivo" || v === "retirado" || v === "suspendido" || v === "no" || v === "0" || v === "false") {
-    return "Inactivo";
-  }
-  return "Activo";
+function normalizeStatus(raw?: string): AthleteClubStatus {
+  return normalizeAthleteClubStatus(raw);
 }
 
 function normalizePaymentStatus(raw?: string): {
@@ -572,6 +592,13 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
     const category = resolvedPlacement.category;
     const group = resolvedPlacement.group;
 
+    const parsedStatus = normalizeStatus(rowObj.status);
+    const resolvedCsvStatus: AthleteClubStatus = isExplicitSpecialClubStatus(parsedStatus)
+      ? parsedStatus
+      : payment.estado_pago === "en_mora"
+      ? "Inactivo"
+      : parsedStatus;
+
     const parsedRecord: ParsedCsvAthlete = {
       name,
       nombres: name,
@@ -585,8 +612,16 @@ export function parseAthletesCsv(rawText: string): CsvParseResult {
       imc,
       category,
       group,
-      // Regla global: si el deportista llega "En mora" en el CSV, queda automáticamente en "Inactivo"
-      status: payment.estado_pago === "en_mora" ? "Inactivo" : normalizeStatus(rowObj.status),
+      status: resolvedCsvStatus,
+      statusReason: rowObj.statusReason || null,
+      statusExpectedReturnDate: rowObj.statusExpectedReturnDate || null,
+      cartaLibertad: rowObj.cartaLibertadRadicado
+        ? {
+            solicitada: true,
+            expedida: resolvedCsvStatus === "Retirado (Carta de Libertad)",
+            numeroRadicado: rowObj.cartaLibertadRadicado
+          }
+        : undefined,
       plan,
       financialStatus: payment.financialStatus,
       estado_pago: payment.estado_pago,
@@ -666,7 +701,10 @@ export function buildAthletesCsvContent(athletes: Array<Record<string, any>>): s
       imc: a.imc ?? "",
       category: a.category || "",
       group: a.group || "",
-      status: a.status || "Activo",
+      status: normalizeAthleteClubStatus(a.status),
+      statusReason: a.statusReason || a.cartaLibertad?.motivoRetiro || "",
+      statusExpectedReturnDate: a.statusExpectedReturnDate || "",
+      cartaLibertadRadicado: a.cartaLibertad?.numeroRadicado || "",
       plan: a.plan || "",
       financialStatus: finStatus,
       valorPendiente: a.valorPendiente ?? "",

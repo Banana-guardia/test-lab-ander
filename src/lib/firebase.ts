@@ -29,6 +29,13 @@ import {
 } from '@/lib/clubCategories';
 import type { UserRole } from '@/store/authStore';
 import { normalizeUserRole } from '@/lib/rbac';
+import {
+  isExplicitSpecialClubStatus,
+  normalizeAthleteClubStatus,
+  type AthleteCartaLibertadInfo,
+  type AthleteClubStatus,
+  type AthleteStatusHistoryEntry
+} from '@/lib/athleteStatus';
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -743,7 +750,13 @@ export interface UnifiedAthlete {
   age?: number;
   category?: string;
   group: string;
-  status?: "Activo" | "Inactivo" | string;
+  status?: AthleteClubStatus | string;
+  statusReason?: string | null;
+  statusStartDate?: string | null;
+  statusExpectedReturnDate?: string | null;
+  statusUpdatedAt?: string | null;
+  statusHistory?: AthleteStatusHistoryEntry[];
+  cartaLibertad?: AthleteCartaLibertadInfo | null;
   phone?: string;
   telefono?: string;
   email?: string;
@@ -1477,7 +1490,12 @@ export function mergeAthletesData(firestoreAthletes: any[] = []): UnifiedAthlete
         ? "pago_parcial"
         : "en_mora");
     const inMora = isAthleteInMora({ financialStatus: finStatus, estado_pago: estPago });
-    const resolvedStatus = inMora ? "Inactivo" : raw.status || "Activo";
+    const normalizedRawStatus = normalizeAthleteClubStatus(raw.status);
+    const resolvedStatus: AthleteClubStatus = isExplicitSpecialClubStatus(normalizedRawStatus)
+      ? normalizedRawStatus
+      : inMora
+      ? "Inactivo"
+      : normalizedRawStatus;
     const resolvedCat = resolveMigratedCategoryForAthlete(raw);
 
     return {
@@ -1637,8 +1655,11 @@ export async function saveAthleteToDatabase(
   };
   delete cleanPayload.updatedAt;
   delete cleanPayload.createdAt;
-  if (isAthleteInMora(cleanPayload)) {
+  const normalizedPayloadStatus = normalizeAthleteClubStatus(cleanPayload.status);
+  if (isAthleteInMora(cleanPayload) && !isExplicitSpecialClubStatus(normalizedPayloadStatus)) {
     cleanPayload.status = "Inactivo";
+  } else {
+    cleanPayload.status = normalizedPayloadStatus;
   }
   // Si el administrador crea o reactiva manualmente a un deportista que antes estaba inactivo, permitirlo explícitamente
   if (isExcludedInactiveAthlete({ ...cleanPayload, id: targetId })) {

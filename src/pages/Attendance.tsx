@@ -34,6 +34,11 @@ import {
   parseAttendanceCsv
 } from "@/lib/attendanceCsv";
 import { sendCourtesyEnrollmentBotMessage } from "@/lib/whatsappMoraService";
+import {
+  getAthleteStatusMeta,
+  normalizeAthleteClubStatus,
+  type AthleteClubStatus
+} from "@/lib/athleteStatus";
 import { OFFICIAL_CLUB_GROUP_NAMES, DEFAULT_OFFICIAL_GROUP } from "@/lib/clubCategories";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -77,6 +82,8 @@ interface StudentAttendance {
   documento?: string;
   group: string;
   status: "present" | "late" | "absent" | "excused" | "none";
+  clubStatus?: AthleteClubStatus;
+  clubStatusNote?: string;
   isBlocked?: boolean;
   isInMora?: boolean;
   isCourtesy?: boolean;
@@ -499,14 +506,26 @@ export default function Attendance() {
         .filter((a) => (a.group || "").trim().toLowerCase() === normalizedSelectedGroup)
         .map((a) => {
           const inMora = isAthleteInMora(a);
-          const isInactive = String(a.status || "").trim().toLowerCase() === "inactivo";
-          const isBlocked = inMora || isInactive;
+          const clubStatus = normalizeAthleteClubStatus(a.status);
+          const statusMeta = getAthleteStatusMeta(clubStatus);
+          const isBlocked = statusMeta.blocksAttendance || (inMora && !statusMeta.suggestsExcusedInAttendance);
+          const noteParts: string[] = [];
+          if (clubStatus === "Retirado (Carta de Libertad)" && a.cartaLibertad?.numeroRadicado) {
+            noteParts.push(`Carta ${a.cartaLibertad.numeroRadicado}`);
+          } else if (a.statusExpectedReturnDate) {
+            noteParts.push(`Regresa: ${a.statusExpectedReturnDate}`);
+          }
+          if (a.statusReason) {
+            noteParts.push(a.statusReason);
+          }
           return {
             id: a.id,
             name: a.name,
             documento: a.documento || "",
             group: a.group || selectedGroup,
-            status: "none" as const,
+            status: statusMeta.suggestsExcusedInAttendance ? ("excused" as const) : ("none" as const),
+            clubStatus,
+            clubStatusNote: noteParts.join(" • "),
             isBlocked,
             isInMora: inMora
           };
@@ -1956,9 +1975,26 @@ export default function Attendance() {
                               {student.isBlocked && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40 shrink-0">
                                   <Lock className="w-2.5 h-2.5 shrink-0" />
-                                  {!isCoach && student.isInMora ? "Inactivo • En mora" : "Inactivo"}
+                                  {student.clubStatus === "Retirado (Carta de Libertad)"
+                                    ? "Retirado • Carta de Libertad"
+                                    : student.clubStatus === "Retiro solicitado"
+                                    ? "Retiro en trámite"
+                                    : !isCoach && student.isInMora
+                                    ? "Inactivo • En mora"
+                                    : "Inactivo"}
                                 </span>
                               )}
+                              {!student.isBlocked &&
+                                (student.clubStatus === "Enfermo / Lesionado" ||
+                                  student.clubStatus === "Vacaciones") && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide border shrink-0 ${
+                                      getAthleteStatusMeta(student.clubStatus).badgeClass
+                                    }`}
+                                  >
+                                    {student.clubStatus}
+                                  </span>
+                                )}
                               {student.isCourtesy && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 shrink-0">
                                   Clase de Cortesía
@@ -1970,12 +2006,23 @@ export default function Attendance() {
                             <p className="text-xs mt-0.5">
                               {student.isBlocked ? (
                                 <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                                  {!isCoach && student.isInMora
+                                  {student.clubStatus === "Retirado (Carta de Libertad)"
+                                    ? `Retirado con Carta de Libertad${student.clubStatusNote ? ` — ${student.clubStatusNote}` : ""}`
+                                    : student.clubStatus === "Retiro solicitado"
+                                    ? `Solicitud de retiro en trámite${student.clubStatusNote ? ` — ${student.clubStatusNote}` : ""}`
+                                    : !isCoach && student.isInMora
                                     ? "Bloqueado por mora — No puede pasar lista en ningún grupo"
                                     : "Inactivo — No habilitado para pasar lista"}
                                 </span>
                               ) : (
                                 <>
+                                  {student.clubStatusNote &&
+                                    (student.clubStatus === "Enfermo / Lesionado" ||
+                                      student.clubStatus === "Vacaciones") && (
+                                      <span className="text-amber-700 dark:text-amber-300 font-medium mr-2">
+                                        ({student.clubStatusNote})
+                                      </span>
+                                    )}
                                   {student.status === "present" && (
                                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Llegó a tiempo</span>
                                   )}

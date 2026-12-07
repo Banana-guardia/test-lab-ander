@@ -53,6 +53,7 @@ import {
   SeasonalTopFrame,
   getSeasonalHeroTagline
 } from "@/components/SeasonalDecorations";
+import { PublicAthleteNoveltyModal } from "@/components/PublicAthleteNoveltyModal";
 
 export interface AthletePaymentRecord {
   id: string;
@@ -547,6 +548,8 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
 
   // Modal de Agendar Clase de Cortesía
   const [courtesyModalOpen, setCourtesyModalOpen] = useState<boolean>(false);
+  // Modal de Reporte de Novedades / Solicitud de Retiro y Carta de Libertad
+  const [noveltyModalOpen, setNoveltyModalOpen] = useState<boolean>(false);
   const [courtesySaving, setCourtesySaving] = useState<boolean>(false);
   const [courtesySaved, setCourtesySaved] = useState<boolean>(false);
   const [courtesyForm, setCourtesyForm] = useState({
@@ -2824,6 +2827,28 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                   {renderBeigeSocialLinksGrid()}
                 </div>
 
+                {/* Trámites para deportistas activos: Novedad médica, vacaciones o Carta de Libertad */}
+                <div className="p-5 sm:p-6 rounded-none bg-[#FBF7F0] border-2 border-[#140B0D] sport-card-shadow flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left">
+                  <div>
+                    <span className="inline-block -skew-x-12 px-3 py-0.5 bg-[#140B0D] text-[#FFFFFF] font-sport font-bold text-xs uppercase tracking-widest mb-1.5">
+                      <span className="inline-block skew-x-12">Trámites para deportistas del club</span>
+                    </span>
+                    <p className="font-sport font-black italic uppercase text-xl sm:text-2xl text-[#140B0D] leading-tight">
+                      ¿Vas a ausentarte o necesitas solicitar retiro y Carta de Libertad?
+                    </p>
+                    <p className="text-sm text-[#2C1A1D] mt-1">
+                      Reporta incapacidad médica, vacaciones o radica tu solicitud formal de retiro para que administración tramite tu Carta de Libertad.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNoveltyModalOpen(true)}
+                    className="px-6 py-3 rounded-none bg-[#140B0D] text-[#FFFFFF] border-2 border-[#140B0D] hover:bg-[#8A0F24] font-sport font-black italic uppercase tracking-wider text-lg shrink-0 sport-btn-shadow"
+                  >
+                    Reportar novedad / Retiro
+                  </button>
+                </div>
+
                 <footer className="pt-6 border-t-[3px] border-[#140B0D] text-center text-base font-bold text-[#2C1A1D]">
                   <p>{siteContent.contact.footerCopyright}</p>
                 </footer>
@@ -2832,6 +2857,12 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
           )}
 
           {/* MODAL — AGENDAR CLASE DE CORTESÍA */}
+          <PublicAthleteNoveltyModal
+            open={noveltyModalOpen}
+            onClose={() => setNoveltyModalOpen(false)}
+            variant="beige"
+            whatsappDigits={resolvedWhatsappDigits}
+          />
           {courtesyModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140B0D]/80 p-4 overflow-y-auto">
               <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-none bg-[#140B0D] text-[#FFFFFF] border-[3px] border-[#8A0F24] sport-card-shadow-red relative text-left">
@@ -4796,6 +4827,28 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
                 {renderSocialLinksGrid()}
               </div>
 
+              {/* Trámites para deportistas activos: Novedad médica, vacaciones o Carta de Libertad */}
+              <div className="p-5 sm:p-6 rounded-[28px] soul-pill-black border border-[color:rgb(var(--color-accent-rgb)/0.55)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left">
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-[var(--color-accent)] block mb-1">
+                    Trámites para deportistas del club
+                  </span>
+                  <p className="font-sport font-black uppercase text-xl sm:text-2xl text-white leading-tight">
+                    ¿Necesitas reportar incapacidad, vacaciones o solicitar Carta de Libertad?
+                  </p>
+                  <p className="text-sm text-zinc-300 mt-1">
+                    Envía tu novedad o solicitud formal de retiro directamente al panel administrativo del club.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNoveltyModalOpen(true)}
+                  className="px-6 py-3 rounded-full soul-gold-gradient text-[#140C02] font-extrabold uppercase tracking-wider text-xs sm:text-sm shrink-0"
+                >
+                  Reportar novedad / Retiro
+                </button>
+              </div>
+
               <footer className="pt-6 border-t border-[color:rgb(var(--color-accent-rgb)/0.3)] text-center text-sm sm:text-base text-zinc-400">
                 <p>{siteContent.contact.footerCopyright}</p>
               </footer>
@@ -4806,6 +4859,12 @@ export default function PortalPagosWompi({ initialSpace }: { initialSpace?: Spac
         {/* -----------------------------------------------------------------------
             MODAL — AGENDAR CLASE DE CORTESÍA
             ----------------------------------------------------------------------- */}
+        <PublicAthleteNoveltyModal
+          open={noveltyModalOpen}
+          onClose={() => setNoveltyModalOpen(false)}
+          variant="dynamic"
+          whatsappDigits={resolvedWhatsappDigits}
+        />
         {courtesyModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
             <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[28px] soul-pill-black text-white border border-[color:rgb(var(--color-accent-rgb)/0.7)] shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-left">

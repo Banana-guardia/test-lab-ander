@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuthStore } from "@/store/authStore";
 import {
   db,
   auth,
@@ -11,6 +13,28 @@ import {
   isAthleteInMora,
   purgeFakeAthletesAndSyncOfficialRoster
 } from "@/lib/firebase";
+import {
+  ATHLETE_STATUS_OPTIONS,
+  buildCartaLibertadPrintableHtml,
+  formatReadableDateEs,
+  getAthleteStatusMeta,
+  getTodayIsoDate,
+  isExplicitSpecialClubStatus,
+  normalizeAthleteClubStatus,
+  openCartaLibertadPrintView,
+  type AthleteCartaLibertadInfo,
+  type AthleteClubStatus,
+  type AthleteStatusHistoryEntry
+} from "@/lib/athleteStatus";
+import {
+  subscribeAthleteStatusRequests,
+  updateAthleteStatusRequestState,
+  type AthleteStatusRequest
+} from "@/lib/athleteRequests";
+import {
+  AthleteStatusModal,
+  type AthleteStatusModalPrefill
+} from "@/components/AthleteStatusModal";
 import { 
   collection, 
   onSnapshot 
@@ -47,7 +71,13 @@ import {
   Activity,
   Upload,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Palmtree,
+  FileCheck2,
+  Clock,
+  Printer,
+  BellRing,
+  History
 } from "lucide-react";
 import { seedInitialDataIfEmpty } from "@/lib/seedData";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
@@ -91,7 +121,13 @@ export interface Athlete {
   imc?: number | null;
   category: string;
   group: string;
-  status: "Activo" | "Inactivo";
+  status: AthleteClubStatus;
+  statusReason?: string | null;
+  statusStartDate?: string | null;
+  statusExpectedReturnDate?: string | null;
+  statusUpdatedAt?: string | null;
+  statusHistory?: AthleteStatusHistoryEntry[];
+  cartaLibertad?: AthleteCartaLibertadInfo | null;
   estado_pago?: PaymentStatus;
   financialStatus?: "Al día" | "Pago parcial" | "En mora";
   phone?: string;
@@ -141,11 +177,48 @@ const getAthleteDocumento = (athlete: Athlete): string => {
 
 const DEFAULT_GROUPS = OFFICIAL_CLUB_GROUP_NAMES;
 
+type StatusFilterKey =
+  | "todos"
+  | "Activo"
+  | "Inactivo"
+  | "Enfermo / Lesionado"
+  | "Vacaciones"
+  | "Retiro solicitado"
+  | "Retirado (Carta de Libertad)"
+  | "retiros";
+
 export default function Athletes() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuthStore();
+  const actorName = user?.displayName || user?.email || "Administración SOUL";
+
   const [athletes, setAthletes] = useState<Athlete[]>([]);
   const [availableGroups, setAvailableGroups] = useState<string[]>(DEFAULT_GROUPS);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>(() => {
+    const param = (searchParams.get("status") || "").trim();
+    const valid: StatusFilterKey[] = [
+      "todos",
+      "Activo",
+      "Inactivo",
+      "Enfermo / Lesionado",
+      "Vacaciones",
+      "Retiro solicitado",
+      "Retirado (Carta de Libertad)",
+      "retiros"
+    ];
+    return valid.includes(param as StatusFilterKey) ? (param as StatusFilterKey) : "todos";
+  });
+  const [statusRequests, setStatusRequests] = useState<AthleteStatusRequest[]>([]);
+  const [showAllRequestsHistory, setShowAllRequestsHistory] = useState(false);
+
+  // Modal dedicado de Estado, Novedades y Carta de Libertad
+  const [statusModalState, setStatusModalState] = useState<{
+    athlete: Athlete;
+    prefill?: AthleteStatusModalPrefill | null;
+  } | null>(null);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null);
   const [selectedAthleteFicha, setSelectedAthleteFicha] = useState<Athlete | null>(null);
@@ -212,7 +285,7 @@ export default function Athletes() {
     plan: "Plan Básico",
     phone: "",
     email: "",
-    status: "Activo" as "Activo" | "Inactivo",
+    status: "Activo" as AthleteClubStatus,
     estado_pago: "al_dia" as PaymentStatus,
     financialStatus: "Al día" as "Al día" | "Pago parcial" | "En mora",
     fechaVencimiento: "",
@@ -326,14 +399,47 @@ export default function Athletes() {
     );
 
     window.addEventListener("soul-athletes-updated", refreshUnifiedAthletes);
+    const unsubscribeRequests = subscribeAthleteStatusRequests((reqs) => {
+      setStatusRequests(reqs);
+    });
 
     return () => {
       unsubscribeAthletes();
       unsubscribeAuth();
       unsubscribeGroups();
+      unsubscribeRequests();
       window.removeEventListener("soul-athletes-updated", refreshUnifiedAthletes);
     };
   }, []);
+
+  useEffect(() => {
+    const param = (searchParams.get("status") || "").trim();
+    if (!param) return;
+    const valid: StatusFilterKey[] = [
+      "todos",
+      "Activo",
+      "Inactivo",
+      "Enfermo / Lesionado",
+      "Vacaciones",
+      "Retiro solicitado",
+      "Retirado (Carta de Libertad)",
+      "retiros"
+    ];
+    if (valid.includes(param as StatusFilterKey)) {
+      setStatusFilter(param as StatusFilterKey);
+    }
+  }, [searchParams]);
+
+  const handleSelectStatusFilter = (next: StatusFilterKey) => {
+    setStatusFilter(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === "todos") {
+      nextParams.delete("status");
+    } else {
+      nextParams.set("status", next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // Abrir modal para Crear Nuevo Deportista
   const handleOpenCreateModal = () => {
@@ -385,7 +491,7 @@ export default function Athletes() {
       plan: athlete.plan || "Plan Básico",
       phone: getAthletePhone(athlete),
       email: athlete.email || "",
-      status: athlete.status || "Activo",
+      status: normalizeAthleteClubStatus(athlete.status),
       estado_pago: resolvedPaymentStatus,
       financialStatus: resolvedFinStatus,
       fechaVencimiento: athlete.fechaVencimiento || "",
@@ -421,8 +527,10 @@ export default function Athletes() {
         : formData.financialStatus === "Pago parcial"
         ? "pago_parcial"
         : "en_mora";
-    const resolvedClubStatus: "Activo" | "Inactivo" =
-      formData.financialStatus === "En mora"
+    const resolvedClubStatus: AthleteClubStatus =
+      isExplicitSpecialClubStatus(formData.status)
+        ? formData.status
+        : formData.financialStatus === "En mora"
         ? "Inactivo"
         : formData.financialStatus === "Al día" && editingAthlete && isAthleteInMora(editingAthlete)
         ? "Activo"
@@ -492,26 +600,35 @@ export default function Athletes() {
     setSubmitting(false);
   };
 
-  // Alternar Estado Activo / Inactivo (bloquea activar si el estudiante sigue En mora)
-  const handleToggleStatus = async (athlete: Athlete) => {
-    const newStatus: "Activo" | "Inactivo" = athlete.status === "Activo" ? "Inactivo" : "Activo";
-    const currentPayment = getAthletePaymentStatus(athlete);
-
-    if (newStatus === "Activo" && isAthleteInMora(athlete)) {
-      showToast(
-        athlete.name,
-        "en_mora",
-        `No se puede activar a ${athlete.name} mientras esté En mora. Registra su pago (Al día) primero.`
-      );
-      return;
+  // Guardar cambio de estado, novedad médica/vacaciones o expedición de Carta de Libertad
+  const handleSaveAthleteStatus = async (
+    athlete: Athlete,
+    updates: {
+      status: AthleteClubStatus;
+      statusReason: string | null;
+      statusStartDate: string | null;
+      statusExpectedReturnDate: string | null;
+      statusUpdatedAt: string;
+      statusHistory: AthleteStatusHistoryEntry[];
+      cartaLibertad: AthleteCartaLibertadInfo | null;
+      requestId?: string | null;
+      issueCartaNow?: boolean;
     }
+  ) => {
+    const currentPayment = getAthletePaymentStatus(athlete);
 
     await saveAthleteToDatabase(
       {
         ...athlete,
         documento: getAthleteDocumento(athlete),
         phone: getAthletePhone(athlete),
-        status: newStatus
+        status: updates.status,
+        statusReason: updates.statusReason,
+        statusStartDate: updates.statusStartDate,
+        statusExpectedReturnDate: updates.statusExpectedReturnDate,
+        statusUpdatedAt: updates.statusUpdatedAt,
+        statusHistory: updates.statusHistory,
+        cartaLibertad: updates.cartaLibertad
       },
       {
         id: athlete.id,
@@ -520,11 +637,115 @@ export default function Athletes() {
       }
     );
 
+    // Actualizar ficha abierta si coincide con el deportista modificado
+    setSelectedAthleteFicha((curr) =>
+      curr && curr.id === athlete.id
+        ? {
+            ...curr,
+            status: updates.status,
+            statusReason: updates.statusReason,
+            statusStartDate: updates.statusStartDate,
+            statusExpectedReturnDate: updates.statusExpectedReturnDate,
+            statusUpdatedAt: updates.statusUpdatedAt,
+            statusHistory: updates.statusHistory,
+            cartaLibertad: updates.cartaLibertad
+          }
+        : curr
+    );
+
+    // Si provenía de una solicitud de la bandeja, marcarla como resuelta
+    if (updates.requestId) {
+      await updateAthleteStatusRequestState(updates.requestId, {
+        state: updates.issueCartaNow ? "Carta Expedida" : "Aprobada",
+        resolvedBy: actorName,
+        cartaNumero: updates.cartaLibertad?.numeroRadicado || null
+      });
+    }
+
     showToast(
       athlete.name,
       currentPayment,
-      `Estado de ${athlete.name} cambiado a ${newStatus}.`
+      updates.issueCartaNow
+        ? `Carta de Libertad ${updates.cartaLibertad?.numeroRadicado || ""} expedida para ${athlete.name}.`
+        : `Estado de ${athlete.name} actualizado a "${updates.status}".`
     );
+  };
+
+  // Encontrar deportista correspondiente a una solicitud de novedad/retiro
+  const findAthleteForRequest = (req: AthleteStatusRequest): Athlete | undefined => {
+    if (req.athleteId) {
+      const byId = athletes.find((a) => a.id === req.athleteId);
+      if (byId) return byId;
+    }
+    const cleanDoc = req.documento.replace(/\D/g, "").trim();
+    if (cleanDoc) {
+      const byDoc = athletes.find(
+        (a) => getAthleteDocumento(a).replace(/\D/g, "").trim() === cleanDoc
+      );
+      if (byDoc) return byDoc;
+    }
+    const normName = req.athleteName.trim().toLowerCase();
+    return athletes.find((a) => (a.name || "").trim().toLowerCase() === normName);
+  };
+
+  const handleOpenRequestAction = (req: AthleteStatusRequest) => {
+    const matched = findAthleteForRequest(req);
+    if (!matched) {
+      showToast(
+        req.athleteName,
+        "en_mora",
+        `No encontramos un deportista con documento "${req.documento}" en el directorio. Búscalo manualmente para actualizar su estado.`
+      );
+      setSearchTerm(req.athleteName);
+      return;
+    }
+
+    setStatusModalState({
+      athlete: matched,
+      prefill: {
+        initialStatus: req.requestType,
+        reason: req.reason,
+        startDate: req.startDate || getTodayIsoDate(),
+        expectedReturnDate: req.expectedReturnDate || "",
+        clubDestino: req.clubDestino || "",
+        requestId: req.id
+      }
+    });
+  };
+
+  const handleRejectStatusRequest = async (req: AthleteStatusRequest) => {
+    await updateAthleteStatusRequestState(req.id, {
+      state: "Rechazada",
+      resolvedBy: actorName
+    });
+    showToast(req.athleteName, "al_dia", `Solicitud de ${req.athleteName} marcada como archivada.`);
+  };
+
+  const handlePrintExistingCarta = (athlete: Athlete) => {
+    const carta = athlete.cartaLibertad;
+    if (!carta?.numeroRadicado) {
+      setStatusModalState({
+        athlete,
+        prefill: { initialStatus: "Retirado (Carta de Libertad)" }
+      });
+      return;
+    }
+    const html = buildCartaLibertadPrintableHtml({
+      athleteName: athlete.name,
+      tipoDocumento: athlete.tipoDocumento,
+      documento: getAthleteDocumento(athlete),
+      category: athlete.category,
+      group: athlete.group,
+      numeroRadicado: carta.numeroRadicado,
+      fechaExpedicion: carta.fechaExpedicion || getTodayIsoDate(),
+      fechaSolicitud: carta.fechaSolicitud || null,
+      motivoRetiro: carta.motivoRetiro || athlete.statusReason || null,
+      clubDestino: carta.clubDestino || null,
+      expedidoPor: carta.expedidoPor || actorName,
+      pazYSalvoVerificado: carta.pazYSalvoVerificado ?? !isAthleteInMora(athlete),
+      observaciones: carta.observaciones || null
+    });
+    openCartaLibertadPrintView(html);
   };
 
   // Alternar Estado de Pago Manual (Al día <-> En mora) sincronizando Activo / Inactivo automáticamente
@@ -532,7 +753,12 @@ export default function Athletes() {
     const currentStatus = getAthletePaymentStatus(athlete);
     const nextStatus: PaymentStatus = currentStatus === "al_dia" ? "en_mora" : "al_dia";
     const nextFinStatus = nextStatus === "al_dia" ? "Al día" : "En mora";
-    const nextClubStatus: "Activo" | "Inactivo" = nextStatus === "en_mora" ? "Inactivo" : "Activo";
+    const currentClubStatus = normalizeAthleteClubStatus(athlete.status);
+    const nextClubStatus: AthleteClubStatus = isExplicitSpecialClubStatus(currentClubStatus)
+      ? currentClubStatus
+      : nextStatus === "en_mora"
+      ? "Inactivo"
+      : "Activo";
 
     try {
       setUpdatingPaymentId(athlete.id);
@@ -656,17 +882,56 @@ export default function Athletes() {
     );
   };
 
+  const statusCounts = useMemo(() => {
+    const counts = {
+      total: athletes.length,
+      activos: 0,
+      inactivos: 0,
+      enfermos: 0,
+      vacaciones: 0,
+      retiroSolicitado: 0,
+      retiradosCarta: 0
+    };
+    athletes.forEach((a) => {
+      const st = normalizeAthleteClubStatus(a.status);
+      if (st === "Activo") counts.activos++;
+      else if (st === "Inactivo") counts.inactivos++;
+      else if (st === "Enfermo / Lesionado") counts.enfermos++;
+      else if (st === "Vacaciones") counts.vacaciones++;
+      else if (st === "Retiro solicitado") counts.retiroSolicitado++;
+      else if (st === "Retirado (Carta de Libertad)") counts.retiradosCarta++;
+    });
+    return counts;
+  }, [athletes]);
+
+  const pendingStatusRequests = useMemo(
+    () => statusRequests.filter((r) => r.state === "Pendiente"),
+    [statusRequests]
+  );
+
   const filteredAthletes = athletes.filter((a) => {
+    const st = normalizeAthleteClubStatus(a.status);
+    if (statusFilter === "retiros") {
+      if (st !== "Retiro solicitado" && st !== "Retirado (Carta de Libertad)") return false;
+    } else if (statusFilter !== "todos" && st !== statusFilter) {
+      return false;
+    }
+
     const q = searchTerm.toLowerCase().trim();
     if (!q) return true;
     const docVal = getAthleteDocumento(a).toLowerCase();
     const phoneVal = getAthletePhone(a).toLowerCase();
+    const cartaVal = String(a.cartaLibertad?.numeroRadicado || "").toLowerCase();
+    const reasonVal = String(a.statusReason || "").toLowerCase();
     return (
       (a.name?.toLowerCase() || "").includes(q) ||
       docVal.includes(q) ||
       phoneVal.includes(q) ||
       (a.group?.toLowerCase() || "").includes(q) ||
-      (a.category?.toLowerCase() || "").includes(q)
+      (a.category?.toLowerCase() || "").includes(q) ||
+      st.toLowerCase().includes(q) ||
+      cartaVal.includes(q) ||
+      reasonVal.includes(q)
     );
   });
 
@@ -719,21 +984,250 @@ export default function Athletes() {
         </div>
       </div>
 
+      {/* Resumen visual de estados del plantel (Filtros rápidos de 1 clic) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        {[
+          {
+            key: "todos" as StatusFilterKey,
+            label: "Todos",
+            count: statusCounts.total,
+            sub: "Plantel total",
+            dot: "bg-indigo-500",
+            ring: "ring-indigo-500 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-500/15"
+          },
+          {
+            key: "Activo" as StatusFilterKey,
+            label: "Activos",
+            count: statusCounts.activos,
+            sub: "En cancha",
+            dot: "bg-emerald-500",
+            ring: "ring-emerald-500 border-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/15"
+          },
+          {
+            key: "Inactivo" as StatusFilterKey,
+            label: "Inactivos",
+            count: statusCounts.inactivos,
+            sub: "Mora / pausa",
+            dot: "bg-rose-500",
+            ring: "ring-rose-500 border-rose-400 bg-rose-50/70 dark:bg-rose-500/15"
+          },
+          {
+            key: "Enfermo / Lesionado" as StatusFilterKey,
+            label: "Enfermos / Lesión",
+            count: statusCounts.enfermos,
+            sub: "Incapacidad",
+            dot: "bg-amber-500",
+            ring: "ring-amber-500 border-amber-400 bg-amber-50/70 dark:bg-amber-500/15"
+          },
+          {
+            key: "Vacaciones" as StatusFilterKey,
+            label: "Vacaciones",
+            count: statusCounts.vacaciones,
+            sub: "Viaje / descanso",
+            dot: "bg-sky-500",
+            ring: "ring-sky-500 border-sky-400 bg-sky-50/70 dark:bg-sky-500/15"
+          },
+          {
+            key: "retiros" as StatusFilterKey,
+            label: "Retiros y Cartas",
+            count: statusCounts.retiroSolicitado + statusCounts.retiradosCarta,
+            sub:
+              statusCounts.retiroSolicitado > 0
+                ? `${statusCounts.retiroSolicitado} por expedir`
+                : `${statusCounts.retiradosCarta} expedida(s)`,
+            dot: "bg-purple-500",
+            ring: "ring-purple-500 border-purple-400 bg-purple-50/70 dark:bg-purple-500/15",
+            alertBadge: statusCounts.retiroSolicitado > 0
+          }
+        ].map((card) => {
+          const isSelected = statusFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => handleSelectStatusFilter(card.key)}
+              className={`p-3 rounded-xl border text-left transition-all ${
+                isSelected
+                  ? `ring-1 ${card.ring} shadow-xs`
+                  : "bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 truncate">
+                  {card.label}
+                </span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${card.dot}`} />
+              </div>
+              <div className="flex items-baseline justify-between gap-2 mt-1.5">
+                <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-zinc-100 leading-none">
+                  {card.count}
+                </span>
+                <span
+                  className={`text-[10px] font-medium truncate ${
+                    card.alertBadge
+                      ? "text-purple-700 dark:text-purple-300 font-bold"
+                      : "text-slate-400 dark:text-zinc-500"
+                  }`}
+                >
+                  {card.sub}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bandeja de Solicitudes de Novedad / Retiro recibidas (Portal Público -> Panel Admin) */}
+      {(pendingStatusRequests.length > 0 || (showAllRequestsHistory && statusRequests.length > 0)) && (
+        <div className="rounded-xl border border-purple-200/90 dark:border-purple-500/30 bg-purple-50/60 dark:bg-purple-950/20 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  {pendingStatusRequests.length > 0
+                    ? `${pendingStatusRequests.length} ${
+                        pendingStatusRequests.length === 1
+                          ? "solicitud pendiente de novedad o retiro"
+                          : "solicitudes pendientes de novedad o retiro"
+                      }`
+                    : "Historial de solicitudes de novedades y retiros"}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-zinc-400">
+                  Revisa los reportes enviados por deportistas/acudientes y actualiza su estado o expide su Carta de Libertad en un clic.
+                </p>
+              </div>
+            </div>
+
+            {statusRequests.length > pendingStatusRequests.length && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAllRequestsHistory((v) => !v)}
+                className="text-xs text-purple-700 dark:text-purple-300 h-8"
+              >
+                {showAllRequestsHistory
+                  ? "Ver solo pendientes"
+                  : `Ver historial (${statusRequests.length})`}
+              </Button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {(showAllRequestsHistory ? statusRequests : pendingStatusRequests)
+              .slice(0, 8)
+              .map((req) => {
+                const reqMeta = getAthleteStatusMeta(req.requestType);
+                const isPending = req.state === "Pendiente";
+                return (
+                  <div
+                    key={req.id}
+                    className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900 dark:text-zinc-100">
+                          {req.athleteName}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+                          Doc: {req.documento}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${reqMeta.badgeClass}`}>
+                          {req.requestType}
+                        </span>
+                        {!isPending && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">
+                            {req.state}
+                            {req.cartaNumero ? ` • ${req.cartaNumero}` : ""}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-zinc-300">
+                        {req.reason}
+                        {req.expectedReturnDate
+                          ? ` • Regreso estimado: ${formatReadableDateEs(req.expectedReturnDate)}`
+                          : ""}
+                        {req.clubDestino ? ` • Destino: ${req.clubDestino}` : ""}
+                      </p>
+                    </div>
+
+                    {isPending && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleOpenRequestAction(req)}
+                          className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 font-semibold"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          <span>
+                            {req.requestType === "Retiro solicitado"
+                              ? "Revisar y Expedir Carta"
+                              : "Aplicar novedad"}
+                          </span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleRejectStatusRequest(req)}
+                          className="h-8 text-xs text-slate-500 hover:text-rose-600"
+                        >
+                          Archivar
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
       {/* Main Container */}
       <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
         {/* Barra de Búsqueda */}
-        <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
+        <div className="p-4 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400 dark:text-zinc-500" />
             <Input 
-              placeholder="Buscar por nombre, documento, teléfono o grupo..." 
+              placeholder="Buscar por nombre, documento, estado, radicado de carta o grupo..." 
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9"
             />
           </div>
-          <div className="text-xs text-slate-500 dark:text-zinc-400 hidden sm:block">
-            Haz clic en el lápiz o en un jugador para editar sus datos
+          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+            {statusFilter !== "todos" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSelectStatusFilter("todos")}
+                className="h-7 text-[11px] gap-1"
+              >
+                <X className="w-3 h-3" />
+                <span>Quitar filtro ({filteredAthletes.length})</span>
+              </Button>
+            )}
+            {statusRequests.length > 0 && pendingStatusRequests.length === 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAllRequestsHistory((v) => !v)}
+                className="h-7 text-[11px] text-purple-600 dark:text-purple-400 gap-1"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Solicitudes ({statusRequests.length})</span>
+              </Button>
+            )}
+            <span className="hidden md:inline">
+              Haz clic en el estado de cualquier jugador para registrar enfermedad, vacaciones o Carta de Libertad
+            </span>
           </div>
         </div>
         
@@ -834,7 +1328,7 @@ export default function Athletes() {
                       </TableCell>
 
                       {/* Contacto */}
-                      <TableCell className="max-w-[175px]">
+                      <TableCell className="max-w-[145px]">
                         <div className="space-y-0.5 text-xs">
                           {phoneVal ? (
                             <a 
@@ -850,7 +1344,7 @@ export default function Athletes() {
                             <span className="text-slate-400 dark:text-zinc-500 italic block">Sin teléfono</span>
                           )}
                           {athlete.email && (
-                            <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 truncate max-w-[155px]" title={athlete.email}>
+                            <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 truncate max-w-[130px]" title={athlete.email}>
                               <Mail className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
                               <span className="truncate">{athlete.email}</span>
                             </div>
@@ -860,7 +1354,7 @@ export default function Athletes() {
 
                       {/* Pago y Estado */}
                       <TableCell className="whitespace-nowrap">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-col items-start gap-1">
                           {(() => {
                             const paymentStatus = getAthletePaymentStatus(athlete);
                             const isUpdating = updatingPaymentId === athlete.id;
@@ -890,44 +1384,90 @@ export default function Athletes() {
                             );
                           })()}
 
-                          <button
-                            onClick={() => handleToggleStatus(athlete)}
-                            title="Haz clic para cambiar estado Activo/Inactivo"
-                            className="cursor-pointer focus:outline-none"
-                          >
-                            <Badge 
-                              variant={athlete.status === "Activo" ? "success" : "destructive"}
-                              className="whitespace-nowrap text-[11px] px-2 py-0.5"
-                            >
-                              {athlete.status === "Activo" ? (
-                                <CheckCircle2 className="w-3 h-3 mr-1 inline shrink-0" />
-                              ) : (
-                                <XCircle className="w-3 h-3 mr-1 inline shrink-0" />
-                              )}
-                              {athlete.status}
-                            </Badge>
-                          </button>
+                          {(() => {
+                            const normalizedSt = normalizeAthleteClubStatus(athlete.status);
+                            const stMeta = getAthleteStatusMeta(normalizedSt);
+                            const subDetail =
+                              normalizedSt === "Retirado (Carta de Libertad)" &&
+                              athlete.cartaLibertad?.numeroRadicado
+                                ? `Carta ${athlete.cartaLibertad.numeroRadicado}`
+                                : (normalizedSt === "Enfermo / Lesionado" ||
+                                    normalizedSt === "Vacaciones") &&
+                                  athlete.statusExpectedReturnDate
+                                ? `Regresa: ${athlete.statusExpectedReturnDate}`
+                                : athlete.statusReason
+                                ? athlete.statusReason
+                                : "";
+
+                            return (
+                              <div className="flex flex-col items-start gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setStatusModalState({ athlete })}
+                                  title="Haz clic para cambiar estado (Activo, Inactivo, Enfermo, Vacaciones, Retiro o Carta de Libertad)"
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap hover:opacity-90 ${stMeta.badgeClass}`}
+                                >
+                                  {normalizedSt === "Activo" && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                                  {normalizedSt === "Inactivo" && <XCircle className="w-3 h-3 shrink-0" />}
+                                  {normalizedSt === "Enfermo / Lesionado" && <HeartPulse className="w-3 h-3 shrink-0" />}
+                                  {normalizedSt === "Vacaciones" && <Palmtree className="w-3 h-3 shrink-0" />}
+                                  {normalizedSt === "Retiro solicitado" && <Clock className="w-3 h-3 shrink-0" />}
+                                  {normalizedSt === "Retirado (Carta de Libertad)" && <FileCheck2 className="w-3 h-3 shrink-0" />}
+                                  <span>{normalizedSt}</span>
+                                </button>
+                                {subDetail && (
+                                  <span
+                                    className="text-[10px] text-slate-500 dark:text-zinc-400 max-w-[175px] truncate pl-1"
+                                    title={subDetail}
+                                  >
+                                    {subDetail}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </TableCell>
 
                       {/* Acciones */}
                       <TableCell className="text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setStatusModalState({ athlete })}
+                            className="text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-500/10 h-7 px-1.5 rounded-lg gap-1 text-xs"
+                            title="Gestionar estado (enfermo, vacaciones, retiro) o expedir Carta de Libertad"
+                          >
+                            <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>Estado</span>
+                          </Button>
+                          {athlete.cartaLibertad?.expedida && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handlePrintExistingCarta(athlete)}
+                              className="text-slate-600 dark:text-zinc-300 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 w-7"
+                              title={`Imprimir / Descargar Carta de Libertad ${athlete.cartaLibertad.numeroRadicado || ""}`}
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => setSelectedAthleteFicha(athlete)}
-                            className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-2 rounded-lg gap-1 text-xs"
+                            className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 h-7 px-1.5 rounded-lg gap-1 text-xs"
                             title="Ver ficha biométrica, EPS y documentos"
                           >
                             <Eye className="h-3.5 w-3.5 shrink-0" />
-                            <span className="hidden xl:inline">Ficha</span>
+                            <span>Ficha</span>
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => handleOpenEditModal(athlete)}
-                            className="text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-2 rounded-lg gap-1 text-xs"
+                            className="text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 h-7 px-1.5 rounded-lg gap-1 text-xs"
                             title="Editar datos del deportista"
                           >
                             <Pencil className="h-3.5 w-3.5 shrink-0" />
@@ -1045,12 +1585,22 @@ export default function Athletes() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <button onClick={() => handleToggleStatus(athlete)}>
-                      <Badge 
-                        variant={athlete.status === "Activo" ? "success" : "destructive"}
-                      >
-                        {athlete.status}
-                      </Badge>
+                    <button
+                      type="button"
+                      onClick={() => setStatusModalState({ athlete })}
+                      title="Cambiar estado, registrar novedad o expedir Carta de Libertad"
+                    >
+                      {(() => {
+                        const st = normalizeAthleteClubStatus(athlete.status);
+                        const meta = getAthleteStatusMeta(st);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${meta.badgeClass}`}
+                          >
+                            <span>{st === "Retirado (Carta de Libertad)" ? "Carta Exp." : st}</span>
+                          </span>
+                        );
+                      })()}
                     </button>
                     <Button 
                       variant="ghost" 
@@ -1253,15 +1803,25 @@ export default function Athletes() {
                 <div className="col-span-2 sm:col-span-1">
                   <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">Estado en Club</label>
                   <select 
-                    value={formData.financialStatus === "En mora" ? "Inactivo" : formData.status}
-                    disabled={formData.financialStatus === "En mora"}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 disabled:opacity-70 disabled:cursor-not-allowed"
+                    value={
+                      formData.financialStatus === "En mora" && !isExplicitSpecialClubStatus(formData.status)
+                        ? "Inactivo"
+                        : formData.status
+                    }
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value as AthleteClubStatus })}
+                    className="w-full h-10 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-2.5 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   >
-                    <option value="Activo">Activo</option>
-                    <option value="Inactivo">Inactivo</option>
+                    {ATHLETE_STATUS_OPTIONS.map((opt) => (
+                      <option
+                        key={opt.value}
+                        value={opt.value}
+                        disabled={opt.value === "Activo" && formData.financialStatus === "En mora"}
+                      >
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
-                  {formData.financialStatus === "En mora" && (
+                  {formData.financialStatus === "En mora" && !isExplicitSpecialClubStatus(formData.status) && (
                     <span className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 block">
                       En mora → Inactivo automático
                     </span>
@@ -1496,6 +2056,108 @@ export default function Athletes() {
               </button>
             </div>
 
+            {/* Estado actual, Novedades y Carta de Libertad */}
+            {(() => {
+              const st = normalizeAthleteClubStatus(selectedAthleteFicha.status);
+              const meta = getAthleteStatusMeta(st);
+              const carta = selectedAthleteFicha.cartaLibertad;
+              return (
+                <div className={`p-4 rounded-xl border space-y-3 text-xs bg-slate-50/80 dark:bg-zinc-800/40 ${meta.cardBorderClass}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-700 dark:text-zinc-200 uppercase tracking-wider">
+                        Estado en el Club:
+                      </span>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border ${meta.badgeClass}`}>
+                        {st}
+                      </span>
+                      {carta?.numeroRadicado && (
+                        <span className="font-mono text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/15 px-2 py-0.5 rounded-md">
+                          Radicado: {carta.numeroRadicado}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {carta?.expedida && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handlePrintExistingCarta(selectedAthleteFicha)}
+                          className="h-7 text-xs gap-1.5 font-semibold"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          <span>Imprimir Carta de Libertad</span>
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setStatusModalState({ athlete: selectedAthleteFicha })}
+                        className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 font-semibold"
+                      >
+                        <FileCheck2 className="w-3.5 h-3.5" />
+                        <span>Gestionar Estado / Carta</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {(selectedAthleteFicha.statusReason ||
+                    selectedAthleteFicha.statusStartDate ||
+                    selectedAthleteFicha.statusExpectedReturnDate ||
+                    carta?.expedida ||
+                    carta?.solicitada) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-600 dark:text-zinc-300">
+                      {selectedAthleteFicha.statusReason && (
+                        <p>
+                          <span className="text-slate-500 dark:text-zinc-400">Motivo / Observación:</span>{" "}
+                          <strong>{selectedAthleteFicha.statusReason}</strong>
+                        </p>
+                      )}
+                      {selectedAthleteFicha.statusStartDate && (
+                        <p>
+                          <span className="text-slate-500 dark:text-zinc-400">Fecha inicio novedad:</span>{" "}
+                          <strong>{formatReadableDateEs(selectedAthleteFicha.statusStartDate)}</strong>
+                        </p>
+                      )}
+                      {selectedAthleteFicha.statusExpectedReturnDate && (
+                        <p>
+                          <span className="text-slate-500 dark:text-zinc-400">Regreso estimado:</span>{" "}
+                          <strong>{formatReadableDateEs(selectedAthleteFicha.statusExpectedReturnDate)}</strong>
+                        </p>
+                      )}
+                      {carta?.fechaExpedicion && (
+                        <p>
+                          <span className="text-slate-500 dark:text-zinc-400">Carta expedida el:</span>{" "}
+                          <strong>{formatReadableDateEs(carta.fechaExpedicion)}</strong>
+                          {carta.expedidoPor ? ` por ${carta.expedidoPor}` : ""}
+                        </p>
+                      )}
+                      {carta?.clubDestino && (
+                        <p>
+                          <span className="text-slate-500 dark:text-zinc-400">Club destino:</span>{" "}
+                          <strong>{carta.clubDestino}</strong>
+                        </p>
+                      )}
+                      {carta?.archivoFirmadoDataUrl && (
+                        <p>
+                          <a
+                            href={carta.archivoFirmadoDataUrl}
+                            download={carta.archivoFirmadoNombre || "carta_libertad_firmada"}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            Descargar copia firmada ({carta.archivoFirmadoNombre || "Archivo"}) →
+                          </a>
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               {/* 1. Datos Personales y Biométricos */}
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200/80 dark:border-zinc-800 space-y-1.5">
@@ -1702,6 +2364,18 @@ export default function Athletes() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal Dedicado de Estado, Novedades (Enfermo / Vacaciones) y Carta de Libertad */}
+      {statusModalState && (
+        <AthleteStatusModal
+          athlete={statusModalState.athlete}
+          allAthletes={athletes}
+          actorName={actorName}
+          prefill={statusModalState.prefill}
+          onClose={() => setStatusModalState(null)}
+          onSaveStatus={(updates) => handleSaveAthleteStatus(statusModalState.athlete, updates)}
+        />
       )}
 
       {/* Modal de Importación Global CSV (Solo Deportistas) */}

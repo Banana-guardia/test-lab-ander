@@ -7,6 +7,8 @@ import {
   mergeFinancesData,
   mergeInventoryData
 } from "@/lib/firebase";
+import { normalizeAthleteClubStatus } from "@/lib/athleteStatus";
+import { subscribeAthleteStatusRequests } from "@/lib/athleteRequests";
 import { collection, onSnapshot } from "firebase/firestore";
 import { formatCurrency } from "@/lib/utils";
 import {
@@ -19,7 +21,11 @@ import {
   Sparkles,
   Boxes,
   LayoutDashboard,
-  ClipboardCheck
+  ClipboardCheck,
+  HeartPulse,
+  Palmtree,
+  FileCheck2,
+  BellRing
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
@@ -29,6 +35,15 @@ export default function Dashboard() {
   const { role } = useAuthStore();
 
   const [totalAthletes, setTotalAthletes] = useState<number>(0);
+  const [athleteStatusSummary, setAthleteStatusSummary] = useState({
+    activos: 0,
+    inactivos: 0,
+    enfermos: 0,
+    vacaciones: 0,
+    retiroSolicitado: 0,
+    retiradosCarta: 0
+  });
+  const [pendingNoveltyCount, setPendingNoveltyCount] = useState<number>(0);
   const [totalGroups, setTotalGroups] = useState<number>(0);
   const [totalCoaches, setTotalCoaches] = useState<number>(0);
   const [newRequestsCount, setNewRequestsCount] = useState<number>(0);
@@ -54,6 +69,24 @@ export default function Dashboard() {
       const mergedInventory = mergeInventoryData(fsInventory);
 
       setTotalAthletes(mergedAthletes.length);
+      const summary = {
+        activos: 0,
+        inactivos: 0,
+        enfermos: 0,
+        vacaciones: 0,
+        retiroSolicitado: 0,
+        retiradosCarta: 0
+      };
+      mergedAthletes.forEach((a) => {
+        const st = normalizeAthleteClubStatus(a.status);
+        if (st === "Activo") summary.activos++;
+        else if (st === "Inactivo") summary.inactivos++;
+        else if (st === "Enfermo / Lesionado") summary.enfermos++;
+        else if (st === "Vacaciones") summary.vacaciones++;
+        else if (st === "Retiro solicitado") summary.retiroSolicitado++;
+        else if (st === "Retirado (Carta de Libertad)") summary.retiradosCarta++;
+      });
+      setAthleteStatusSummary(summary);
       setTotalCoaches(mergedCoaches.length);
       setTotalGroups(mergedGroups.length);
 
@@ -181,6 +214,10 @@ export default function Dashboard() {
       () => syncMetrics()
     );
 
+    const unsubStatusRequests = subscribeAthleteStatusRequests((reqs) => {
+      setPendingNoveltyCount(reqs.filter((r) => r.state === "Pendiente").length);
+    });
+
     const handleLocalUpdate = () => {
       syncMetrics();
       syncSolicitudesMetrics();
@@ -198,6 +235,7 @@ export default function Dashboard() {
       unsubFinances();
       unsubSolicitudes();
       unsubInventory();
+      unsubStatusRequests();
       window.removeEventListener("soul-athletes-updated", handleLocalUpdate);
       window.removeEventListener("soul-finances-updated", handleLocalUpdate);
       window.removeEventListener("soul-inventory-updated", handleLocalUpdate);
@@ -271,7 +309,10 @@ export default function Dashboard() {
           </div>
           <div>
             <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-zinc-100">
-              {totalAthletes}
+              {athleteStatusSummary.activos}
+              <span className="text-xs font-medium text-slate-400 dark:text-zinc-500 ml-1.5">
+                / {totalAthletes}
+              </span>
             </p>
             <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2 flex items-center gap-1">
               <span className="truncate">Ver directorio</span>
@@ -386,6 +427,106 @@ export default function Dashboard() {
             </div>
           </Link>
         )}
+      </section>
+
+      {/* Monitor en vivo de Estados del Plantel, Novedades y Cartas de Libertad */}
+      <section className="agy-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">
+              Estado del Plantel, Novedades y Cartas de Libertad
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Haz clic en cualquier estado para ver exactamente quiénes se encuentran en esa condición.
+            </p>
+          </div>
+          {pendingNoveltyCount > 0 && (
+            <Link
+              to="/athletes?status=retiros"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-500/20 dark:text-purple-200 dark:border-purple-500/40 hover:opacity-90"
+            >
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {pendingNoveltyCount}{" "}
+                {pendingNoveltyCount === 1
+                  ? "solicitud de novedad / retiro pendiente"
+                  : "solicitudes de novedad / retiro pendientes"}
+              </span>
+            </Link>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {[
+            {
+              to: "/athletes?status=Activo",
+              label: "Activos",
+              count: athleteStatusSummary.activos,
+              dot: "bg-emerald-500",
+              tone: "text-emerald-700 dark:text-emerald-400",
+              icon: Users
+            },
+            {
+              to: "/athletes?status=Inactivo",
+              label: "Inactivos",
+              count: athleteStatusSummary.inactivos,
+              dot: "bg-rose-500",
+              tone: "text-rose-700 dark:text-rose-400",
+              icon: Users
+            },
+            {
+              to: `/athletes?status=${encodeURIComponent("Enfermo / Lesionado")}`,
+              label: "Enfermos / Lesión",
+              count: athleteStatusSummary.enfermos,
+              dot: "bg-amber-500",
+              tone: "text-amber-700 dark:text-amber-400",
+              icon: HeartPulse
+            },
+            {
+              to: "/athletes?status=Vacaciones",
+              label: "Vacaciones",
+              count: athleteStatusSummary.vacaciones,
+              dot: "bg-sky-500",
+              tone: "text-sky-700 dark:text-sky-400",
+              icon: Palmtree
+            },
+            {
+              to: `/athletes?status=${encodeURIComponent("Retiro solicitado")}`,
+              label: "Retiro solicitado",
+              count: athleteStatusSummary.retiroSolicitado,
+              dot: "bg-purple-500",
+              tone: "text-purple-700 dark:text-purple-400",
+              icon: FileCheck2
+            },
+            {
+              to: `/athletes?status=${encodeURIComponent("Retirado (Carta de Libertad)")}`,
+              label: "Cartas expedidas",
+              count: athleteStatusSummary.retiradosCarta,
+              dot: "bg-slate-500",
+              tone: "text-slate-700 dark:text-zinc-300",
+              icon: FileCheck2
+            }
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.label}
+                to={item.to}
+                className="p-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/40 hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 truncate">
+                    {item.label}
+                  </span>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${item.tone}`} />
+                </div>
+                <p className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-zinc-100 mt-1.5 leading-none">
+                  {item.count}
+                </p>
+              </Link>
+            );
+          })}
+        </div>
       </section>
 
       {/* Sección Inferior */}

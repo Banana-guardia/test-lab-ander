@@ -6,6 +6,7 @@ import {
   type NonNullUserRole
 } from "@/lib/rbac";
 import { auth, db, clearActiveSession, formatUsernameHandle } from "@/lib/firebase";
+import { subscribeAthleteStatusRequests } from "@/lib/athleteRequests";
 import { signOut } from "firebase/auth";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import {
@@ -41,6 +42,7 @@ export default function Layout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nuevasCount, setNuevasCount] = useState(0);
   const [nuevasCortesiasCount, setNuevasCortesiasCount] = useState(0);
+  const [pendingNoveltiesCount, setPendingNoveltiesCount] = useState(0);
   const [nuevosPagosCount, setNuevosPagosCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [enrollmentAlert, setEnrollmentAlert] = useState<{
@@ -299,6 +301,17 @@ export default function Layout() {
     };
   }, [canSeeOperationalAlerts]);
 
+  // Escuchar solicitudes pendientes de novedades / retiro y Carta de Libertad
+  useEffect(() => {
+    if (!canSeeOperationalAlerts) {
+      setPendingNoveltiesCount(0);
+      return;
+    }
+    return subscribeAthleteStatusRequests((reqs) => {
+      setPendingNoveltiesCount(reqs.filter((r) => r.state === "Pendiente").length);
+    });
+  }, [canSeeOperationalAlerts]);
+
   // Escuchar contador en tiempo real de notificaciones de pago (Admin, Gestión y Finanzas)
   useEffect(() => {
     if (!canSeeFinanceAlerts) {
@@ -491,7 +504,15 @@ export default function Layout() {
                   >
                     <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400 dark:text-zinc-500"}`} />
                     <span className="flex-1 truncate">{item.name}</span>
-                    {item.path === "/prospects" && nuevasCount > 0 && (
+                    {item.path === "/athletes" && pendingNoveltiesCount > 0 && (
+                  <span
+                    className="bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
+                    title={`${pendingNoveltiesCount} solicitud(es) pendiente(s) de novedad o Carta de Libertad`}
+                  >
+                    {pendingNoveltiesCount}
+                  </span>
+                )}
+                {item.path === "/prospects" && nuevasCount > 0 && (
                       <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20 text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full">
                         {nuevasCount}
                       </span>
@@ -642,6 +663,14 @@ export default function Layout() {
                 />
                 <span className="flex-1 truncate">{item.name}</span>
 
+                {item.path === "/athletes" && pendingNoveltiesCount > 0 && (
+                  <span
+                    className="bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
+                    title={`${pendingNoveltiesCount} solicitud(es) pendiente(s) de novedad o Carta de Libertad`}
+                  >
+                    {pendingNoveltiesCount}
+                  </span>
+                )}
                 {item.path === "/prospects" && nuevasCount > 0 && (
                   <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20 text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full">
                     {nuevasCount}
