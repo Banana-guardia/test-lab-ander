@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   db,
@@ -36,7 +36,9 @@ import {
   Pencil,
   ExternalLink,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  SlidersHorizontal,
+  Calendar
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { PAYMENT_PLANS, getPlanDetails } from "@/lib/plans";
@@ -111,8 +113,11 @@ export default function Finances() {
     searchParams.get("tab") === "transacciones" ? "transacciones" : "cartera"
   );
   const [statusFilter, setStatusFilter] = useState<"all" | FinancialStatus>("all");
-  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "suscripcion" | "income" | "expense">("all");
+  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "income" | "expense">("all");
   const [txMonthFilter, setTxMonthFilter] = useState<string>("all");
+  const [txSubscriptionFilter, setTxSubscriptionFilter] = useState<string>("all");
+  const [isTxFiltersOpen, setIsTxFiltersOpen] = useState<boolean>(false);
+  const txFilterPopoverRef = useRef<HTMLDivElement | null>(null);
   const [carteraPage, setCarteraPage] = useState<number>(1);
   const [carteraPageSize, setCarteraPageSize] = useState<number>(20);
   const [txPage, setTxPage] = useState<number>(1);
@@ -125,7 +130,26 @@ export default function Finances() {
 
   useEffect(() => {
     setTxPage(1);
-  }, [txTypeFilter, txMonthFilter, searchQuery, txPageSize, activeTab]);
+  }, [txTypeFilter, txMonthFilter, txSubscriptionFilter, searchQuery, txPageSize, activeTab]);
+
+  // Cerrar el menú de filtros de Movimientos al hacer clic afuera o presionar Escape
+  useEffect(() => {
+    if (!isTxFiltersOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (txFilterPopoverRef.current && !txFilterPopoverRef.current.contains(event.target as Node)) {
+        setIsTxFiltersOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsTxFiltersOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isTxFiltersOpen]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
@@ -381,6 +405,26 @@ export default function Finances() {
     return /suscripci[oó]n|mensualidad|matr[ií]cula/i.test(tx.concept || "");
   };
 
+  const resolveTxSubscriptionGroup = (tx: Transaction): string => {
+    if (tx.type === "expense") return "Salidas / Gastos";
+    const source = `${tx.planName || ""} ${tx.concept || ""}`.trim();
+    const planOnly = (tx.planName || "").trim();
+    if (/plan\s*b[aá]sico|\bb[aá]sico\b/i.test(planOnly || source)) return "Plan Básico";
+    if (/plan\s*alfa|\balfa\b/i.test(planOnly || source)) return "Plan Alfa";
+    if (/plan\s*family|\bfamily\b|hermanos/i.test(planOnly || source)) return "Plan Family";
+    if (/plan\s*beta|\bbeta\b/i.test(planOnly || source)) return "Plan Beta";
+    if (/plan\s*plus|\bplus\b/i.test(planOnly || source)) return "Plan Plus";
+    if (/vacacional/i.test(planOnly || source)) return "Vacacional";
+    if (/torneo|competencia/i.test(planOnly || source)) return "Torneos / Competencias";
+    if (/uniform|unifom|camiseta|buzo|indumentaria/i.test(planOnly || source)) return "Indumentaria / Uniformes";
+    if (/matr[ií]cula|inscripci[oó]n/i.test(planOnly || source)) return "Matrícula / Inscripción";
+    if (/descuento|beca|acuerdo|saldo|clases|pendiente|minimo/i.test(planOnly || source)) {
+      return "Acuerdos / Descuentos / Saldos";
+    }
+    if (planOnly) return planOnly;
+    return isSubscriptionTx(tx) ? "Otras suscripciones" : "Otros ingresos";
+  };
+
   const monthLabelToSortScore = (label: string): number => {
     const monthRank: Record<string, number> = {
       ene: 1,
@@ -403,21 +447,64 @@ export default function Finances() {
   };
 
   const availableTxMonths = useMemo(() => {
-    const seen = new Set<string>();
-    const ordered: string[] = [];
+    const counts = new Map<string, number>();
     transactions.forEach((tx) => {
       const m = extractTxMonthLabel(tx.date);
-      if (m && !seen.has(m)) {
-        seen.add(m);
-        ordered.push(m);
-      }
+      if (m) counts.set(m, (counts.get(m) || 0) + 1);
     });
-    return ordered.sort((a, b) => monthLabelToSortScore(b) - monthLabelToSortScore(a));
+    return Array.from(counts.entries())
+      .sort((a, b) => monthLabelToSortScore(b[0]) - monthLabelToSortScore(a[0]))
+      .map(([label, count]) => ({ label, count }));
   }, [transactions]);
 
   const totalSubscriptionCount = useMemo(() => {
     return transactions.filter((tx) => isSubscriptionTx(tx)).length;
   }, [transactions]);
+
+  const availableSubscriptionPlans = useMemo(() => {
+    const counts = new Map<string, number>();
+    transactions.forEach((tx) => {
+      if (tx.type !== "income") return;
+      const group = resolveTxSubscriptionGroup(tx);
+      counts.set(group, (counts.get(group) || 0) + 1);
+    });
+    const priorityOrder = [
+      "Plan Básico",
+      "Plan Alfa",
+      "Plan Family",
+      "Plan Beta",
+      "Plan Plus",
+      "Vacacional",
+      "Matrícula / Inscripción",
+      "Acuerdos / Descuentos / Saldos",
+      "Torneos / Competencias",
+      "Indumentaria / Uniformes"
+    ];
+    return Array.from(counts.entries())
+      .sort((a, b) => {
+        const ia = priorityOrder.indexOf(a[0]);
+        const ib = priorityOrder.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      })
+      .map(([label, count]) => ({ label, count }));
+  }, [transactions]);
+
+  const activeTxFiltersCount = useMemo(() => {
+    let n = 0;
+    if (txMonthFilter !== "all") n++;
+    if (txSubscriptionFilter !== "all") n++;
+    if (txTypeFilter !== "all") n++;
+    return n;
+  }, [txMonthFilter, txSubscriptionFilter, txTypeFilter]);
+
+  const resetTxFilters = () => {
+    setTxMonthFilter("all");
+    setTxSubscriptionFilter("all");
+    setTxTypeFilter("all");
+  };
 
   // Cuenta cuántas fechas / pagos tiene cada deportista para resaltar historial multi-fecha
   const athleteTxCounts = useMemo(() => {
@@ -430,13 +517,17 @@ export default function Finances() {
     return map;
   }, [transactions]);
 
-  // Transacciones filtradas por tipo (suscripciones/entradas/salidas), mes y búsqueda libre
+  // Transacciones filtradas por mes, suscripción/plan, tipo y búsqueda libre
   const filteredTransactions = useMemo(() => {
     return transactions.filter((tx) => {
-      if (txTypeFilter === "suscripcion" && !isSubscriptionTx(tx)) return false;
-      if ((txTypeFilter === "income" || txTypeFilter === "expense") && tx.type !== txTypeFilter) return false;
+      if (txTypeFilter !== "all" && tx.type !== txTypeFilter) return false;
       if (txMonthFilter !== "all") {
         if (extractTxMonthLabel(tx.date) !== txMonthFilter) return false;
+      }
+      if (txSubscriptionFilter === "solo_suscripcion") {
+        if (!isSubscriptionTx(tx)) return false;
+      } else if (txSubscriptionFilter !== "all") {
+        if (resolveTxSubscriptionGroup(tx) !== txSubscriptionFilter) return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -456,7 +547,7 @@ export default function Finances() {
       }
       return true;
     });
-  }, [transactions, txTypeFilter, txMonthFilter, searchQuery]);
+  }, [transactions, txTypeFilter, txMonthFilter, txSubscriptionFilter, searchQuery]);
 
   const carteraTotalPages = Math.max(1, Math.ceil(filteredAthletes.length / carteraPageSize));
   const safeCarteraPage = Math.min(carteraPage, carteraTotalPages);
@@ -1961,7 +2052,7 @@ export default function Finances() {
           VISTA 2: HISTORIAL DE TRANSACCIONES (MOVIMIENTOS FINANCIEROS)
           ========================================================================= */}
       {activeTab === "transacciones" && (
-        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900 shadow-sm">
+        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm">
           <div className="p-3.5 border-b border-slate-200 dark:border-zinc-800 space-y-2.5">
             <div className="flex flex-wrap justify-between items-center gap-2">
               <div>
@@ -1970,100 +2061,216 @@ export default function Finances() {
                   Historial de pagos de suscripción 2026 (Ene–Dic), entradas en múltiples fechas y salidas de dinero del club.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20 font-medium">
-                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "completed").length} completos
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-200/70 dark:border-sky-500/20 font-medium">
-                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "partial").length} parciales
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200/70 dark:border-amber-500/20 font-medium">
-                  {filteredTransactions.filter((t) => t.type === "income" && t.status === "pending").length} pendientes
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20 font-medium">
-                  {filteredTransactions.filter((t) => t.type === "expense").length} salidas
-                </span>
-                <span className="text-slate-500 dark:text-zinc-400 font-medium">{filteredTransactions.length} registros</span>
-              </div>
-            </div>
 
-            {/* Filtros de Tipo (Entradas / Salidas) y Mes */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 tabular-nums">
-                <button
-                  type="button"
-                  onClick={() => setTxTypeFilter("all")}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    txTypeFilter === "all"
-                      ? "bg-indigo-600 text-white"
-                      : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
-                  }`}
-                >
-                  Todos ({transactions.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTxTypeFilter("suscripcion")}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    txTypeFilter === "suscripcion"
-                      ? "bg-violet-600 text-white"
-                      : "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-500/20"
-                  }`}
-                >
-                  Suscripciones ({totalSubscriptionCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTxTypeFilter("income")}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    txTypeFilter === "income"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20"
-                  }`}
-                >
-                  Entradas ({transactions.filter((t) => t.type === "income").length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTxTypeFilter("expense")}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    txTypeFilter === "expense"
-                      ? "bg-rose-600 text-white"
-                      : "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200/70 dark:border-rose-500/20"
-                  }`}
-                >
-                  Salidas ({transactions.filter((t) => t.type === "expense").length})
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1 tabular-nums">
-                <button
-                  type="button"
-                  onClick={() => setTxMonthFilter("all")}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    txMonthFilter === "all"
-                      ? "bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
-                      : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
-                  }`}
-                >
-                  Todos los meses
-                </button>
-                {availableTxMonths.map((month) => (
+              {/* Barra simplificada: Botón único de Filtros (Mes + Suscripción + Tipo) + chips activos */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative" ref={txFilterPopoverRef}>
                   <button
-                    key={month}
                     type="button"
-                    onClick={() => setTxMonthFilter(month)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                      txMonthFilter === month
-                        ? "bg-indigo-600 text-white"
-                        : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                    onClick={() => setIsTxFiltersOpen((open) => !open)}
+                    aria-expanded={isTxFiltersOpen}
+                    aria-haspopup="dialog"
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                      isTxFiltersOpen || activeTxFiltersCount > 0
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-xs hover:bg-indigo-700"
+                        : "bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800"
                     }`}
                   >
-                    {month}
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                    <span>Filtros</span>
+                    {activeTxFiltersCount > 0 && (
+                      <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none bg-white/25 text-white tabular-nums">
+                        {activeTxFiltersCount}
+                      </span>
+                    )}
                   </button>
-                ))}
+
+                  {isTxFiltersOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Filtros de movimientos"
+                      className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-[300px] sm:w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-xl p-4 z-30 space-y-3.5 animate-in fade-in zoom-in-95 duration-150"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          Filtrar movimientos
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsTxFiltersOpen(false)}
+                          aria-label="Cerrar filtros"
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 p-0.5 rounded"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {/* Filtro por Mes */}
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="tx-filter-month"
+                          className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5"
+                        >
+                          <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                          <span>Mes</span>
+                        </label>
+                        <select
+                          id="tx-filter-month"
+                          value={txMonthFilter}
+                          onChange={(e) => setTxMonthFilter(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/70 dark:bg-zinc-950 px-2.5 text-xs font-medium text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                        >
+                          <option value="all">Todos los meses ({transactions.length})</option>
+                          {availableTxMonths.map((m) => (
+                            <option key={m.label} value={m.label}>
+                              {m.label} ({m.count})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Filtro por Suscripción / Plan */}
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="tx-filter-subscription"
+                          className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-violet-500" />
+                          <span>Suscripción / Plan</span>
+                        </label>
+                        <select
+                          id="tx-filter-subscription"
+                          value={txSubscriptionFilter}
+                          onChange={(e) => setTxSubscriptionFilter(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/70 dark:bg-zinc-950 px-2.5 text-xs font-medium text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                        >
+                          <option value="all">Todas las suscripciones y conceptos</option>
+                          <option value="solo_suscripcion">
+                            Solo Suscripciones ({totalSubscriptionCount})
+                          </option>
+                          {availableSubscriptionPlans.map((plan) => (
+                            <option key={plan.label} value={plan.label}>
+                              {plan.label} ({plan.count})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Filtro rápido de Tipo */}
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 block">
+                          Tipo de movimiento
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { key: "all", label: "Todos" },
+                              { key: "income", label: "Entradas" },
+                              { key: "expense", label: "Salidas" }
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setTxTypeFilter(opt.key)}
+                              className={`h-8 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                txTypeFilter === opt.key
+                                  ? "bg-indigo-600 text-white border-indigo-600"
+                                  : "bg-slate-50 dark:bg-zinc-800/70 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:border-indigo-300"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Pie del popover */}
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={resetTxFilters}
+                          disabled={activeTxFiltersCount === 0}
+                          className="text-xs font-semibold text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 disabled:opacity-40"
+                        >
+                          Limpiar filtros
+                        </button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setIsTxFiltersOpen(false)}
+                          className="h-8 px-3.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+                        >
+                          Ver {filteredTransactions.length} resultado{filteredTransactions.length === 1 ? "" : "s"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                  {filteredTransactions.length} {filteredTransactions.length === 1 ? "registro" : "registros"}
+                </span>
               </div>
             </div>
+
+            {/* Chips compactos de filtros activos (solo visibles cuando hay algún filtro seleccionado) */}
+            {activeTxFiltersCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {txMonthFilter !== "all" && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/30 font-semibold">
+                    <span>Mes: {txMonthFilter}</span>
+                    <button
+                      type="button"
+                      onClick={() => setTxMonthFilter("all")}
+                      aria-label="Quitar filtro de mes"
+                      className="hover:text-indigo-950 dark:hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {txSubscriptionFilter !== "all" && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-500/30 font-semibold">
+                    <span>
+                      Suscripción:{" "}
+                      {txSubscriptionFilter === "solo_suscripcion"
+                        ? "Solo Suscripciones"
+                        : txSubscriptionFilter}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTxSubscriptionFilter("all")}
+                      aria-label="Quitar filtro de suscripción"
+                      className="hover:text-violet-950 dark:hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {txTypeFilter !== "all" && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700 font-semibold">
+                    <span>Tipo: {txTypeFilter === "income" ? "Entradas" : "Salidas"}</span>
+                    <button
+                      type="button"
+                      onClick={() => setTxTypeFilter("all")}
+                      aria-label="Quitar filtro de tipo"
+                      className="hover:text-slate-950 dark:hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={resetTxFilters}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400 ml-1 underline-offset-2 hover:underline"
+                >
+                  Limpiar todo
+                </button>
+              </div>
+            )}
 
             {/* Mini Balance de Entradas, Salidas y Neto según filtros activos */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 tabular-nums">
